@@ -41,10 +41,19 @@ opens a SignalR connection **out** to the web app (`wss://your-app/hubs/aura-age
 with automatic reconnects. Tasks travel down that connection, and progress and results travel back up.
 Nothing listens on the PC, and no ports need to be opened.
 
-Each PC authenticates with a **pairing token**. In the sample the tokens are in `appsettings.json`; in
-your app, add a "Pair a computer" page that generates a random token, shows it once, stores its hash
-against the user, and lets the user revoke it. The hub only accepts a task result from the device the
-task was sent to.
+Each PC authenticates with a **pairing token**:
+
+1. On the web app's **Pair a computer** page, the user names the computer. The server generates a
+   256-bit random token, stores only its SHA-256 hash with the user's id, and returns a **pairing key**
+   once: `aura1.<base64url(server address)>.<token>`.
+2. The user pastes that key into Aura's Settings. Aura reads the address and the token from it, keeps
+   the token encrypted with DPAPI, and connects with it as a bearer token.
+3. **Remove** on the pairing page deletes the hash and drops the live connection. Aura is told the pairing
+   is no longer accepted and stops until it is given a new key.
+
+Users can only see, send work to, and remove their own computers, and the hub only accepts progress and
+results from the device a task was sent to. (A plain SHA-256 is the right hash here: unlike passwords,
+random 256-bit tokens can't be guessed, so slow password hashing would only add cost to every connection.)
 
 ## One task, end to end
 

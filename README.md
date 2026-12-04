@@ -32,21 +32,21 @@ Prerequisites: Windows 10 or 11 and the [.NET 10 SDK](https://dotnet.microsoft.c
    `Aura:Llm:Provider` (`openai` or `azure-openai`), `Aura:Llm:Model` (for Azure, the deployment name)
    and, for Azure, `Aura:Llm:Endpoint` (`https://<resource>.openai.azure.com`).
 
-2. **Start Aura** in another terminal:
+2. **Pair your computer.** Open <http://localhost:5180/pair.html>, name the computer and click
+   **Create pairing key**. Copy the key (it starts with `aura1.` and is shown only once).
+
+3. **Start Aura** in another terminal:
 
    ```powershell
    dotnet run --project src\Aura
    ```
 
-   On first run the Settings tab opens. Enter:
-   * Web app address: `http://localhost:5180`
-   * Pairing token: `CHANGE-ME-dev-laptop-token` (from the sample's `appsettings.json`)
-   * Applications: for a first test, `Notepad = notepad.exe`. Later, add your ERP, for example
-     `ERP = C:\Program Files\LegacyERP\erp.exe`.
+   On first run the Settings tab opens. Paste the pairing key, and under applications add
+   `Notepad = notepad.exe` for a first test (later your ERP, for example
+   `ERP = C:\Program Files\LegacyERP\erp.exe`). Click **Save and connect**: the badge turns green and
+   the pairing page shows the computer as online.
 
-   Click **Save and connect**. The status badge turns green.
-
-3. **Send a task.** Open <http://localhost:5180>, choose your computer, type `Notepad` in "Open first",
+4. **Send a task.** Open the **Test console** (<http://localhost:5180>), choose your computer, type `Notepad` in "Open first",
    and press **Send to computer**. Hands off the mouse: Aura hides its window, opens Notepad and types the
    sample customers, while the test page shows each step.
 
@@ -55,8 +55,12 @@ Prerequisites: Windows 10 or 11 and the [.NET 10 SDK](https://dotnet.microsoft.c
 1. Reference `src/Aura.Contracts` (or copy its three files) from your web app.
 2. Copy from `samples/Aura.SampleWebApp`:
    * `AgentHub.cs`: the SignalR hub Aura connects to. Map it with `app.MapHub<AgentHub>("/hubs/aura-agent")`.
-   * `DeviceTokenAuthentication.cs`: authenticates each PC by its pairing token. Replace the config list
-     with your database, and add a "Pair a computer" page that issues tokens.
+   * `DeviceStore.cs`, `wwwroot/pair.html` and the `/api/pairing` endpoints: the "Pair a computer" page.
+     It issues a pairing key once, stores only a SHA-256 hash of the token, lists the user's computers and
+     revokes them (which disconnects Aura at once). Move the store into your database.
+   * `DeviceTokenAuthentication.cs`: authenticates each PC by its token.
+   * `CurrentUser.cs`: the sample has no sign-in; replace it with your signed-in user, and require sign-in
+     on the pairing and task endpoints. Every endpoint already checks that the device belongs to that user.
    * `DeviceRegistry.cs`, `TaskStore.cs`: which PCs are online, and the task log (persist this one).
    * `ComputerUseDispatcher.cs`: the single call that sends a task to a user's PC.
    * `ChatbotComputerUseTool.cs`: hand this tool to your chatbot agent so it can decide on its own to use

@@ -1,6 +1,4 @@
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
@@ -8,14 +6,15 @@ using Microsoft.Extensions.Options;
 namespace Aura.SampleWebApp;
 
 /// <summary>
-/// Authenticates desktop agents by their pairing token. Swap this for JWTs issued at pairing time
-/// if you prefer; the hub only needs the <see cref="DeviceIdClaim"/> and <see cref="ClaimTypes.Name"/> claims.
+/// Authenticates desktop agents by their pairing token. The hub only needs the
+/// <see cref="DeviceIdClaim"/> and <see cref="ClaimTypes.Name"/> (owner) claims, so you can swap
+/// this for JWTs issued at pairing time if you prefer.
 /// </summary>
 public sealed class DeviceTokenAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder,
-    IOptionsMonitor<AuraServerOptions> aura)
+    DeviceStore devices)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     public const string SchemeName = "AuraDevice";
@@ -27,9 +26,9 @@ public sealed class DeviceTokenAuthenticationHandler(
         if (string.IsNullOrEmpty(token))
             return Task.FromResult(AuthenticateResult.NoResult());
 
-        var device = aura.CurrentValue.Devices.FirstOrDefault(d => FixedTimeEquals(d.Token, token));
+        var device = devices.FindByToken(token);
         if (device is null)
-            return Task.FromResult(AuthenticateResult.Fail("Unknown device token."));
+            return Task.FromResult(AuthenticateResult.Fail("Unknown or revoked device token."));
 
         var identity = new ClaimsIdentity(
         [
@@ -50,7 +49,4 @@ public sealed class DeviceTokenAuthenticationHandler(
             ? Request.Query["access_token"].ToString()
             : null;
     }
-
-    private static bool FixedTimeEquals(string a, string b) =>
-        CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
 }

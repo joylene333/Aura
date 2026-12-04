@@ -8,7 +8,10 @@
     :root { --accent: #512BD4; --line: #e3e0ee; --muted: #6b6880; }
     * { box-sizing: border-box; }
     body { margin: 0; font: 15px/1.5 system-ui, "Segoe UI", sans-serif; color: #1d1b26; background: #f7f6fb; }
-    header { background: var(--accent); color: #fff; padding: 14px 24px; font-weight: 600; font-size: 18px; }
+    header { background: var(--accent); color: #fff; padding: 14px 24px; display: flex; gap: 24px; align-items: center; }
+    header strong { font-size: 18px; }
+    header a { color: #D9CFFF; text-decoration: none; font-size: 14px; }
+    header a[aria-current] { color: #fff; border-bottom: 2px solid #fff; padding-bottom: 2px; }
     main { max-width: 1100px; margin: 24px auto; padding: 0 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
     section { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
     h2 { font-size: 15px; margin: 0 0 12px; }
@@ -30,7 +33,11 @@
   </style>
 </head>
 <body>
-<header>Aura test console</header>
+<header>
+  <strong>Aura</strong>
+  <a href="/pair.html">Pair a computer</a>
+  <a href="/index.html" aria-current="page">Test console</a>
+</header>
 <main>
   <section>
     <h2>Send a task</h2>
@@ -71,7 +78,7 @@
     const current = $('device').value;
     $('device').innerHTML = devices.length
       ? devices.map(d => `<option value="${d.deviceId}">${d.machineName} (${d.deviceId}) · ${d.state}</option>`).join('')
-      : '<option value="">No computer connected yet</option>';
+      : '<option value="">No computer connected. Pair one first.</option>';
     if (devices.some(d => d.deviceId === current)) $('device').value = current;
     const selected = devices.find(d => d.deviceId === $('device').value);
     $('apps').textContent = selected && selected.applications.length ? 'Allowed apps: ' + selected.applications.join(', ') : '';

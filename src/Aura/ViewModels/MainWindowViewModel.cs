@@ -57,6 +57,8 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private string? _lastResult;
 
     // Settings form
+    [ObservableProperty] private string _pairingKeyInput = "";
+    [ObservableProperty] private string _pairedWith = "Not paired yet.";
     [ObservableProperty] private string _serverUrl = "";
     [ObservableProperty] private string _deviceToken = "";
     [ObservableProperty] private string _applicationsText = "";
@@ -77,6 +79,17 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private async Task SaveSettingsAsync()
     {
+        if (!string.IsNullOrWhiteSpace(PairingKeyInput))
+        {
+            if (!PairingKey.TryParse(PairingKeyInput, out var keyServer, out var keyToken))
+            {
+                SettingsMessage = "That isn't an Aura pairing key. Copy it again from the web app's \"Pair a computer\" page.";
+                return;
+            }
+            ServerUrl = keyServer;
+            DeviceToken = keyToken;
+        }
+
         if (!TryParseApplications(ApplicationsText, out var apps, out var error))
         {
             SettingsMessage = error;
@@ -115,6 +128,8 @@ public partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
+        PairingKeyInput = "";
+        PairedWith = settings.IsPaired ? $"Paired with {settings.ServerUrl}" : "Not paired yet.";
         SettingsMessage = "Saved. Connecting…";
         await _runtime.ApplyAsync(settings);
         if (settings.IsPaired) SelectedTab = 0;
@@ -127,6 +142,7 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         ServerUrl = settings.ServerUrl;
         DeviceToken = settings.DeviceToken;
+        PairedWith = settings.IsPaired ? $"Paired with {settings.ServerUrl}" : "Not paired yet.";
         StartWithWindows = settings.StartWithWindows;
         ApplicationsText = string.Join(Environment.NewLine, settings.Applications.Select(a =>
             string.IsNullOrWhiteSpace(a.Arguments) ? $"{a.Name} = {a.Path}" : $"{a.Name} = {a.Path} | {a.Arguments}"));

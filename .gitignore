@@ -20,3 +20,6 @@ Thumbs.db
 # NuGet
 *.nupkg
 packages/
+
+# Sample web app data (paired device hashes)
+App_Data/

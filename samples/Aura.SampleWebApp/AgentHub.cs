@@ -6,7 +6,7 @@ namespace Aura.SampleWebApp;
 
 /// <summary>The hub Aura desktop agents connect to. Copy this into your web app.</summary>
 [Authorize(AuthenticationSchemes = DeviceTokenAuthenticationHandler.SchemeName)]
-public sealed class AgentHub(DeviceRegistry devices, TaskStore tasks, ILogger<AgentHub> logger)
+public sealed class AgentHub(DeviceRegistry devices, DeviceStore pairedDevices, TaskStore tasks, ILogger<AgentHub> logger)
     : Hub<IAuraAgentClient>, IAuraAgentHub
 {
     private string DeviceId => Context.User!.FindFirst(DeviceTokenAuthenticationHandler.DeviceIdClaim)!.Value;
@@ -14,7 +14,8 @@ public sealed class AgentHub(DeviceRegistry devices, TaskStore tasks, ILogger<Ag
     public override Task OnConnectedAsync()
     {
         var machine = Context.GetHttpContext()?.Request.Query[AgentHubProtocol.MachineNameQueryKey].ToString();
-        devices.Connected(DeviceId, Context.ConnectionId, string.IsNullOrWhiteSpace(machine) ? DeviceId : machine);
+        devices.Connected(DeviceId, Context.ConnectionId, string.IsNullOrWhiteSpace(machine) ? DeviceId : machine, Context.Abort);
+        pairedDevices.MarkConnected(DeviceId);
         logger.LogInformation("Device {DeviceId} connected", DeviceId);
         return base.OnConnectedAsync();
     }

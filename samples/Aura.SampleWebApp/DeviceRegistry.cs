@@ -13,13 +13,24 @@ public sealed class DeviceRegistry
     private sealed class Entry
     {
         public required string ConnectionId;
+        public required Action Abort;
         public required string MachineName;
         public AgentStatus? Status;
         public DateTimeOffset LastSeen = DateTimeOffset.UtcNow;
     }
 
-    public void Connected(string deviceId, string connectionId, string machineName) =>
-        _devices[deviceId] = new Entry { ConnectionId = connectionId, MachineName = machineName };
+    public void Connected(string deviceId, string connectionId, string machineName, Action abort) =>
+        _devices[deviceId] = new Entry { ConnectionId = connectionId, MachineName = machineName, Abort = abort };
+
+    /// <summary>Drops a device's live connection, for example right after its pairing is revoked.</summary>
+    public bool Disconnect(string deviceId)
+    {
+        if (!_devices.TryRemove(deviceId, out var entry)) return false;
+        entry.Abort();
+        return true;
+    }
+
+    public bool IsOnline(string deviceId) => _devices.ContainsKey(deviceId);
 
     public void Disconnected(string deviceId, string connectionId)
     {

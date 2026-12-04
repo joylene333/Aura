@@ -26,9 +26,13 @@ public class EndToEndTests : IClassFixture<EndToEndTests.App>
     {
         protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
         {
+            builder.UseSetting("Aura:DeviceStorePath", Path.Combine(Path.GetTempPath(), $"aura-devices-{Guid.NewGuid():N}.json"));
             builder.UseSetting("Aura:Devices:0:DeviceId", "pc-1");
             builder.UseSetting("Aura:Devices:0:Token", Token);
-            builder.UseSetting("Aura:Devices:0:Owner", "tester");
+            builder.UseSetting("Aura:Devices:0:Owner", CurrentUser.DemoUser);
+            builder.UseSetting("Aura:Devices:1:DeviceId", "someone-elses-pc");
+            builder.UseSetting("Aura:Devices:1:Token", "other-token");
+            builder.UseSetting("Aura:Devices:1:Owner", "someone-else@example.com");
             builder.UseSetting("Aura:Llm:Provider", "openai");
             builder.UseSetting("Aura:Llm:Model", "test-model");
             builder.UseSetting("Aura:Llm:ApiKey", "server-side-key");
@@ -115,13 +119,64 @@ public class EndToEndTests : IClassFixture<EndToEndTests.App>
     }
 
     [Fact]
+    public async Task Pairing_page_flow_pairs_connects_and_revokes_a_computer()
+    {
+        var http = _app.CreateClient();
+
+        // 1. The user creates a pairing key on the web page.
+        var pair = await http.PostAsJsonAsync("/api/pairing/devices", new { name = "Front office PC" });
+        pair.EnsureSuccessStatusCode();
+        var issued = await pair.Content.ReadFromJsonAsync<JsonElement>();
+        var deviceId = issued.GetProperty("deviceId").GetString()!;
+        var key = issued.GetProperty("pairingKey").GetString()!;
+
+        // 2. They paste it into Aura, which reads the address and token out of it and connects.
+        Assert.True(PairingKey.TryParse(key, out var serverUrl, out var token));
+        Assert.Equal(_app.Server.BaseAddress.ToString().TrimEnd('/'), serverUrl);
+        await using var host = CreateHost(new FakeAgentFactory(new ScriptedChatClient()), token: token);
+        await host.StartAsync();
+
+        await WaitUntil(async () => (await ListPaired(http)).Any(d => d.GetProperty("deviceId").GetString() == deviceId && d.GetProperty("online").GetBoolean()));
+        var listed = (await ListPaired(http)).Single(d => d.GetProperty("deviceId").GetString() == deviceId);
+        Assert.Equal("Front office PC", listed.GetProperty("name").GetString());
+        Assert.False(listed.TryGetProperty("tokenHash", out _));
+
+        // 3. Removing the computer disconnects it at once, and its key stops working.
+        var revoke = await http.DeleteAsync($"/api/pairing/devices/{deviceId}");
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, revoke.StatusCode);
+
+        await WaitUntil(() => Task.FromResult(host.StateMessage?.Contains("no longer accepts") == true));
+        Assert.NotEqual(ConnectionState.Connected, host.State);
+        Assert.DoesNotContain(await ListPaired(http), d => d.GetProperty("deviceId").GetString() == deviceId);
+    }
+
+    [Fact]
+    public async Task Users_cannot_send_tasks_to_someone_elses_computer()
+    {
+        var http = _app.CreateClient();
+        var start = await http.PostAsJsonAsync("/api/computer-use/tasks", new { deviceId = "someone-elses-pc", instructions = "anything" });
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, start.StatusCode);
+        Assert.DoesNotContain(await ListPaired(http), d => d.GetProperty("deviceId").GetString() == "someone-elses-pc");
+    }
+
+    [Fact]
+    public async Task Pairing_requires_a_name()
+    {
+        var response = await _app.CreateClient().PostAsJsonAsync("/api/pairing/devices", new { name = " " });
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    private static async Task<List<JsonElement>> ListPaired(HttpClient http) =>
+        (await http.GetFromJsonAsync<List<JsonElement>>("/api/pairing/devices"))!;
+
+    [Fact]
     public async Task A_wrong_pairing_token_is_refused()
     {
         await using var host = CreateHost(new FakeAgentFactory(new ScriptedChatClient()), token: "wrong");
         await host.StartAsync();
 
-        await WaitUntil(() => Task.FromResult(host.StateMessage?.Contains("Retrying") == true));
-        Assert.NotEqual(ConnectionState.Connected, host.State);
+        await WaitUntil(() => Task.FromResult(host.StateMessage?.Contains("no longer accepts") == true));
+        Assert.Equal(ConnectionState.Disconnected, host.State);
     }
 
     private static async Task WaitUntil(Func<Task<bool>> condition, int timeoutSeconds = 15)

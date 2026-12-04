@@ -91,11 +91,19 @@
       <TabItem Header="Settings">
         <ScrollViewer>
           <StackPanel Margin="0,4,8,16">
-            <TextBlock Classes="label" Text="Web app address" />
-            <TextBox Text="{Binding ServerUrl}" PlaceholderText="https://app.example.com" />
+            <TextBlock Classes="label" Text="Pairing key (from the web app's 'Pair a computer' page)" />
+            <TextBox Text="{Binding PairingKeyInput}" PasswordChar="●" PlaceholderText="aura1.…" />
+            <TextBlock Text="{Binding PairedWith}" FontSize="12" Opacity="0.7" Margin="0,6,0,0" />
 
-            <TextBlock Classes="label" Text="Pairing token (from the web app's 'Pair a computer' page)" />
-            <TextBox Text="{Binding DeviceToken}" PasswordChar="●" />
+            <Expander Header="Advanced: enter the address and token separately" Margin="0,12,0,0"
+                      HorizontalAlignment="Stretch">
+              <StackPanel>
+                <TextBlock Classes="label" Text="Web app address" Margin="0,0,0,4" />
+                <TextBox Text="{Binding ServerUrl}" PlaceholderText="https://app.example.com" />
+                <TextBlock Classes="label" Text="Device token" />
+                <TextBox Text="{Binding DeviceToken}" PasswordChar="●" />
+              </StackPanel>
+            </Expander>
 
             <TextBlock Classes="label" Text="Applications Aura may open, one per line:  Name = C:\path\app.exe | optional arguments" />
             <TextBox Text="{Binding ApplicationsText}" AcceptsReturn="True" TextWrapping="NoWrap" Height="110"

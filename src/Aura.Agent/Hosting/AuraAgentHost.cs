@@ -141,11 +141,17 @@ public sealed class AuraAgentHost : IAsyncDisposable
             {
                 return;
             }
+            catch (Exception ex) when (IsUnauthorized(ex))
+            {
+                // A revoked or wrong token will not start working by itself: stop and wait for new settings.
+                SetState(ConnectionState.Disconnected,
+                    "The web app no longer accepts this computer's pairing. It may have been removed: pair it again from the web app.");
+                _logger.LogWarning("The server rejected the pairing token for {Server}", _options.ServerUrl);
+                return;
+            }
             catch (Exception ex)
             {
-                var reason = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized }
-                    ? "The server rejected this computer's pairing token."
-                    : ex.Message;
+                var reason = ex.Message;
                 SetState(ConnectionState.Disconnected, $"{reason} Retrying in {delay.TotalSeconds:0}s.");
                 _logger.LogWarning(ex, "Could not connect to {Server}", _options.ServerUrl);
                 try { await Task.Delay(delay, ct); } catch (OperationCanceledException) { return; }
@@ -284,10 +290,19 @@ public sealed class AuraAgentHost : IAsyncDisposable
         _lifetime.Dispose();
     }
 
+    internal static bool IsUnauthorized(Exception? ex) =>
+        ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized } ||
+        ex?.InnerException is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized };
+
+    /// <summary>
+    /// Reconnects forever after network trouble, but gives up at once if the pairing was revoked,
+    /// so the connection closes and the reconnect loop can tell the user why.
+    /// </summary>
     private sealed class ForeverRetryPolicy : IRetryPolicy
     {
-        public TimeSpan? NextRetryDelay(RetryContext context) =>
-            TimeSpan.FromSeconds(Math.Min(30, Math.Pow(2, Math.Min(context.PreviousRetryCount, 5))));
+        public TimeSpan? NextRetryDelay(RetryContext context) => IsUnauthorized(context.RetryReason)
+            ? null
+            : TimeSpan.FromSeconds(Math.Min(30, Math.Pow(2, Math.Min(context.PreviousRetryCount, 5))));
     }
 
     /// <summary>Unlike <see cref="Progress{T}"/>, reports on the calling thread so ordering is preserved.</summary>
