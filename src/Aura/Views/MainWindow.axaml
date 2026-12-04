@@ -1,0 +1,34 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:Aura.ViewModels"
+        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="500"
+        x:Class="Aura.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="Aura"
+        Width="800" Height="500"
+        WindowStartupLocation="CenterScreen">
+
+  <Design.DataContext>
+    <vm:MainWindowViewModel />
+  </Design.DataContext>
+
+  <Grid RowDefinitions="Auto,*">
+    <Border Grid.Row="0" Padding="24,16" Background="#512BD4">
+      <TextBlock Text="Aura" FontSize="22" FontWeight="SemiBold" Foreground="White" />
+    </Border>
+
+    <StackPanel Grid.Row="1" Spacing="16"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+      <TextBlock Text="{Binding Greeting}" FontSize="28" FontWeight="SemiBold"
+                 HorizontalAlignment="Center" />
+      <TextBlock Text="{Binding ClickSummary}" Opacity="0.75"
+                 HorizontalAlignment="Center" />
+      <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+        <Button Content="Press me" Command="{Binding IncrementCommand}" Classes="accent" />
+        <Button Content="Reset" Command="{Binding ResetCommand}" />
+      </StackPanel>
+    </StackPanel>
+  </Grid>
+</Window>
