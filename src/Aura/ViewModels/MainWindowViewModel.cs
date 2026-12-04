@@ -29,7 +29,12 @@ public partial class MainWindowViewModel : ViewModelBase
 
         _runtime.ConnectionStateChanged += (state, message) => Dispatcher.UIThread.Post(() => OnConnectionChanged(state, message));
         _runtime.TaskStarted += task => Dispatcher.UIThread.Post(() => OnTaskStarted(task));
-        _runtime.ProgressReported += p => Dispatcher.UIThread.Post(() => AddActivity(p.Kind.ToString(), $"#{p.Step} {p.Message}"));
+        _runtime.ProgressReported += p =>
+        {
+            // Screenshots go to the web app; the activity log stays text only.
+            if (p.Kind == ProgressKind.Screenshot) return;
+            Dispatcher.UIThread.Post(() => AddActivity(p.Kind.ToString(), $"#{p.Step} {p.Message}"));
+        };
         _runtime.TaskFinished += r => Dispatcher.UIThread.Post(() => OnTaskFinished(r));
     }
 
@@ -97,9 +102,9 @@ public partial class MainWindowViewModel : ViewModelBase
         }
 
         if (!string.IsNullOrWhiteSpace(ServerUrl) &&
-            (!Uri.TryCreate(ServerUrl.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")))
+            (!Uri.TryCreate(ServerUrl.Trim(), UriKind.Absolute, out var uri) || !PairingKey.IsSupportedScheme(uri.Scheme)))
         {
-            SettingsMessage = "The server address must look like https://app.example.com.";
+            SettingsMessage = "The server address must look like https://app.example.com (or wss://agents.example.com for a LangGraph server).";
             return;
         }
 
