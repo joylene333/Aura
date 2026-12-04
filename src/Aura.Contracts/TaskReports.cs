@@ -1,0 +1,72 @@
+namespace Aura.Contracts;
+
+public enum ProgressKind
+{
+    /// <summary>Lifecycle message: started, launching app, ...</summary>
+    Info,
+    /// <summary>What the model said it is about to do.</summary>
+    Thought,
+    /// <summary>An action Aura performed: click, type, key press, ...</summary>
+    Action,
+    /// <summary>Something went wrong but the task continues.</summary>
+    Warning,
+}
+
+/// <summary>One step of a running task, streamed to the web app as it happens.</summary>
+public sealed class TaskProgress
+{
+    public required string TaskId { get; init; }
+    public required int Step { get; init; }
+    public required ProgressKind Kind { get; init; }
+    public required string Message { get; init; }
+    public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.UtcNow;
+}
+
+public enum TaskOutcome
+{
+    Succeeded,
+    Failed,
+    Cancelled,
+    /// <summary>The person at the machine moved the mouse, so Aura stopped and handed back control.</summary>
+    InterruptedByUser,
+    /// <summary>Another task was already running, or the request was invalid.</summary>
+    Rejected,
+}
+
+/// <summary>Final report for a task. Exactly one is sent per <see cref="ComputerUseTaskRequest"/>.</summary>
+public sealed class TaskResult
+{
+    public required string TaskId { get; init; }
+    public required TaskOutcome Outcome { get; init; }
+
+    /// <summary>The agent's own summary of what it did, or why it stopped.</summary>
+    public required string Summary { get; init; }
+
+    public int StepsTaken { get; init; }
+    public TimeSpan Duration { get; init; }
+
+    /// <summary>Token usage across the run, when the provider reports it.</summary>
+    public long? InputTokens { get; init; }
+    public long? OutputTokens { get; init; }
+
+    public Dictionary<string, string>? Metadata { get; init; }
+}
+
+public enum AgentState
+{
+    Idle,
+    Busy,
+}
+
+/// <summary>Sent when the agent connects and whenever it starts or finishes a task.</summary>
+public sealed class AgentStatus
+{
+    public required string MachineName { get; init; }
+    public required AgentState State { get; init; }
+    public string? CurrentTaskId { get; init; }
+    public string AgentVersion { get; init; } = "";
+    public int ProtocolVersion { get; init; } = AgentHubProtocol.Version;
+
+    /// <summary>Application names the agent is allowed to launch, so the web app can offer them.</summary>
+    public IReadOnlyList<string> Applications { get; init; } = [];
+}

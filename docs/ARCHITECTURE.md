@@ -1,0 +1,121 @@
+# How Aura works
+
+Aura is the desktop half of a two-part system. Your web app keeps doing what it already does well
+(chat, scraping, deciding what to do). When a request needs a desktop application that has no API,
+such as a legacy ERP, the web app hands the job to Aura on the user's own Windows computer.
+
+## The pieces
+
+```mermaid
+flowchart LR
+    subgraph Web["Your ASP.NET Core web app"]
+        Chat["AI chatbot"] -->|"decides: needs computer use"| Tool["run_on_desktop tool"]
+        Scraper["Scraper"] --> Chat
+        Tool --> Dispatcher["ComputerUseDispatcher"]
+        Dispatcher --> Hub["AgentHub (SignalR)"]
+    end
+
+    subgraph PC["User's Windows PC"]
+        Host["AuraAgentHost<br/>(SignalR client)"] --> Agent["ComputerUseAgent<br/>(Microsoft Agent Framework)"]
+        Agent --> Computer["WindowsComputer<br/>screenshots + mouse/keyboard"]
+        Computer --> ERP["Legacy ERP"]
+        Tray["Tray icon + small window"] --- Host
+    end
+
+    Hub <-->|"wss:// opened by Aura"| Host
+    Agent <-->|"HTTPS"| LLM["LLM provider<br/>(Anthropic / OpenAI / Azure OpenAI)"]
+```
+
+| Project | What it is |
+|---|---|
+| `src/Aura.Contracts` | The messages both sides exchange. Reference it from your web app (targets .NET 8 and 10). |
+| `src/Aura.Agent` | The agent: the screenshot/act loop, the tools the model can call, the Windows input layer, and the SignalR client host. |
+| `src/Aura` | The Avalonia tray app: pairing settings, a status window, Stop. |
+| `samples/Aura.SampleWebApp` | A minimal web app with the hub, device authentication, dispatcher and a chatbot tool, plus a test page. Copy what you need into your app. |
+| `tests/Aura.Agent.Tests` | Unit tests for the agent loop, plus end-to-end tests that run the sample web app in memory with a real SignalR connection. |
+
+## Why Aura dials out to the web app
+
+The web app cannot reach into a user's PC: it sits behind NAT, a firewall and often a proxy. So Aura
+opens a SignalR connection **out** to the web app (`wss://your-app/hubs/aura-agent`) and keeps it open
+with automatic reconnects. Tasks travel down that connection, and progress and results travel back up.
+Nothing listens on the PC, and no ports need to be opened.
+
+Each PC authenticates with a **pairing token**. In the sample the tokens are in `appsettings.json`; in
+your app, add a "Pair a computer" page that generates a random token, shows it once, stores its hash
+against the user, and lets the user revoke it. The hub only accepts a task result from the device the
+task was sent to.
+
+## One task, end to end
+
+```mermaid
+sequenceDiagram
+    participant U as User (chat)
+    participant W as Web app
+    participant A as Aura (PC)
+    participant L as LLM
+    U->>W: "Scrape users from www.xxx.com and enter them in my ERP"
+    W->>W: scrape, then the chatbot calls run_on_desktop(instructions, data)
+    W->>A: StartTask {taskId, instructions, data, application, llm}
+    A->>A: hide window, open "ERP" from the local allow-list
+    loop until task_complete / task_failed / limit
+        A->>A: screenshot (scaled to fit 1280x800)
+        A->>L: history + screenshot
+        L-->>A: one tool call, e.g. type_text("Ada", x, y)
+        A->>A: perform it with SendInput
+        A-->>W: ReportProgress {step, "Typed "Ada" at (412, 230)"}
+    end
+    A-->>W: ReportResult {Succeeded, summary, steps, tokens}
+    W-->>U: "Done: entered 12 customers into the ERP"
+```
+
+## The agent loop
+
+`ComputerUseAgent` builds a Microsoft Agent Framework `AIAgent` for the provider named in the task
+(`AgentFactory`) and gives it these tools:
+
+| Tool | Does |
+|---|---|
+| `click(x, y, button, clicks)` | Click, double-click or right-click |
+| `type_text(text, x?, y?, clearFirst?)` | Optionally click a field, optionally select its content, then type (Unicode-safe) |
+| `press_keys(keys, repeat)` | Chords such as `ctrl+s`, `shift+tab`, `alt+f4`, `enter` |
+| `scroll`, `drag`, `move_mouse`, `wait` | The rest of a person's mouse and patience |
+| `open_application(name)` | Start an app from the PC's allow-list (offered only if the list isn't empty) |
+| `task_complete(summary)`, `task_failed(reason)` | End the task |
+
+How it stays reliable:
+
+* **One action per turn.** Parallel tool calls are switched off, and every action ends the model's turn
+  (`FunctionInvocationContext.Terminate`). Aura then attaches a fresh screenshot, so the model never acts
+  on a stale screen.
+* **Scaled screenshots.** The screen is shrunk to fit 1280x800 (models locate elements best around that
+  size, and it costs less); `ScreenScaler` maps the model's coordinates back to physical pixels. The app
+  is per-monitor DPI aware, so scaled displays (125%, 150%) work.
+* **Guard rails.** Step limit (default 60), time limit (default 15 minutes), out-of-bounds coordinates are
+  refused, and if the model keeps talking without acting it is nudged and then failed.
+* **The person stays in charge.** If the mouse moves between Aura's own actions, someone has taken over:
+  Aura stops at once and reports `InterruptedByUser`. There is also a Stop button in the window and the
+  tray menu, and the web app can cancel.
+
+## Credentials
+
+The LLM key travels with each task, over TLS, and Aura keeps it in memory for that task only. It is never
+written to disk, logs, progress messages or the window, and the sample web app does not store it with the
+task record. Use a narrowly scoped key, rotate it, and set a spending limit with the provider.
+
+If you would rather the key never leave your server, put a small LLM proxy endpoint in the web app and send
+its URL as `llm.endpoint` with a short-lived per-task token as `llm.apiKey`. Aura needs no change.
+
+## Things to know before you deploy
+
+* **Elevation.** Windows blocks simulated input into apps running as administrator from a normal process.
+  If the ERP runs elevated, Aura must too.
+* **Locked screen.** Nothing can be clicked while the PC is locked or the user is signed out. Aura must run
+  in the signed-in user's desktop session (which is why it is a tray app, not a Windows service).
+* **Primary monitor only.** Put the ERP on the main screen.
+* **Remote desktop.** If the user minimises an RDP window, Windows stops rendering the session and
+  screenshots go black. Keep the session visible.
+* **Cost.** Every step sends the conversation and a screenshot. A 30-step task with a large model costs
+  roughly what a long chat does. To cap it, set `ComputerUseOptions.KeepRecentScreenshots` (for example 3)
+  so older screenshots are replaced by a short note, and keep instructions specific so tasks take fewer
+  steps.

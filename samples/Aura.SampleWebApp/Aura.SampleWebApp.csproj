@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- A minimal stand-in for your existing ASP.NET Core web app: it shows the pieces to copy
+       (hub, device auth, dispatcher, chatbot tool) without your scraping or chat UI. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Aura.SampleWebApp</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Agents.AI" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Aura.Contracts\Aura.Contracts.csproj" />
+  </ItemGroup>
+</Project>
