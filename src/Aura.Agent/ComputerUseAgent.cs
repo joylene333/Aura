@@ -25,18 +25,37 @@ public sealed class ComputerUseAgent(
 
     private const string OldScreenshotNote = "[Earlier screenshot removed to save space.]";
 
+    /// <param name="request">The task.</param>
+    /// <param name="progress">Receives each step as it happens.</param>
+    /// <param name="cancellationToken">Stops the task.</param>
+    /// <param name="interaction">
+    /// How to reach the requester while the task runs. With it, and when the request allows it,
+    /// the model gets an ask_user tool for missing values and approvals.
+    /// </param>
     public async Task<TaskResult> RunAsync(
         ComputerUseTaskRequest request,
         IProgress<TaskProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IUserInteraction? interaction = null)
     {
         var stopwatch = Stopwatch.StartNew();
         var step = 0;
         long inputTokens = 0, outputTokens = 0;
         var sawUsage = false;
 
-        void Report(ProgressKind kind, string message) =>
-            progress?.Report(new TaskProgress { TaskId = request.TaskId, Step = step, Kind = kind, Message = message });
+        void Report(ProgressKind kind, string message, string? screenshot = null) =>
+            progress?.Report(new TaskProgress
+            {
+                TaskId = request.TaskId,
+                Step = step,
+                Kind = kind,
+                Message = message,
+                Screenshot = screenshot,
+                ScreenshotMediaType = screenshot is null ? null : "image/jpeg",
+            });
+
+        // Approval implies questions: the approval itself is a question to the requester.
+        var canAsk = interaction is not null && (request.AllowUserInput || request.RequireApproval);
 
         TaskResult Result(TaskOutcome outcome, string summary) => new()
         {
@@ -54,13 +73,53 @@ public sealed class ComputerUseAgent(
         var timeout = request.TimeoutSeconds is > 0 ? TimeSpan.FromSeconds(request.TimeoutSeconds.Value) : _options.DefaultTimeout;
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutCts.CancelAfter(timeout);
+        var clock = new PausableTimeout(timeoutCts, timeout);
         var ct = timeoutCts.Token;
 
         try
         {
             var scaler = new ScreenScaler(computer.GetScreenSize(), _options.MaxScreenshotWidth, _options.MaxScreenshotHeight);
-            var tools = new ComputerTools(computer, scaler, launcher, _options, Report);
+            Func<UserInputKind, string, CancellationToken, Task<UserInputReply>>? ask = null;
+            if (canAsk)
+            {
+                ask = async (kind, prompt, token) =>
+                {
+                    var shot = computer.CaptureScreen();
+                    var askRequest = new UserInputRequest
+                    {
+                        TaskId = request.TaskId,
+                        RequestId = Guid.NewGuid().ToString("N"),
+                        Kind = kind,
+                        Prompt = prompt,
+                        Step = step,
+                        Screenshot = Convert.ToBase64String(ImageEncoder.ToJpeg(shot, ReportedSize(shot.Size), _options.ReportedScreenshotJpegQuality)),
+                        ScreenshotMediaType = "image/jpeg",
+                    };
+
+                    // Waiting for a person does not count against the task's timeout.
+                    clock.Pause();
+                    try
+                    {
+                        using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                        waitCts.CancelAfter(_options.MaxUserWait);
+                        try
+                        {
+                            return await interaction!.AskAsync(askRequest, waitCts.Token);
+                        }
+                        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                        {
+                            throw new TimeoutException(
+                                $"Nobody answered in the chat within {_options.MaxUserWait.TotalMinutes:0} minutes.");
+                        }
+                    }
+                    finally
+                    {
+                        clock.Resume();
+                    }
+                };
+            }
+
+            var tools = new ComputerTools(computer, scaler, launcher, _options, (kind, message) => Report(kind, message), ask);
 
             var agent = agentFactory.Create(request.Llm, new ChatClientAgentOptions
             {
@@ -68,7 +127,7 @@ public sealed class ComputerUseAgent(
                 Description = "Operates the desktop to complete data-entry tasks.",
                 ChatOptions = new ChatOptions
                 {
-                    Instructions = SystemPrompt.Build(scaler.Scaled, launcher.Applications),
+                    Instructions = SystemPrompt.Build(scaler.Scaled, launcher.Applications, canAsk, canAsk && request.RequireApproval),
                     Tools = tools.Create(),
                     // One action per turn: the model must see the result before acting again.
                     AllowMultipleToolCalls = false,
@@ -92,12 +151,14 @@ public sealed class ComputerUseAgent(
                 }
             }
 
-            var history = new List<ChatMessage> { BuildTaskMessage(request, Screenshot(scaler)) };
+            var history = new List<ChatMessage> { BuildTaskMessage(request, Screenshot(scaler, Report)) };
             tools.RememberCursor();
             var idleTurns = 0;
 
             while (true)
             {
+                // The caller's token first: its flag is set before linked tokens are cancelled.
+                cancellationToken.ThrowIfCancellationRequested();
                 ct.ThrowIfCancellationRequested();
 
                 if (step >= maxSteps)
@@ -130,6 +191,8 @@ public sealed class ComputerUseAgent(
                         return Result(TaskOutcome.Failed, tools.OutcomeMessage ?? "The agent could not finish the task.");
                     case ToolOutcome.UserTookOver:
                         return Result(TaskOutcome.InterruptedByUser, tools.OutcomeMessage!);
+                    case ToolOutcome.StoppedFromChat:
+                        return Result(TaskOutcome.Cancelled, tools.OutcomeMessage!);
                 }
 
                 if (response.FinishReason == ChatFinishReason.ContentFilter)
@@ -143,9 +206,12 @@ public sealed class ComputerUseAgent(
                     if (++idleTurns > _options.MaxIdleTurns)
                         return Result(TaskOutcome.Failed, "The model stopped acting without completing the task: " +
                                                           ComputerTools.Abbreviate(response.Text, 300));
-                    history.Add(new ChatMessage(ChatRole.User,
-                        "No one is available to answer. Continue with the next action using the tools, " +
-                        "call task_complete if everything is done and verified, or task_failed if you cannot proceed."));
+                    history.Add(new ChatMessage(ChatRole.User, canAsk
+                        ? "Plain replies are not seen by anyone. Continue with the next action using the tools, use ask_user " +
+                          "if you need something from the user, call task_complete if everything is done and verified, " +
+                          "or task_failed if you cannot proceed."
+                        : "No one is available to answer. Continue with the next action using the tools, " +
+                          "call task_complete if everything is done and verified, or task_failed if you cannot proceed."));
                 }
                 else
                 {
@@ -156,7 +222,7 @@ public sealed class ComputerUseAgent(
                 history.Add(new ChatMessage(ChatRole.User,
                 [
                     new TextContent($"Screenshot after step {step}:"),
-                    Screenshot(scaler),
+                    Screenshot(scaler, Report),
                 ]));
             }
         }
@@ -166,7 +232,7 @@ public sealed class ComputerUseAgent(
         }
         catch (OperationCanceledException)
         {
-            return Result(TaskOutcome.Failed, $"Timed out after {timeout.TotalMinutes:0.#} minutes.");
+            return Result(TaskOutcome.Failed, $"Timed out after {timeout.TotalMinutes:0.#} minutes of work.");
         }
         catch (Exception ex)
         {
@@ -175,11 +241,19 @@ public sealed class ComputerUseAgent(
         }
     }
 
-    private DataContent Screenshot(ScreenScaler scaler)
+    private DataContent Screenshot(ScreenScaler scaler, Action<ProgressKind, string, string?> report)
     {
         var raw = computer.CaptureScreen();
+        if (_options.ReportScreenshots)
+        {
+            var jpeg = ImageEncoder.ToJpeg(raw, ReportedSize(raw.Size), _options.ReportedScreenshotJpegQuality);
+            report(ProgressKind.Screenshot, "Screen", Convert.ToBase64String(jpeg));
+        }
         return new DataContent(ImageEncoder.ToPng(raw, scaler.Scaled), "image/png");
     }
+
+    private ScreenSize ReportedSize(ScreenSize physical) =>
+        new ScreenScaler(physical, _options.ReportedScreenshotMaxWidth, int.MaxValue).Scaled;
 
     private static ChatMessage BuildTaskMessage(ComputerUseTaskRequest request, DataContent screenshot)
     {
@@ -228,6 +302,47 @@ public sealed class ComputerUseAgent(
                 if (message.Contents[i] is DataContent dc && dc.HasTopLevelMediaType("image"))
                     message.Contents[i] = new TextContent(OldScreenshotNote);
             }
+        }
+    }
+}
+
+/// <summary>A timeout that can be paused, so time spent waiting for a person is not counted.</summary>
+internal sealed class PausableTimeout
+{
+    private readonly CancellationTokenSource _cts;
+    private readonly Stopwatch _running = new();
+    private readonly Lock _gate = new();
+    private TimeSpan _remaining;
+    private int _pauses;
+
+    public PausableTimeout(CancellationTokenSource cts, TimeSpan timeout)
+    {
+        _cts = cts;
+        _remaining = timeout;
+        _cts.CancelAfter(timeout);
+        _running.Start();
+    }
+
+    public void Pause()
+    {
+        lock (_gate)
+        {
+            if (_pauses++ > 0) return;
+            _running.Stop();
+            _remaining -= _running.Elapsed;
+            _running.Reset();
+            if (!_cts.IsCancellationRequested) _cts.CancelAfter(Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    public void Resume()
+    {
+        lock (_gate)
+        {
+            if (--_pauses > 0) return;
+            if (!_cts.IsCancellationRequested)
+                _cts.CancelAfter(_remaining > TimeSpan.Zero ? _remaining : TimeSpan.FromMilliseconds(1));
+            _running.Start();
         }
     }
 }

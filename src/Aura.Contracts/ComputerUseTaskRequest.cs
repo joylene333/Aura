@@ -38,6 +38,18 @@ public sealed class ComputerUseTaskRequest
     /// <summary>Upper bound on wall-clock time. Default 15 minutes.</summary>
     public int? TimeoutSeconds { get; init; }
 
+    /// <summary>
+    /// Lets Aura ask the person in the web app's chat for missing values or decisions while it
+    /// works. Only honoured when the connection can carry questions (the WebSocket protocol can).
+    /// </summary>
+    public bool AllowUserInput { get; init; }
+
+    /// <summary>
+    /// Aura must ask for approval in the chat before an irreversible step such as saving,
+    /// submitting, posting or deleting. Implies <see cref="AllowUserInput"/>.
+    /// </summary>
+    public bool RequireApproval { get; init; }
+
     /// <summary>Free-form metadata the web app wants echoed back (user id, chat id, ...).</summary>
     public Dictionary<string, string>? Metadata { get; init; }
 }

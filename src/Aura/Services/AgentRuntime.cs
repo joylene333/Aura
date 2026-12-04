@@ -12,7 +12,7 @@ namespace Aura.Services;
 public sealed class AgentRuntime : IAsyncDisposable
 {
     private readonly IComputer _computer;
-    private AuraAgentHost? _host;
+    private IAgentHost? _host;
 
     public AgentRuntime()
     {
@@ -32,6 +32,9 @@ public sealed class AgentRuntime : IAsyncDisposable
     public event Action<TaskProgress>? ProgressReported;
     public event Action<TaskResult>? TaskFinished;
 
+    /// <summary>The running task asked the web app's chat something (null once it has the answer).</summary>
+    public event Action<UserInputRequest?>? WaitingForUser;
+
     public bool IsBusy => _host?.CurrentTask is not null;
 
     public async Task ApplyAsync(AuraSettings settings)
@@ -45,12 +48,29 @@ public sealed class AgentRuntime : IAsyncDisposable
         }
 
         var launcher = new AllowListApplicationLauncher(settings.Applications);
-        var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher);
-        _host = new AuraAgentHost(new AgentHostOptions
+
+        if (PairingKey.IsWebSocketUrl(settings.ServerUrl))
         {
-            ServerUrl = settings.ServerUrl,
-            DeviceToken = settings.DeviceToken,
-        }, agent, launcher);
+            // Plain WebSocket servers (such as the LangGraph integration) show the run in their chat,
+            // so send them what the screen looks like at each step.
+            var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher, new ComputerUseOptions { ReportScreenshots = true });
+            var socketHost = new SocketAgentHost(new SocketAgentHostOptions
+            {
+                ServerUrl = settings.ServerUrl,
+                DeviceToken = settings.DeviceToken,
+            }, agent, launcher);
+            socketHost.WaitingForUser += r => WaitingForUser?.Invoke(r);
+            _host = socketHost;
+        }
+        else
+        {
+            var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher);
+            _host = new AuraAgentHost(new AgentHostOptions
+            {
+                ServerUrl = settings.ServerUrl,
+                DeviceToken = settings.DeviceToken,
+            }, agent, launcher);
+        }
 
         _host.ConnectionStateChanged += (s, m) => ConnectionStateChanged?.Invoke(s, m);
         _host.TaskStarted += t => TaskStarted?.Invoke(t);

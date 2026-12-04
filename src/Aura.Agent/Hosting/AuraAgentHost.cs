@@ -34,7 +34,7 @@ public sealed record RunningTask(string TaskId, string Instructions, string? App
 /// Keeps a SignalR connection open to the web app, receives tasks, runs them one at a time with
 /// <see cref="ComputerUseAgent"/>, and streams progress and the final result back.
 /// </summary>
-public sealed class AuraAgentHost : IAsyncDisposable
+public sealed class AuraAgentHost : IAgentHost
 {
     private readonly AgentHostOptions _options;
     private readonly ComputerUseAgent _agent;

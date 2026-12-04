@@ -1,0 +1,155 @@
+# Aura for LangGraph
+
+This package lets a LangGraph agent, such as a deep agent served by a self-hosted LangGraph Server and
+used from [Agent Chat UI](https://github.com/langchain-ai/agent-chat-ui), hand desktop work to Aura on the
+user's own Windows computer. The chat shows the work as it happens:
+
+* **A live card** under the agent's message: what Aura sees (a screenshot each step), what its model said
+  and what it did.
+* **Approvals and questions in the chat.** When Aura needs a go-ahead before saving, or a value it doesn't
+  have, the run pauses with an Accept / Respond / Ignore panel. The answer goes back to Aura on the PC,
+  which carries on.
+
+| While Aura works | Aura asks before saving | Finished |
+|---|---|---|
+| ![Live card](../../docs/images/langgraph-live-card.png) | ![Approval](../../docs/images/langgraph-approval.png) | ![Done](../../docs/images/langgraph-done.png) |
+
+*Captured from Agent Chat UI talking to `langgraph dev`, with the real Aura WebSocket host. The screen
+and the model were test fakes, so the "ERP" is a drawn form.*
+
+## How it fits together
+
+```
+ Agent Chat UI ──HTTP/SSE──▶ LangGraph Server ◀──WebSocket (wss, device token)── Aura tray app
+                              │ deep agent                                         │ computer-use loop
+                              │  └ run_on_desktop tool ── task.start ─────────────▶│ (Microsoft Agent
+                              │       ▲  live card  ◀─── steps + screenshots ──────│  Framework)
+                              │       │  interrupt ◀─── task.input_request ────────│ ask_user tool
+                              │       └─ answer ─────── task.reply ───────────────▶│
+                              │          summary ◀───── task.result ───────────────│
+```
+
+* Aura connects **out** to the LangGraph server at `/aura/ws` with its device token, so nothing listens on
+  the PC.
+* `run_on_desktop` sends the task, then streams a generative-UI card (`aura_desktop_run`) as Aura reports
+  each step. Screenshots stay out of graph state. They are stored for 24 hours and shown through signed
+  links (`/aura/screenshots/...`).
+* When Aura calls its `ask_user` tool, the graph pauses with a LangGraph `interrupt` in the Agent Inbox
+  format, which Agent Chat UI renders as an approval panel. On resume, the answer is forwarded to Aura.
+* The key for Aura's model (`AURA_LLM_API_KEY`) goes to Aura with each task over the authenticated socket.
+  It is never put in graph state, interrupts or the card.
+
+## Add it to your LangGraph server
+
+1. **Install the package** in the server's environment, from this folder or straight from the repo:
+
+   ```bash
+   pip install "aura-langgraph @ git+https://github.com/joylene333/aura#subdirectory=integrations/langgraph"
+   # or, in langgraph.json "dependencies": ["./path/to/integrations/langgraph", "."]
+   ```
+
+2. **Give your agent the tools** with the middleware. It also adds the `ui` state channel the card needs:
+
+   ```python
+   from deepagents import create_deep_agent
+   from aura_langgraph import AuraDesktopMiddleware
+
+   agent = create_deep_agent(
+       model="anthropic:claude-opus-5-5",
+       tools=[...your scraping tools...],
+       system_prompt="... when data must go into a desktop app, call run_on_desktop ...",
+       middleware=[AuraDesktopMiddleware(require_approval=True)],
+   )
+   ```
+
+   This adds `run_on_desktop(instructions, data, application?, computer?)` and `list_desktop_computers`.
+   Options: `require_approval` (Aura asks before anything that saves, submits or deletes; default on),
+   `allow_questions`, `max_steps`, `timeout_seconds`, and `llm=` (a function of the run config that
+   returns `{provider, model, apiKey, endpoint?}`, for per-user keys). Put the middleware on the main
+   agent, not on a subagent, so the card reaches the chat.
+
+3. **Wire up `langgraph.json`.** Add the routes, and the card under your graph's id (the assistant id the
+   chat uses):
+
+   ```json
+   {
+     "http": { "app": "aura_langgraph.server:app" },
+     "ui":   { "agent": "./ui/aura_desktop_run.tsx" }
+   }
+   ```
+
+   Copy `ui/aura_desktop_run.tsx` into your project. If you already have a custom `http.app`, call
+   `include_aura_routes(app)` on it instead. If you already have a UI file for that graph, add
+   `aura_desktop_run` to its default export.
+
+4. **Set the environment** (see `.env.example`):
+
+   | Variable | What it is |
+   |---|---|
+   | `AURA_LLM_PROVIDER`, `AURA_LLM_MODEL`, `AURA_LLM_API_KEY`, `AURA_LLM_ENDPOINT` | The model Aura drives the PC with: `anthropic` / `openai` / `azure-openai`. Default `anthropic`, `claude-opus-5-5`. |
+   | `AURA_PUBLIC_URL` | The LangGraph URL **as the browser reaches it**, the same as Agent Chat UI's apiUrl. With the Next.js API passthrough this is e.g. `https://chat.example.com/api`. Screenshots and the card's script load from here. |
+   | `AURA_DEVICE_URL` | Where Aura connects, if different from `AURA_PUBLIC_URL` (the passthrough can't carry WebSockets), e.g. `https://agents.example.com`. |
+   | `AURA_SIGNING_KEY` | A long random string that signs screenshot links. Required with more than one server process. |
+   | `AURA_DEVICE_STORE` | JSON file of paired PCs (token hashes only). Default `.aura/devices.json`; put it on a volume. |
+   | `AURA_ADMIN_TOKEN` | Turns on the `/aura/devices` pairing API. |
+   | `REDIS_URI` / `AURA_REDIS_URL` | Used automatically when it is a real Redis URL (self-hosted LangGraph has one). It shares connections, task events and screenshots between processes and replicas. |
+
+5. **Pair each PC.** Generate a key and paste it into Aura (tray icon, then Settings, then Pairing key):
+
+   ```bash
+   python -m aura_langgraph pair "Front desk PC" --owner <langgraph user id>   # --owner is optional
+   python -m aura_langgraph list
+   python -m aura_langgraph revoke <id>
+   ```
+
+   Or use the API: `POST /aura/devices {"name": "...", "owner": "..."}` with
+   `Authorization: Bearer $AURA_ADMIN_TOKEN` returns `pairingKey`; `GET` lists PCs and who is online;
+   `DELETE /aura/devices/{id}` unpairs and disconnects. The key carries a `wss://` address, which tells
+   Aura to use this WebSocket protocol instead of SignalR.
+
+   With LangGraph custom auth, a PC that has an `owner` is only used for runs by that user
+   (`langgraph_auth_user_id`). PCs without an owner are shared.
+
+## Try it locally
+
+```bash
+cd integrations/langgraph
+cp .env.example .env            # fill in ANTHROPIC_API_KEY and AURA_LLM_API_KEY
+pip install -e ".[example]" "langgraph-cli[inmem]"
+langgraph dev                   # prints the API address
+python -m aura_langgraph pair "My PC" --server http://<that address>
+```
+
+Paste the key into Aura on a Windows PC that can reach the server. Then point Agent Chat UI at the API
+address with assistant id `agent` and ask it to enter something into a desktop app. Node.js is needed:
+LangGraph bundles the card with `npx`.
+
+## Good to know
+
+* **During an approval, Agent Chat UI hides the live card.** LangGraph keeps nothing a step writes when
+  that step pauses. The approval panel's *Description* tab shows the question with Aura's current screen.
+  The card comes back, with every step, as soon as you answer.
+* **One task per PC at a time.** A second request gets "busy". The agent can pick another PC with
+  `computer`.
+* **If Aura drops off the network,** it reconnects and carries on, and its questions are re-sent. The tool
+  gives up after 10 minutes without the PC. Cancelling the run in the chat stops Aura too.
+* **The person at the PC can always take over:** moving the mouse stops Aura. If they answer the chat on
+  that same PC, Aura brings the application back to the front first.
+* **Agent Chat UI's repository is archived.** It still works (the screenshots above use it), and the
+  same interrupts and UI messages work with any client built on `@langchain/langgraph-sdk`'s `useStream`.
+* **The card's script.** LangGraph links generative-UI scripts with root-relative paths, which only work
+  when the chat and the server share an origin. The routes here rewrite those links to `AURA_PUBLIC_URL`,
+  so the card loads wherever the chat is hosted.
+
+## Tests
+
+```bash
+pip install -e ".[test,example]"
+pytest
+```
+
+They cover the WebSocket route and pairing, and a full agent run (plain and inside `create_deep_agent`)
+against a simulated Aura: interrupts, answers, ignore, ownership, choosing a PC, and graphs running on
+another event loop. The Redis broker is tested against a real `redis-server` when one is installed. In
+the .NET tests, `LiveLangGraphTests` runs the real Aura host against a running server when
+`AURA_LIVE_URL` and `AURA_LIVE_TOKEN` are set.

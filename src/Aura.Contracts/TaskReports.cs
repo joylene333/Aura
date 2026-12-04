@@ -10,6 +10,8 @@ public enum ProgressKind
     Action,
     /// <summary>Something went wrong but the task continues.</summary>
     Warning,
+    /// <summary>What the screen looks like now; <see cref="TaskProgress.Screenshot"/> holds the image.</summary>
+    Screenshot,
 }
 
 /// <summary>One step of a running task, streamed to the web app as it happens.</summary>
@@ -19,6 +21,14 @@ public sealed class TaskProgress
     public required int Step { get; init; }
     public required ProgressKind Kind { get; init; }
     public required string Message { get; init; }
+
+    /// <summary>
+    /// For <see cref="ProgressKind.Screenshot"/>: the screen as a base64 image (JPEG, reduced size).
+    /// Only sent when the connection asks for screenshots, as the plain WebSocket protocol does.
+    /// </summary>
+    public string? Screenshot { get; init; }
+    public string? ScreenshotMediaType { get; init; }
+
     public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.UtcNow;
 }
 

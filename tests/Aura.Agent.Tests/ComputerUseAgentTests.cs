@@ -177,8 +177,4 @@ public class ComputerUseAgentTests
         Assert.IsType<DataContent>(history[2].Contents[1]);
     }
 
-    private sealed class SyncProgress<T>(Action<T> handler) : IProgress<T>
-    {
-        public void Report(T value) => handler(value);
-    }
 }

@@ -7,7 +7,11 @@ values in, the way a person would, using a computer-use agent built on
 [Microsoft Agent Framework](https://learn.microsoft.com/agent-framework/).
 
 * **Lives in the system tray.** Click the icon to see what it's doing; otherwise it stays out of the way.
-* **No inbound ports.** Aura connects out to your ASP.NET Core web app over SignalR and reconnects by itself.
+* **No inbound ports.** Aura connects out to your web app and reconnects by itself: over SignalR to an
+  ASP.NET Core app, or over a plain WebSocket to anything else, such as a LangGraph server.
+* **Works from a LangGraph chat.** With [`integrations/langgraph`](integrations/langgraph), a deep agent
+  in Agent Chat UI hands work to Aura. The chat shows Aura's screen and steps live, and asks you there
+  before Aura saves anything or when it needs a value.
 * **Any of three LLM providers.** Anthropic, OpenAI or Azure OpenAI. The web app sends the model and key
   with each task, and Aura keeps them in memory only.
 * **You stay in control.** Move the mouse and Aura stops at once. There's also a Stop button, and the web
@@ -70,6 +74,14 @@ Prerequisites: Windows 10 or 11 and the [.NET 10 SDK](https://dotnet.microsoft.c
 Your chatbot then needs good instructions more than anything else. Tell it to write numbered steps that
 name the screen, each field and how to save, and to pass the scraped records as JSON.
 
+## Connecting a LangGraph server (Agent Chat UI, deep agents)
+
+If your chatbot is a LangGraph agent, you don't need any of the above. Install the Python package in
+[`integrations/langgraph`](integrations/langgraph), add `AuraDesktopMiddleware()` to your agent, and add
+two lines to `langgraph.json`. Its README covers the setup, pairing and deployment.
+
+![Aura's live card in Agent Chat UI](docs/images/langgraph-live-card.png)
+
 ## Building and testing
 
 ```bash
@@ -80,7 +92,7 @@ dotnet test
 The tests run on any OS. They cover the agent loop (scripted model, fake screen), coordinate scaling, key
 parsing, and end-to-end runs where the sample web app runs in memory and a real Aura host connects to it
 over SignalR. Only the Windows input and screen layer (`src/Aura.Agent/Windows`) needs a Windows machine
-to exercise.
+to exercise. The LangGraph package has its own tests (`cd integrations/langgraph && pytest`).
 
 To make a single-file build to install on a PC:
 
@@ -94,9 +106,10 @@ dotnet publish src\Aura -c Release -r win-x64 --self-contained -p:PublishSingleF
 Aura/
 ├── src/
 │   ├── Aura/                  Avalonia tray app (UI, settings, pairing)
-│   ├── Aura.Agent/            Computer-use agent, tools, Windows input, SignalR host
+│   ├── Aura.Agent/            Computer-use agent, tools, Windows input, SignalR and WebSocket hosts
 │   └── Aura.Contracts/        Messages shared with the web app
 ├── samples/Aura.SampleWebApp/ Reference ASP.NET Core integration + test page
+├── integrations/langgraph/    Python package for LangGraph servers + live chat card
 ├── tests/Aura.Agent.Tests/    Unit and end-to-end tests
 └── docs/ARCHITECTURE.md
 ```

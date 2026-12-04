@@ -29,4 +29,20 @@ public sealed class ComputerUseOptions
 
     /// <summary>How often the model may answer without acting before the task is failed.</summary>
     public int MaxIdleTurns { get; set; } = 3;
+
+    /// <summary>
+    /// Report a reduced JPEG of the screen with each step (<see cref="Aura.Contracts.ProgressKind.Screenshot"/>),
+    /// so the web app can show people what Aura sees.
+    /// </summary>
+    public bool ReportScreenshots { get; set; }
+
+    /// <summary>Reported screenshots fit inside this width (height keeps the aspect ratio).</summary>
+    public int ReportedScreenshotMaxWidth { get; set; } = 1024;
+    public int ReportedScreenshotJpegQuality { get; set; } = 70;
+
+    /// <summary>
+    /// How long Aura waits for an answer in the chat before it gives up on the question. The
+    /// waiting time does not count against the task's timeout.
+    /// </summary>
+    public TimeSpan MaxUserWait { get; set; } = TimeSpan.FromMinutes(30);
 }

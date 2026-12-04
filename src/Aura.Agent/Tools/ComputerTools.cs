@@ -4,7 +4,7 @@ using Microsoft.Extensions.AI;
 
 namespace Aura.Agent.Tools;
 
-internal enum ToolOutcome { None, Completed, Failed, UserTookOver }
+internal enum ToolOutcome { None, Completed, Failed, UserTookOver, StoppedFromChat }
 
 /// <summary>
 /// The functions the model calls to operate the computer. Every coordinate is in the pixel space
@@ -16,7 +16,8 @@ internal sealed class ComputerTools(
     ScreenScaler scaler,
     IApplicationLauncher launcher,
     ComputerUseOptions options,
-    Action<ProgressKind, string> report)
+    Action<ProgressKind, string> report,
+    Func<UserInputKind, string, CancellationToken, Task<UserInputReply>>? ask = null)
 {
     private ScreenPoint? _lastCursor;
 
@@ -42,6 +43,9 @@ internal sealed class ComputerTools(
             AIFunctionFactory.Create(TaskComplete, "task_complete"),
             AIFunctionFactory.Create(TaskFailed, "task_failed"),
         };
+
+        if (ask is not null)
+            tools.Add(AIFunctionFactory.Create(AskUser, "ask_user"));
 
         if (launcher.Applications.Count > 0)
         {
@@ -188,6 +192,74 @@ internal sealed class ComputerTools(
 
         await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
         return await End(message, cancellationToken);
+    }
+
+    [Description("Asks the person who requested this task, in their chat, and waits for the reply. Use kind \"approval\" " +
+                 "for a yes/no decision before an important step (for example before saving or submitting), and kind " +
+                 "\"question\" when a value is missing or the screen does not match the instructions. Ask one clear, " +
+                 "self-contained question; the person sees your current screen with it.")]
+    private async Task<string> AskUser(
+        [Description("The question or the step to approve, written for the person, e.g. \"Save customer 'Acme Ltd' with the details shown?\"")] string question,
+        [Description("approval or question. Default question.")] string kind = "question",
+        CancellationToken cancellationToken = default)
+    {
+        if (!Begin(out var stop)) return stop;
+        if (string.IsNullOrWhiteSpace(question)) return "The question is empty. Nothing was asked.";
+
+        var inputKind = kind?.Trim().ToLowerInvariant() switch
+        {
+            "approval" or "approve" or "confirm" => UserInputKind.Approval,
+            _ => UserInputKind.Question,
+        };
+
+        report(ProgressKind.Info, inputKind == UserInputKind.Approval
+            ? $"Waiting for approval in the chat: {question.Trim()}"
+            : $"Waiting for an answer in the chat: {question.Trim()}");
+
+        UserInputReply reply;
+        try
+        {
+            reply = await ask!(inputKind, question.Trim(), cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // The task is stopping: do not let the model take another turn.
+            EndTurn();
+            throw;
+        }
+        catch (TimeoutException ex)
+        {
+            Outcome = ToolOutcome.Failed;
+            OutcomeMessage = ex.Message + " Asked: " + question.Trim();
+            EndTurn();
+            return "Nobody answered. The task has been stopped.";
+        }
+
+        // The person may have used this computer to reply, so the pointer has moved legitimately.
+        RememberCursor();
+        EndTurn();
+
+        var text = string.IsNullOrWhiteSpace(reply.Text) ? null : reply.Text.Trim();
+        switch (reply.Kind)
+        {
+            case UserReplyKind.Approved:
+                report(ProgressKind.Info, "Approved in the chat." + (text is null ? "" : $" Note: {text}"));
+                return "The user approved." + (text is null ? "" : $" They added: {text}") +
+                       " Go ahead. A new screenshot follows; if the user replied on this computer, bring the application back to the front first.";
+            case UserReplyKind.Answered:
+                report(ProgressKind.Info, $"Answer from the chat: {text ?? "(empty)"}");
+                return $"The user answered: {text ?? "(empty answer)"}. A new screenshot follows; if the user replied on this " +
+                       "computer, bring the application back to the front first.";
+            case UserReplyKind.Rejected:
+                report(ProgressKind.Info, "Not approved in the chat." + (text is null ? "" : $" Reason: {text}"));
+                return "The user did NOT approve, so do not do that step." + (text is null ? "" : $" They said: {text}.") +
+                       " Follow their instructions if they gave any; otherwise undo nothing and call task_failed explaining what is left undone.";
+            default:
+                Outcome = ToolOutcome.StoppedFromChat;
+                OutcomeMessage = "Stopped from the chat." + (text is null ? "" : $" {text}");
+                report(ProgressKind.Info, "The question was dismissed in the chat, so the task stops.");
+                return "The user dismissed the question and stopped the task. Do not take further actions.";
+        }
     }
 
     [Description("Call when every part of the task is done AND you have checked on screen that it worked (for example the record shows as saved).")]

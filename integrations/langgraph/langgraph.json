@@ -1,0 +1,14 @@
+{
+  "$schema": "https://langgra.ph/schema.json",
+  "dependencies": [".[example]"],
+  "graphs": {
+    "agent": "./examples/deep_agent.py:agent"
+  },
+  "http": {
+    "app": "aura_langgraph.server:app"
+  },
+  "ui": {
+    "agent": "./ui/aura_desktop_run.tsx"
+  },
+  "env": ".env"
+}

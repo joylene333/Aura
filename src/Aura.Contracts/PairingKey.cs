@@ -33,7 +33,7 @@ public static class PairingKey
         try
         {
             var url = Encoding.UTF8.GetString(FromBase64Url(parts[0]));
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")) return false;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !IsSupportedScheme(uri.Scheme)) return false;
             serverUrl = url;
             token = parts[1];
             return true;
@@ -43,6 +43,15 @@ public static class PairingKey
             return false;
         }
     }
+
+    /// <summary>
+    /// http(s) addresses use the SignalR hub; ws(s) addresses use the plain WebSocket protocol
+    /// (<see cref="AgentSocketProtocol"/>), for example a LangGraph server.
+    /// </summary>
+    public static bool IsSupportedScheme(string scheme) => scheme is "https" or "http" or "wss" or "ws";
+
+    public static bool IsWebSocketUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "wss" or "ws";
 
     private static string ToBase64Url(byte[] bytes) =>
         Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
