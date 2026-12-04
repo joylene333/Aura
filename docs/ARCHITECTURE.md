@@ -29,9 +29,10 @@ flowchart LR
 | Project | What it is |
 |---|---|
 | `src/Aura.Contracts` | The messages both sides exchange. Reference it from your web app (targets .NET 8 and 10). |
-| `src/Aura.Agent` | The agent: the screenshot/act loop, the tools the model can call, the Windows input layer, and the SignalR client host. |
+| `src/Aura.Agent` | The agent: the screenshot/act loop, the tools the model can call, the Windows input layer, and the two connection hosts (SignalR and plain WebSocket). |
 | `src/Aura` | The Avalonia tray app: pairing settings, a status window, Stop. |
 | `samples/Aura.SampleWebApp` | A minimal web app with the hub, device authentication, dispatcher and a chatbot tool, plus a test page. Copy what you need into your app. |
+| `integrations/langgraph` | A Python package for LangGraph servers: the WebSocket endpoint, the `run_on_desktop` tool with a live chat card, and approvals as LangGraph interrupts. |
 | `tests/Aura.Agent.Tests` | Unit tests for the agent loop, plus end-to-end tests that run the sample web app in memory with a real SignalR connection. |
 
 ## Why Aura dials out to the web app
@@ -105,6 +106,40 @@ How it stays reliable:
 * **The person stays in charge.** If the mouse moves between Aura's own actions, someone has taken over:
   Aura stops at once and reports `InterruptedByUser`. There is also a Stop button in the window and the
   tray menu, and the web app can cancel.
+
+## Two ways to connect
+
+The pairing key decides the transport. An `https://` address means SignalR, for ASP.NET Core web apps
+(`AuraAgentHost`). A `wss://` address means the plain WebSocket protocol in `AgentSocketProtocol`
+(`SocketAgentHost`), for servers that can't host SignalR, such as a Python LangGraph server. Both
+carry the same task, progress and result messages. The WebSocket protocol adds two things the LangGraph
+chat uses:
+
+* **Screenshots in the progress stream.** With each step Aura sends a reduced JPEG of the screen
+  (`ProgressKind.Screenshot`), so people can watch.
+* **Questions back to the requester.** If the task sets `AllowUserInput` or `RequireApproval`, the model
+  gets an `ask_user` tool. Aura sends `task.input_request` (the question, its kind, a screenshot) and
+  waits for `task.reply`. The reply is approved, rejected with a note, an answer, or dismissed (which
+  stops the task). Time spent waiting doesn't count against the task's timeout. If nobody answers within
+  30 minutes, the task fails. Pending questions are re-sent after a reconnect.
+
+```mermaid
+sequenceDiagram
+    participant U as Person (Agent Chat UI)
+    participant G as LangGraph server (run_on_desktop)
+    participant A as Aura (PC)
+    G->>A: task.start (instructions, data, model + key)
+    loop each step
+        A->>G: task.progress (thought, action, screenshot)
+        G-->>U: live card update
+    end
+    A->>G: task.input_request "Save customer Ada?"
+    G-->>U: interrupt: Accept / Respond / Ignore
+    U->>G: Accept (resume)
+    G->>A: task.reply approved
+    A->>G: task.result succeeded
+    G-->>U: final card + agent's reply
+```
 
 ## Credentials
 

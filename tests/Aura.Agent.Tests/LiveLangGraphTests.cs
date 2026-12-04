@@ -1,0 +1,128 @@
+using System.Text.Json;
+using Aura.Agent.Hosting;
+using Aura.Contracts;
+
+namespace Aura.Agent.Tests;
+
+/// <summary>
+/// Runs the real WebSocket host against a running LangGraph server with the aura_langgraph
+/// package (see integrations/langgraph). Skipped unless AURA_LIVE_URL and AURA_LIVE_TOKEN are set.
+/// The screen and the model are fakes; everything between them is real.
+/// </summary>
+public class LiveLangGraphTests
+{
+    [LiveFact]
+    public async Task Completes_a_task_from_a_live_langgraph_server()
+    {
+        var url = Environment.GetEnvironmentVariable("AURA_LIVE_URL")!;
+        var token = Environment.GetEnvironmentVariable("AURA_LIVE_TOKEN")!;
+
+        var model = new ScriptedChatClient(
+            ScriptedChatClient.Call("click", new() { ["x"] = 200, ["y"] = 120 }, say: "Opening Customers > New."),
+            ScriptedChatClient.Call("type_text", new() { ["text"] = "Ada Lovelace", ["x"] = 400, ["y"] = 220 }, say: "Filling in the name."),
+            ScriptedChatClient.Call("ask_user", new() { ["question"] = "Save customer Ada Lovelace (ada@example.com)?", ["kind"] = "approval" }, say: "Everything is filled in."),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "ctrl+s" }, say: "Saving."),
+            ScriptedChatClient.Call("task_complete", new() { ["summary"] = "Saved customer Ada Lovelace (ada@example.com)." }));
+
+        // Slow enough to watch in the chat.
+        var options = new ComputerUseOptions { SettleDelay = TimeSpan.FromSeconds(2), ReportScreenshots = true };
+        var computer = new DrawnErpComputer();
+        await using var host = new SocketAgentHost(new SocketAgentHostOptions
+        {
+            ServerUrl = url,
+            DeviceToken = token,
+            MachineName = "LIVE-TEST",
+        }, new ComputerUseAgent(computer, new FakeAgentFactory(model), new NoAppsLauncher(), options), new NoAppsLauncher());
+
+        var finished = new TaskCompletionSource<TaskResult>();
+        host.TaskFinished += r => finished.TrySetResult(r);
+        await host.StartAsync();
+
+        var result = await finished.Task.WaitAsync(TimeSpan.FromSeconds(180));
+        Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
+        Assert.True(computer.Saved);
+        await Task.Delay(1000); // let the result reach the server
+    }
+}
+
+public sealed class LiveFactAttribute : FactAttribute
+{
+    public LiveFactAttribute()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("AURA_LIVE_URL")) ||
+            string.IsNullOrEmpty(Environment.GetEnvironmentVariable("AURA_LIVE_TOKEN")))
+            Skip = "Set AURA_LIVE_URL and AURA_LIVE_TOKEN to run against a live LangGraph server.";
+    }
+}
+
+/// <summary>A fake screen that draws a small "legacy ERP" form and reacts to typing and Ctrl+S.</summary>
+internal sealed class DrawnErpComputer : IComputer
+{
+    private const int W = 1280, H = 800;
+    private string _name = "", _email = "";
+    private bool _formOpen;
+    private int _field;
+    public bool Saved { get; private set; }
+    private ScreenPoint _cursor = new(10, 10);
+
+    public ScreenSize GetScreenSize() => new(W, H);
+    public ScreenPoint GetCursorPosition() => _cursor;
+    public void MoveMouse(ScreenPoint p) => _cursor = p;
+    public void Click(ScreenPoint p, MouseButton b, int n) { _cursor = p; _formOpen = true; _field = p.Y > 260 ? 1 : 0; }
+    public void Drag(ScreenPoint a, ScreenPoint b) => _cursor = b;
+    public void Scroll(ScreenPoint p, int v, int h) => _cursor = p;
+    public void PressKeys(IReadOnlyList<VirtualKey> chord) { if (chord.Contains(VirtualKey.S)) Saved = true; }
+    public void TypeText(string text, TimeSpan delay)
+    {
+        if (_field == 0) { _name = text; _email = "ada@example.com"; } else _email = text;
+    }
+
+    public RawScreenshot CaptureScreen()
+    {
+        using var bitmap = new SkiaSharp.SKBitmap(new SkiaSharp.SKImageInfo(W, H, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque));
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        using var font = new SkiaSharp.SKFont(SkiaSharp.SKTypeface.Default, 22);
+        using var small = new SkiaSharp.SKFont(SkiaSharp.SKTypeface.Default, 18);
+        using var paint = new SkiaSharp.SKPaint { IsAntialias = true };
+
+        canvas.Clear(new SkiaSharp.SKColor(0x2b, 0x57, 0x8a));                        // desktop
+        paint.Color = new SkiaSharp.SKColor(0xec, 0xe9, 0xd8);
+        canvas.DrawRect(140, 80, 1000, 620, paint);                                    // window
+        paint.Color = new SkiaSharp.SKColor(0x0a, 0x24, 0x6a);
+        canvas.DrawRect(140, 80, 1000, 34, paint);                                     // title bar
+        paint.Color = SkiaSharp.SKColors.White;
+        canvas.DrawText("ACME ERP 4.2  -  " + (_formOpen ? "Customers > New customer" : "Main menu"), 152, 104, font, paint);
+
+        paint.Color = SkiaSharp.SKColors.Black;
+        if (!_formOpen)
+        {
+            canvas.DrawText("[ Customers ]   [ Orders ]   [ Inventory ]   [ Reports ]", 180, 170, font, paint);
+        }
+        else
+        {
+            void Field(string label, string value, float y)
+            {
+                paint.Color = SkiaSharp.SKColors.Black;
+                canvas.DrawText(label, 200, y + 24, font, paint);
+                paint.Color = SkiaSharp.SKColors.White;
+                canvas.DrawRect(360, y, 520, 36, paint);
+                paint.Color = SkiaSharp.SKColors.Black;
+                canvas.DrawText(value, 370, y + 25, font, paint);
+            }
+            Field("Name", _name, 200);
+            Field("Email", _email, 260);
+            Field("Branch", "BR-01", 320);
+            paint.Color = new SkiaSharp.SKColor(0xd4, 0xd0, 0xc8);
+            canvas.DrawRect(360, 400, 140, 40, paint);
+            paint.Color = SkiaSharp.SKColors.Black;
+            canvas.DrawText("Save (Ctrl+S)", 372, 427, small, paint);
+            if (Saved)
+            {
+                paint.Color = new SkiaSharp.SKColor(0x16, 0x65, 0x34);
+                canvas.DrawText("Customer saved: CUST-10482", 200, 500, font, paint);
+            }
+        }
+
+        return new RawScreenshot(new ScreenSize(W, H), bitmap.Bytes);
+    }
+}

@@ -1,0 +1,118 @@
+"""Paired computers. Only a SHA-256 hash of each device token is stored."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import tempfile
+import threading
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+TOKEN_PREFIX = "aura_dt_"
+PAIRING_PREFIX = "aura1."
+
+
+@dataclass
+class Device:
+    id: str
+    name: str
+    token_hash: str
+    owner: str | None = None
+    created_at: str = ""
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def pairing_key(server_url: str, token: str) -> str:
+    """The one string the user pastes into Aura: aura1.<base64url(server url)>.<token>."""
+    encoded = base64.urlsafe_b64encode(server_url.strip().rstrip("/").encode()).decode().rstrip("=")
+    return f"{PAIRING_PREFIX}{encoded}.{token}"
+
+
+class DeviceStore:
+    """A small JSON file of devices, re-read when it changes on disk (so the CLI and the server can
+    share it). Writes are atomic."""
+
+    def __init__(self, path: str | os.PathLike):
+        self._path = Path(path)
+        self._lock = threading.Lock()
+        self._mtime: float | None = None
+        self._devices: list[Device] = []
+
+    def _load(self) -> None:
+        try:
+            mtime = self._path.stat().st_mtime
+        except FileNotFoundError:
+            self._devices, self._mtime = [], None
+            return
+        if mtime == self._mtime:
+            return
+        data = json.loads(self._path.read_text(encoding="utf-8") or "[]")
+        self._devices = [Device(**d) for d in data]
+        self._mtime = mtime
+
+    def _save(self) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=self._path.parent, prefix=".devices-")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump([asdict(d) for d in self._devices], f, indent=2)
+        os.replace(tmp, self._path)
+        self._mtime = self._path.stat().st_mtime
+
+    def pair(self, name: str, owner: str | None = None) -> tuple[Device, str]:
+        """Adds a device and returns it with its token. The token is shown once and never stored."""
+        name = name.strip()
+        if not name:
+            raise ValueError("A device name is required.")
+        token = TOKEN_PREFIX + secrets.token_urlsafe(32).replace(".", "_")
+        with self._lock:
+            self._load()
+            device = Device(
+                id=secrets.token_hex(8),
+                name=name,
+                owner=(owner or None),
+                token_hash=hash_token(token),
+                created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            )
+            self._devices.append(device)
+            self._save()
+        return device, token
+
+    def find_by_token(self, token: str | None) -> Device | None:
+        if not token:
+            return None
+        wanted = hash_token(token)
+        with self._lock:
+            self._load()
+            for device in self._devices:
+                if hmac.compare_digest(device.token_hash, wanted):
+                    return device
+        return None
+
+    def get(self, device_id: str) -> Device | None:
+        with self._lock:
+            self._load()
+            return next((d for d in self._devices if d.id == device_id), None)
+
+    def list(self, owner: str | None = None) -> list[Device]:
+        with self._lock:
+            self._load()
+            return [d for d in self._devices if owner is None or d.owner == owner]
+
+    def revoke(self, device_id: str) -> bool:
+        with self._lock:
+            self._load()
+            before = len(self._devices)
+            self._devices = [d for d in self._devices if d.id != device_id]
+            if len(self._devices) == before:
+                return False
+            self._save()
+            return True
