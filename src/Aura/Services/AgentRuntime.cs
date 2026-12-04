@@ -1,0 +1,74 @@
+using Aura.Agent;
+using Aura.Agent.Hosting;
+using Aura.Agent.Windows;
+using Aura.Contracts;
+
+namespace Aura.Services;
+
+/// <summary>
+/// Owns the <see cref="AuraAgentHost"/> for the current settings and rebuilds it when the
+/// settings change. Its events fire on background threads.
+/// </summary>
+public sealed class AgentRuntime : IAsyncDisposable
+{
+    private readonly IComputer _computer;
+    private AuraAgentHost? _host;
+
+    public AgentRuntime()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsComputer.EnsureDpiAwareness();
+            _computer = new WindowsComputer();
+        }
+        else
+        {
+            _computer = new UnsupportedComputer();
+        }
+    }
+
+    public event Action<ConnectionState, string?>? ConnectionStateChanged;
+    public event Action<RunningTask>? TaskStarted;
+    public event Action<TaskProgress>? ProgressReported;
+    public event Action<TaskResult>? TaskFinished;
+
+    public bool IsBusy => _host?.CurrentTask is not null;
+
+    public async Task ApplyAsync(AuraSettings settings)
+    {
+        await StopAsync();
+
+        if (!settings.IsPaired)
+        {
+            ConnectionStateChanged?.Invoke(ConnectionState.Disconnected, "Not paired yet. Enter the server address and pairing token in Settings.");
+            return;
+        }
+
+        var launcher = new AllowListApplicationLauncher(settings.Applications);
+        var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher);
+        _host = new AuraAgentHost(new AgentHostOptions
+        {
+            ServerUrl = settings.ServerUrl,
+            DeviceToken = settings.DeviceToken,
+        }, agent, launcher);
+
+        _host.ConnectionStateChanged += (s, m) => ConnectionStateChanged?.Invoke(s, m);
+        _host.TaskStarted += t => TaskStarted?.Invoke(t);
+        _host.ProgressReported += p => ProgressReported?.Invoke(p);
+        _host.TaskFinished += r => TaskFinished?.Invoke(r);
+
+        await _host.StartAsync();
+    }
+
+    public void CancelCurrentTask() => _host?.CancelCurrentTask();
+
+    private async Task StopAsync()
+    {
+        if (_host is null) return;
+        var host = _host;
+        _host = null;
+        await host.DisposeAsync();
+    }
+
+    public ValueTask DisposeAsync() => new(StopAsync());
+}

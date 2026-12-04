@@ -1,28 +1,249 @@
+using System.Collections.ObjectModel;
+using Aura.Agent;
+using Aura.Agent.Hosting;
+using Aura.Contracts;
+using Aura.Services;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
 namespace Aura.ViewModels;
 
+public sealed record ActivityItem(DateTimeOffset Time, string Kind, string Message)
+{
+    public string TimeText => Time.ToLocalTime().ToString("HH:mm:ss");
+}
+
 public partial class MainWindowViewModel : ViewModelBase
 {
-    [ObservableProperty]
-    private string _greeting = "Welcome to Aura";
+    private const int MaxActivityItems = 500;
+    private readonly AgentRuntime _runtime;
+    private readonly SettingsStore _store;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ClickSummary))]
-    private int _clickCount;
+    public MainWindowViewModel(AgentRuntime runtime, SettingsStore store, AuraSettings settings)
+    {
+        _runtime = runtime;
+        _store = store;
+        LoadSettingsIntoForm(settings);
+        SelectedTab = settings.IsPaired ? 0 : 1;
 
-    public string ClickSummary => ClickCount == 0
-        ? "Nothing yet. Press the button to get started."
-        : $"You pressed the button {ClickCount} time{(ClickCount == 1 ? "" : "s")}.";
+        _runtime.ConnectionStateChanged += (state, message) => Dispatcher.UIThread.Post(() => OnConnectionChanged(state, message));
+        _runtime.TaskStarted += task => Dispatcher.UIThread.Post(() => OnTaskStarted(task));
+        _runtime.ProgressReported += p => Dispatcher.UIThread.Post(() => AddActivity(p.Kind.ToString(), $"#{p.Step} {p.Message}"));
+        _runtime.TaskFinished += r => Dispatcher.UIThread.Post(() => OnTaskFinished(r));
+    }
+
+    /// <summary>Raised when a task starts, so the window can get out of the way of the app being driven.</summary>
+    public event Action? TaskStartedRequestHide;
+
+    /// <summary>Raised whenever the one-line status changes, for the tray tooltip.</summary>
+    public event Action<string>? StatusChanged;
+
+    public ObservableCollection<ActivityItem> Activity { get; } = [];
+
+    [ObservableProperty] private int _selectedTab;
+
+    // Connection
+    [ObservableProperty] private string _connectionText = "Starting…";
+    [ObservableProperty] private string _connectionDetail = "";
+    [ObservableProperty] private string _connectionColor = "#9E9AAE";
+
+    // Current task
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StopCommand))]
+    private bool _isBusy;
+    [ObservableProperty] private string _currentTaskTitle = "Waiting for work";
+    [ObservableProperty] private string _currentTaskDetail = "Tasks from the web app will appear here.";
+    [ObservableProperty] private string? _lastResult;
+
+    // Settings form
+    [ObservableProperty] private string _pairingKeyInput = "";
+    [ObservableProperty] private string _pairedWith = "Not paired yet.";
+    [ObservableProperty] private string _serverUrl = "";
+    [ObservableProperty] private string _deviceToken = "";
+    [ObservableProperty] private string _applicationsText = "";
+    [ObservableProperty] private bool _startWithWindows = true;
+    [ObservableProperty] private string? _settingsMessage;
+
+    public string Version => $"v{AuraAgentHost.AgentVersion.Split('+')[0]}";
+
+    public string StatusLine => IsBusy ? $"Aura: working on a task ({ConnectionText})" : $"Aura: {ConnectionText}";
+
+    [RelayCommand(CanExecute = nameof(IsBusy))]
+    private void Stop()
+    {
+        _runtime.CancelCurrentTask();
+        AddActivity("Info", "Stop requested.");
+    }
 
     [RelayCommand]
-    private void Increment() => ClickCount++;
+    private async Task SaveSettingsAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(PairingKeyInput))
+        {
+            if (!PairingKey.TryParse(PairingKeyInput, out var keyServer, out var keyToken))
+            {
+                SettingsMessage = "That isn't an Aura pairing key. Copy it again from the web app's \"Pair a computer\" page.";
+                return;
+            }
+            ServerUrl = keyServer;
+            DeviceToken = keyToken;
+        }
 
-    [RelayCommand(CanExecute = nameof(CanReset))]
-    private void Reset() => ClickCount = 0;
+        if (!TryParseApplications(ApplicationsText, out var apps, out var error))
+        {
+            SettingsMessage = error;
+            return;
+        }
 
-    private bool CanReset() => ClickCount > 0;
+        if (!string.IsNullOrWhiteSpace(ServerUrl) &&
+            (!Uri.TryCreate(ServerUrl.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")))
+        {
+            SettingsMessage = "The server address must look like https://app.example.com.";
+            return;
+        }
 
-    partial void OnClickCountChanged(int value) => ResetCommand.NotifyCanExecuteChanged();
+        if (_runtime.IsBusy)
+        {
+            SettingsMessage = "Wait for the current task to finish, or stop it, before changing settings.";
+            return;
+        }
+
+        var settings = new AuraSettings
+        {
+            ServerUrl = ServerUrl.Trim(),
+            DeviceToken = DeviceToken.Trim(),
+            Applications = apps,
+            StartWithWindows = StartWithWindows,
+        };
+
+        try
+        {
+            _store.Save(settings);
+            WindowsStartup.Apply(settings.StartWithWindows);
+        }
+        catch (Exception ex)
+        {
+            SettingsMessage = $"Could not save: {ex.Message}";
+            return;
+        }
+
+        PairingKeyInput = "";
+        PairedWith = settings.IsPaired ? $"Paired with {settings.ServerUrl}" : "Not paired yet.";
+        SettingsMessage = "Saved. Connecting…";
+        await _runtime.ApplyAsync(settings);
+        if (settings.IsPaired) SelectedTab = 0;
+    }
+
+    [RelayCommand]
+    private void ClearActivity() => Activity.Clear();
+
+    private void LoadSettingsIntoForm(AuraSettings settings)
+    {
+        ServerUrl = settings.ServerUrl;
+        DeviceToken = settings.DeviceToken;
+        PairedWith = settings.IsPaired ? $"Paired with {settings.ServerUrl}" : "Not paired yet.";
+        StartWithWindows = settings.StartWithWindows;
+        ApplicationsText = string.Join(Environment.NewLine, settings.Applications.Select(a =>
+            string.IsNullOrWhiteSpace(a.Arguments) ? $"{a.Name} = {a.Path}" : $"{a.Name} = {a.Path} | {a.Arguments}"));
+    }
+
+    /// <summary>Parses lines of "Name = C:\path\app.exe | optional arguments".</summary>
+    internal static bool TryParseApplications(string text, out List<AllowedApplication> apps, out string? error)
+    {
+        apps = [];
+        error = null;
+        var lineNumber = 0;
+        foreach (var raw in (text ?? "").Split('\n'))
+        {
+            lineNumber++;
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+
+            var eq = line.IndexOf('=');
+            if (eq <= 0)
+            {
+                error = $"Line {lineNumber}: use the form  Name = C:\\path\\to\\app.exe";
+                return false;
+            }
+
+            var name = line[..eq].Trim();
+            var rest = line[(eq + 1)..].Trim();
+            var bar = rest.IndexOf('|');
+            var path = (bar >= 0 ? rest[..bar] : rest).Trim().Trim('"');
+            var args = bar >= 0 ? rest[(bar + 1)..].Trim() : null;
+
+            if (path.Length == 0)
+            {
+                error = $"Line {lineNumber}: the path for '{name}' is empty.";
+                return false;
+            }
+
+            apps.Add(new AllowedApplication(name, path, string.IsNullOrEmpty(args) ? null : args));
+        }
+        return true;
+    }
+
+    private void OnConnectionChanged(ConnectionState state, string? message)
+    {
+        (ConnectionText, ConnectionColor) = state switch
+        {
+            ConnectionState.Connected => ("Connected", "#2E9E5B"),
+            ConnectionState.Connecting => ("Connecting", "#D69A00"),
+            ConnectionState.Reconnecting => ("Reconnecting", "#D69A00"),
+            _ => ("Offline", "#C2413B"),
+        };
+        ConnectionDetail = message ?? "";
+        if (state == ConnectionState.Connected) SettingsMessage = null;
+        AddActivity("Connection", message ?? state.ToString());
+        RaiseStatus();
+    }
+
+    private void OnTaskStarted(RunningTask task)
+    {
+        IsBusy = true;
+        LastResult = null;
+        CurrentTaskTitle = task.Application is null ? "Working on a task" : $"Working in {task.Application}";
+        CurrentTaskDetail = Abbreviate(task.Instructions, 240);
+        AddActivity("Task", $"Started task {task.TaskId[..Math.Min(8, task.TaskId.Length)]} with {task.Model}.");
+        RaiseStatus();
+        TaskStartedRequestHide?.Invoke();
+    }
+
+    private void OnTaskFinished(TaskResult result)
+    {
+        IsBusy = false;
+        CurrentTaskTitle = "Waiting for work";
+        CurrentTaskDetail = "Tasks from the web app will appear here.";
+        LastResult = $"{Describe(result.Outcome)}: {result.Summary}";
+        AddActivity("Result", $"{result.Outcome} after {result.StepsTaken} steps in {result.Duration:mm\\:ss}. {result.Summary}");
+        RaiseStatus();
+    }
+
+    private void AddActivity(string kind, string message)
+    {
+        Activity.Insert(0, new ActivityItem(DateTimeOffset.Now, kind, message));
+        while (Activity.Count > MaxActivityItems) Activity.RemoveAt(Activity.Count - 1);
+    }
+
+    private void RaiseStatus()
+    {
+        OnPropertyChanged(nameof(StatusLine));
+        StatusChanged?.Invoke(StatusLine);
+    }
+
+    private static string Describe(TaskOutcome outcome) => outcome switch
+    {
+        TaskOutcome.Succeeded => "Done",
+        TaskOutcome.InterruptedByUser => "Stopped because you moved the mouse",
+        TaskOutcome.Cancelled => "Cancelled",
+        TaskOutcome.Rejected => "Rejected",
+        _ => "Failed",
+    };
+
+    private static string Abbreviate(string text, int max)
+    {
+        var oneLine = text.ReplaceLineEndings(" ").Trim();
+        return oneLine.Length <= max ? oneLine : oneLine[..max] + "…";
+    }
 }

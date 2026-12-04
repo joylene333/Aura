@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aura test console</title>
+  <style>
+    :root { --accent: #512BD4; --line: #e3e0ee; --muted: #6b6880; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 system-ui, "Segoe UI", sans-serif; color: #1d1b26; background: #f7f6fb; }
+    header { background: var(--accent); color: #fff; padding: 14px 24px; display: flex; gap: 24px; align-items: center; }
+    header strong { font-size: 18px; }
+    header a { color: #D9CFFF; text-decoration: none; font-size: 14px; }
+    header a[aria-current] { color: #fff; border-bottom: 2px solid #fff; padding-bottom: 2px; }
+    main { max-width: 1100px; margin: 24px auto; padding: 0 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    section { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+    h2 { font-size: 15px; margin: 0 0 12px; }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+    select, textarea, input { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+    textarea { resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+    button { margin-top: 14px; padding: 8px 16px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #ece9f6; color: #1d1b26; }
+    button:disabled { opacity: .5; cursor: default; }
+    #log { list-style: none; margin: 0; padding: 0; max-height: 520px; overflow: auto; font-size: 13px; }
+    #log li { padding: 6px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 34px 64px 1fr; gap: 8px; }
+    .kind { color: var(--muted); }
+    .Action { color: var(--accent); }
+    .Warning { color: #b25b00; }
+    #result { margin-top: 12px; padding: 10px 12px; border-radius: 6px; display: none; }
+    #result.ok { display: block; background: #e7f6ec; }
+    #result.bad { display: block; background: #fdecec; }
+    .hint { color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+<header>
+  <strong>Aura</strong>
+  <a href="/pair.html">Pair a computer</a>
+  <a href="/index.html" aria-current="page">Test console</a>
+</header>
+<main>
+  <section>
+    <h2>Send a task</h2>
+    <label for="device">Connected computer</label>
+    <select id="device"><option value="">No computer connected yet</option></select>
+    <p class="hint" id="apps"></p>
+
+    <label for="app">Open first (optional, must be allow-listed in Aura)</label>
+    <input id="app" placeholder="ERP">
+
+    <label for="instructions">Instructions</label>
+    <textarea id="instructions" rows="8">1. Open Notepad.
+2. Type each customer on its own line as: name, email, phone.
+3. Do not save the file. Call task_complete when all customers are typed.</textarea>
+
+    <label for="data">Data (JSON)</label>
+    <textarea id="data" rows="7">[
+  { "name": "Ada Lovelace", "email": "ada@example.com", "phone": "+44 20 7946 0001" },
+  { "name": "Alan Turing",  "email": "alan@example.com", "phone": "+44 20 7946 0002" }
+]</textarea>
+
+    <button id="send">Send to computer</button>
+    <button id="cancel" class="secondary" disabled>Cancel</button>
+  </section>
+
+  <section>
+    <h2>Progress</h2>
+    <ul id="log"></ul>
+    <div id="result"></div>
+  </section>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  let taskId = null, poll = null, seen = 0;
+
+  async function refreshDevices() {
+    const devices = await (await fetch('/api/devices')).json();
+    const current = $('device').value;
+    $('device').innerHTML = devices.length
+      ? devices.map(d => `<option value="${d.deviceId}">${d.machineName} (${d.deviceId}) · ${d.state}</option>`).join('')
+      : '<option value="">No computer connected. Pair one first.</option>';
+    if (devices.some(d => d.deviceId === current)) $('device').value = current;
+    const selected = devices.find(d => d.deviceId === $('device').value);
+    $('apps').textContent = selected && selected.applications.length ? 'Allowed apps: ' + selected.applications.join(', ') : '';
+  }
+
+  $('send').onclick = async () => {
+    let data;
+    try { data = JSON.parse($('data').value || 'null'); } catch { alert('Data is not valid JSON.'); return; }
+    const res = await fetch('/api/computer-use/tasks', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceId: $('device').value, instructions: $('instructions').value, data, application: $('app').value || null })
+    });
+    const body = await res.json();
+    if (!res.ok) { alert(body.error || res.statusText); return; }
+    taskId = body.taskId; seen = 0;
+    $('log').innerHTML = ''; $('result').className = ''; $('cancel').disabled = false;
+    clearInterval(poll); poll = setInterval(refreshTask, 1000);
+  };
+
+  $('cancel').onclick = () => taskId && fetch(`/api/computer-use/tasks/${taskId}/cancel`, { method: 'POST' });
+
+  async function refreshTask() {
+    const t = await (await fetch(`/api/computer-use/tasks/${taskId}`)).json();
+    for (const p of t.progress.slice(seen)) {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="kind">#${p.step}</span><span class="kind ${p.kind}">${p.kind}</span><span></span>`;
+      li.lastChild.textContent = p.message;
+      $('log').appendChild(li);
+      li.scrollIntoView({ block: 'nearest' });
+    }
+    seen = t.progress.length;
+    if (t.result) {
+      clearInterval(poll); $('cancel').disabled = true;
+      $('result').className = t.result.outcome === 'Succeeded' ? 'ok' : 'bad';
+      $('result').textContent = `${t.result.outcome}: ${t.result.summary}`;
+    }
+  }
+
+  refreshDevices(); setInterval(refreshDevices, 3000);
+</script>
+</body>
+</html>
