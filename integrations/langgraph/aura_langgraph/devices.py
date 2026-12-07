@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import tempfile
 import threading
@@ -27,16 +28,32 @@ class Device:
     created_at: str = ""
     app_names: dict[str, str] = field(default_factory=dict)
     """The names people use for applications on this computer -> the application's name as Aura found it
-    installed, set on the admin page. Names only: Aura opens nothing it has not found or listed itself."""
+    installed, or the full path of a program on that computer (for applications the Start menu does not
+    have), set on the admin page."""
 
 
 MAX_APP_NAMES = 200
+MAX_PROGRAM_PATH = 260
+
+# C:\..\app.exe or %ProgramFiles%\..\app.exe: a local program, without arguments. Aura checks it again before it
+# opens it, and refuses command shells and system tools.
+_PROGRAM_PATH = re.compile(r'^(?:[A-Za-z]:\\|%[A-Za-z_][A-Za-z0-9_()]*%\\)[^"<>|?*\n]+\.exe$', re.IGNORECASE)
+
+
+def looks_like_path(app: str) -> bool:
+    """A value with a backslash, a slash or an .exe ending is a program path, not an installed application's name."""
+    app = app.strip().strip('"')
+    return "\\" in app or "/" in app or app.lower().endswith(".exe")
+
+
+def is_program_path(app: str) -> bool:
+    return bool(_PROGRAM_PATH.match(app)) and "\\.." not in app and not app.startswith("\\\\")
 
 
 def validate_app_names(value) -> tuple[dict[str, str] | None, str | None]:
     """Checks the names sent from the admin page. Returns the clean mapping, or an error for the user."""
     if not isinstance(value, dict):
-        return None, "Send the names as an object of name -> installed application."
+        return None, "Send the names as an object of name -> installed application or program path."
     if len(value) > MAX_APP_NAMES:
         return None, f"At most {MAX_APP_NAMES} names."
     clean: dict[str, str] = {}
@@ -44,11 +61,17 @@ def validate_app_names(value) -> tuple[dict[str, str] | None, str | None]:
     for alias, app in value.items():
         alias, app = str(alias or "").strip(), str(app or "").strip()
         if not alias or not app:
-            return None, "Each line needs a name and an application: Name = Application."
-        if len(alias) > 80 or len(app) > 200:
-            return None, f"'{alias[:40]}' is too long."
+            return None, "Each line needs a name and an application: Name = Installed application, or Name = C:\\path\\to\\program.exe."
         if any(ord(c) < 32 for c in alias + app):
             return None, "Names cannot contain control characters."
+        if looks_like_path(app):
+            app = app.strip('"').strip()
+            if not is_program_path(app):
+                return None, (f"'{alias[:40]}': a program must be given as the full path of an .exe on that computer, "
+                              "such as C:\\Program Files\\App\\app.exe or %ProgramFiles%\\App\\app.exe "
+                              "(no network paths, quotes or arguments).")
+        if len(alias) > 80 or len(app) > (MAX_PROGRAM_PATH if looks_like_path(app) else 200):
+            return None, f"'{alias[:40]}' is too long."
         if alias.lower() in seen:
             return None, f"'{alias}' is there twice."
         seen.add(alias.lower())

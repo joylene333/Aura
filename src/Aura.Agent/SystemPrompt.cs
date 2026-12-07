@@ -22,8 +22,9 @@ internal static class SystemPrompt
                    "  (for example \"Notepad\" or \"Excel\"). It finds the installed application; if several fit, it tells you their names.";
             if (applications.Names.Count > 0)
                 apps += "\n  Names used on this computer: " + string.Join("; ", applications.Names.Select(n => $"\"{n.Alias}\" is {n.Application}")) + ".";
-            if (applications.Listed.Count > 0)
-                apps += "\n  Also set up on this computer: " + string.Join(", ", applications.Listed.Select(a => a.Name)) + ".";
+            var setUp = applications.Listed.Select(a => a.Name).Concat(applications.Programs.Select(p => p.Name)).ToList();
+            if (setUp.Count > 0)
+                apps += "\n  Also set up on this computer: " + string.Join(", ", setUp) + ".";
         }
         if (canSwitch)
             apps += "\n  If an application is hidden behind another window or minimised, bring it back with switch_to_application.";
@@ -108,6 +109,10 @@ internal static class SystemPrompt
             Rules
             - Do only what the task asks. Do not open unrelated programs, browse the web, change settings, or
               delete or overwrite records the task does not mention.{limit}
+            - What is already open belongs to someone. If an application you need already shows a document, file,
+              form or record the task does not mention, do not type into it, change it or close it: start a new one
+              for the task (a new document or tab, a new record, usually File > New, a New button or Ctrl+N), unless
+              the task says to use what is open. Do not save changes to someone else's work.
             - Enter the data exactly as given: same spelling, digits and formatting. Never invent values.
               If a required value is missing, or a field rejects a value, call task_failed and explain.
             - If a dialog asks for a password or a licence you were not given, call task_failed.

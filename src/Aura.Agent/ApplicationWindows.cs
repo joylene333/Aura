@@ -125,7 +125,7 @@ internal sealed class ApplicationSwitcher(
         var lookup = catalog.Find(name);
         if (lookup.Match is not { } app)
         {
-            var message = NotFound(name, lookup.Candidates);
+            var message = NotFound(name, lookup);
             _log.LogWarning("open_application: {Message}", message);
             return (false, message);
         }
@@ -144,10 +144,10 @@ internal sealed class ApplicationSwitcher(
                 if (windows.BringToFront(existing))
                 {
                     _log.LogInformation("{Name} was already open; brought its window to the front", app.Name);
-                    return (true, $"{app.Name} was already open; its window is now in front.");
+                    return (true, $"{app.Name} was already open; its window is now in front. {AlreadyOpenAdvice}");
                 }
                 _log.LogWarning("{Name} is already open, but Windows did not let Aura bring its window to the front", app.Name);
-                return (true, NotInFront(app.Name, alreadyOpen: true));
+                return (true, NotInFront(app.Name, alreadyOpen: true) + " " + AlreadyOpenAdvice);
             }
             before = all.Select(w => w.Handle).ToHashSet();
         }
@@ -201,7 +201,7 @@ internal sealed class ApplicationSwitcher(
     public (bool Ok, string Message) SwitchTo(string name)
     {
         var lookup = catalog.Find(name);
-        if (lookup.Match is not { } app) return (false, NotFound(name, lookup.Candidates));
+        if (lookup.Match is not { } app) return (false, NotFound(name, lookup));
         if (app.ExecutablePath is not null) _opened.Add(app.Name, app.ExecutablePath, null);
 
         var window = windows is null ? null : FindWindow(windows.List(), app.Name);
@@ -233,8 +233,10 @@ internal sealed class ApplicationSwitcher(
     private static string Program(AppWindow window) =>
         window.ExecutablePath is null ? "an unidentified program" : ApplicationCatalog.ProgramName(window.ExecutablePath);
 
-    private string NotFound(string? name, IReadOnlyList<string> candidates)
+    private string NotFound(string? name, ApplicationLookup lookup)
     {
+        if (lookup.Problem is { } problem) return problem + " If the task needs it, call task_failed and say why.";
+        var candidates = lookup.Candidates;
         if (candidates.Count > 0)
             return $"Several applications could be '{name}': {string.Join(", ", candidates.Select(c => $"\"{c}\""))}. " +
                    "Call open_application again with the exact name of the right one.";
@@ -243,6 +245,11 @@ internal sealed class ApplicationSwitcher(
             : $"No application called '{name}' is installed on this computer (or Aura may not open it). " +
               "Try the name shown in its Start menu entry, or ask the user what the application is called.";
     }
+
+    /// <summary>What an open application shows may be someone's work: the task gets a new document instead.</summary>
+    internal const string AlreadyOpenAdvice =
+        "It may show someone's work: unless the task says to use what is open, start a new document, tab or record " +
+        "for this task (for example File > New or Ctrl+N) instead of typing into or closing what is there.";
 
     private static string NotInFront(string name, bool alreadyOpen) =>
         $"{name} {(alreadyOpen ? "is open" : "started")}, but Windows did not let Aura bring its window to the front. " +

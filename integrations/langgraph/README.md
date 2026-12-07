@@ -40,8 +40,10 @@ and the model were test fakes, so the "ERP" is a drawn form.*
   authenticated socket. Its key is never put in graph state, interrupts or the card.
 * The admin page at `/aura/` pairs computers and sets Aura's model, signed in with `AURA_ADMIN_TOKEN`.
   It also lists the applications each computer found installed and, under **Names**, maps the names people
-  use to them (`ERP = LegacyERP Client 7`). Each task carries the computer's names as `applicationNames`;
-  they are names only, so Aura still opens nothing it hasn't found installed or listed itself.
+  use to them (`ERP = LegacyERP Client 7`), or to the full path of a program the Start menu doesn't have
+  (`Billing = C:\Apps\Billing\billing.exe`). Each task carries them as `applicationNames`. Aura checks a
+  path on the PC before opening it (it must exist there; no network paths, arguments, Windows-folder
+  programs, command shells or system tools), and ignores paths when it may open only its listed applications.
 
 ## Add it to your LangGraph server
 
@@ -154,6 +156,11 @@ The example agent (`examples/deep_agent.py`) uses an OpenAI-compatible server wh
   gives up after 10 minutes without the PC. If Aura comes back without the task (it was restarted, or
   closed mid-task), the tool ends the run within about half a minute and says so, instead of waiting.
   Cancelling the run in the chat stops Aura too.
+* **Aura never keeps working for nobody.** Pressing Stop in the chat (or closing the page) stops Aura's
+  task at once. If the chat moves on without answering Aura's question (a new message instead of
+  Accept / Respond / Ignore), the chat is deleted, or the run ends some other way, the server stops the task
+  within about 20 seconds. A new request in the same chat takes over from an unanswered one. A request from
+  another chat is told what Aura is waiting for, so the user can answer it there.
 * **The person at the PC can always take over:** moving the mouse stops Aura. If they answer the chat on
   that same PC, Aura brings the application back to the front first.
 * **Agent Chat UI's repository is archived.** It still works (the screenshots above use it), and the

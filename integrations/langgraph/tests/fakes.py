@@ -56,12 +56,28 @@ class FakeAura:
         self.received: list[dict] = []
         self.replies: list[dict] = []
         self.task: dict | None = None
+        self.finished = False
+        self.results: list[dict] = []
         self._step = 0
         self._background: set[asyncio.Task] = set()
 
     async def connect(self, name: str = "PC-7") -> None:
         await self.broker.attach_device(self.device.id, self.deliver)
-        await self.send({"type": p.HELLO, "status": {"machineName": name, "state": "idle", "applications": ["ERP"], **self.status}})
+        await self.send({"type": p.HELLO, "status": self._status(name)})
+
+    def _status(self, name: str = "PC-7", current: str | None = None) -> dict:
+        status = {"machineName": name, "state": "busy" if current else "idle", "applications": ["ERP"], **self.status}
+        if current:
+            status["currentTaskId"] = current
+        return status
+
+    async def report_status(self) -> None:
+        """Like Aura's status message at the start and end of a task."""
+        await self.send({"type": p.STATUS, "status": self._status(current=self.current)})
+
+    @property
+    def current(self) -> str | None:
+        return self.task["taskId"] if self.task and not self.finished else None
 
     async def send(self, frame: dict) -> None:
         await handle_device_message(self.device, "PC-7", frame)
@@ -69,12 +85,17 @@ class FakeAura:
     async def deliver(self, message: dict) -> None:
         self.received.append(message)
         if message["type"] == p.START:
-            self.task = message["task"]
+            if self.current:
+                await self.send({"type": p.RESULT, "result": {"taskId": message["task"]["taskId"], "outcome": "rejected",
+                                                               "summary": f"This computer is busy with task {self.current}."}})
+                return
+            self.task, self.finished = message["task"], False
+            await self.report_status()
             self._spawn(self._work())
         elif message["type"] == p.REPLY:
             self.replies.append(message["reply"])
             self._spawn(self._after_reply(message["reply"]))
-        elif message["type"] == p.CANCEL:
+        elif message["type"] == p.CANCEL and message.get("taskId") == self.current:
             self._spawn(self._finish("cancelled", "Cancelled."))
 
     def _spawn(self, coro) -> None:
@@ -115,5 +136,10 @@ class FakeAura:
         await self._next()
 
     async def _finish(self, outcome: str, summary: str) -> None:
-        await self.send({"type": p.RESULT, "result": {
-            "taskId": self.task["taskId"], "outcome": outcome, "summary": summary, "stepsTaken": self._step}})
+        if self.finished:
+            return
+        self.finished = True
+        result = {"taskId": self.task["taskId"], "outcome": outcome, "summary": summary, "stepsTaken": self._step}
+        self.results.append(result)
+        await self.send({"type": p.RESULT, "result": result})
+        await self.report_status()

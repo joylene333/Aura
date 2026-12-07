@@ -113,11 +113,16 @@ open. Nothing needs setting up per application:
 
 * **A name people use that isn't the installed name** (users say "ERP", the Start menu says "LegacyERP
   Client 7"): on the admin page, click **Names** next to the computer and add `ERP = LegacyERP Client 7`.
-  The list beside it shows what Aura found installed; click one to add it. These are names only: the server
-  can't make Aura run anything it didn't find installed.
-* **A program that isn't in the Start menu** (a portable `.exe`, a network share): add it in Aura's
-  Settings on that PC, for example `Billing = \\server\apps\billing.exe`.
-* **To lock a PC down,** tick **Only let Aura open the applications listed here** in Aura's Settings.
+  The list beside it shows what Aura found installed; click one to add it.
+* **A program that isn't in the Start menu** (a custom or portable `.exe`): on the same **Names** page, give
+  its full path on that PC, for example `Billing = C:\Apps\Billing\billing.exe` (`%ProgramFiles%\...` works
+  too). Aura opens it only if the program is there; it refuses network paths, arguments, programs in the
+  Windows folder, and command shells and system tools. A program on a network share goes in Aura's own
+  Settings on that PC instead, for example `Billing = \\server\apps\billing.exe`.
+* **To lock a PC down,** tick **Only let Aura open the applications listed here** in Aura's Settings. Names
+  and program paths from the admin page then lead nowhere.
+* **If an application is already open with a document in it,** Aura leaves that document alone and starts a
+  new document, tab or record for the task, unless the task says to use the open one.
 
 Command shells, script hosts and system tools (Command Prompt, PowerShell, Terminal, Registry Editor, Task
 Manager…) are never opened by name. Applications that start through a launcher or updater are handled:

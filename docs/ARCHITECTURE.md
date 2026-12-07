@@ -184,11 +184,18 @@ How it stays reliable:
   (which adds Store apps). Command shells, script hosts and system tools are left out
   (`ApplicationCatalog.IsBlocked`). Aura reports the names (never paths) to the server, which shows them on
   the admin page. There an admin can map the names people use to installed applications ("ERP" to
-  "LegacyERP Client 7"), per computer; each task carries those names. `ApplicationCatalog` looks a name up:
-  a mapped name first, then an exact name, then the closest fit ("excel" finds "Excel 2016"); when several
-  fit it gives the model their names to choose from. A mapping can only lead to an application Aura found
-  or has listed, so a misused server still can't make it run anything else. Applications listed in Aura's
-  own settings come first; with **Only let Aura open the applications listed here**, they are all there is.
+  "LegacyERP Client 7"), or to the full path of a program the Start menu does not have ("Billing" to
+  `C:\Apps\Billing\billing.exe`), per computer; each task carries them. `ApplicationCatalog` looks a name
+  up: a mapped name first, then an exact name, then the closest fit ("excel" finds "Excel 2016"); when
+  several fit it gives the model their names to choose from. A program path is checked on the PC before it
+  is used: a local `.exe` (no network path, no arguments) that exists, outside the Windows folder, and not a
+  command shell or system tool. A path that fails says why when the model asks for that name, instead of
+  opening something with a similar name. Applications listed in Aura's own settings come first; with
+  **Only let Aura open the applications listed here**, they are all there is and admin-page paths are ignored.
+* **What is already open.** If an application the task needs is already open, its document may be
+  someone's work. The tool result and the instructions tell the model to start a new document, tab or
+  record (File > New, Ctrl+N) rather than type into, close or save over what is there, unless the task
+  says to use it.
 * **Window limit.** Aura's clicks, scrolls, typing and key presses may only go to windows of the
   applications listed in its settings and those the current task opened, and the dialogs they open
   (`WindowsWindowGuard`, with the task's `TaskApplications`). Before each action Aura finds the top-level
@@ -213,6 +220,12 @@ How it stays reliable:
 * **The person stays in charge.** If the mouse moves between Aura's own actions, someone has taken over:
   Aura stops at once and reports `InterruptedByUser`. There is also a Stop button in the window and the
   tray menu, and cancelling the run in the chat stops Aura too.
+* **No task runs for nobody.** The `run_on_desktop` tool sends `task.cancel` when its run is cancelled.
+  As a backstop, the server checks each connected computer's current task every 10 seconds
+  (`watchdog.py`) against the chat thread that asked for it: a task whose run has ended (thread idle,
+  errored or deleted), or that waits for an answer while the chat has moved on, is cancelled after two
+  checks in a row, and so is a task the server has no record of (it restarted). A new request from the
+  same chat replaces its own unanswered one at once; another chat is told what the computer is waiting for.
 
 ### The frame around the screen
 

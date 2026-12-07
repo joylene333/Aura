@@ -5,47 +5,102 @@ namespace Aura.Agent;
 /// <summary>The result of looking up an application by the name someone used.</summary>
 /// <param name="Match">The application, when exactly one fits.</param>
 /// <param name="Candidates">Close names, when none or several fit.</param>
-public sealed record ApplicationLookup(ApplicationEntry? Match, IReadOnlyList<string> Candidates);
+/// <param name="Problem">Why the name cannot be opened, when it was set up but cannot be used here.</param>
+public sealed record ApplicationLookup(ApplicationEntry? Match, IReadOnlyList<string> Candidates, string? Problem = null);
 
 /// <summary>
-/// The applications a task may open: those listed in Aura's settings, then those found installed, looked up
-/// by the name people use. A name mapped on the server's admin page ("ERP" to "LegacyERP Client") is only a
-/// name: it can lead to an application Aura found or has listed, never to anything else.
+/// The applications a task may open: those listed in Aura's settings, the programs given by path on the
+/// server's admin page, then those found installed, looked up by the name people use. A name mapped on the
+/// admin page leads either to an installed or listed application ("ERP" to "LegacyERP Client") or to a program
+/// path ("Billing" to C:\Apps\Billing\billing.exe). A path is used only if it is a local .exe that exists on this
+/// computer and is not a command shell or system tool, and never when Aura may open only its listed applications.
 /// </summary>
 public sealed class ApplicationCatalog
 {
     private readonly IApplicationLauncher _launcher;
     private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
+    private readonly List<ApplicationEntry> _programs = [];
+    private readonly Dictionary<string, string> _problems = new(StringComparer.Ordinal);
 
-    public ApplicationCatalog(IApplicationLauncher launcher, IReadOnlyDictionary<string, string>? names = null)
+    /// <param name="programExists">Checks that a program path exists; <see cref="File.Exists"/> by default.</param>
+    public ApplicationCatalog(IApplicationLauncher launcher, IReadOnlyDictionary<string, string>? names = null,
+        Func<string, bool>? programExists = null)
     {
         _launcher = launcher;
-        foreach (var (alias, target) in names ?? new Dictionary<string, string>())
+        programExists ??= File.Exists;
+        var mapped = new List<(string, string)>();
+        foreach (var (rawAlias, rawTarget) in names ?? new Dictionary<string, string>())
         {
+            if (string.IsNullOrWhiteSpace(rawAlias) || string.IsNullOrWhiteSpace(rawTarget)) continue;
+            var (alias, target) = (rawAlias.Trim(), rawTarget.Trim());
             var key = Normalize(alias);
-            if (key.Length > 0 && !string.IsNullOrWhiteSpace(target)) _names[key] = target.Trim();
+            if (key.Length == 0) continue;
+            if (!LooksLikePath(target))
+            {
+                _names[key] = target;
+                mapped.Add((alias, target));
+            }
+            else if (CheckProgram(alias, target, programExists, out var path) is { } problem)
+                _problems[key] = problem;
+            else if (_programs.All(p => Normalize(p.Name) != key))
+                _programs.Add(new ApplicationEntry(alias, path, null, path, ApplicationSource.AdminPage));
         }
-        Names = (names ?? new Dictionary<string, string>())
-            .Where(n => !string.IsNullOrWhiteSpace(n.Key) && !string.IsNullOrWhiteSpace(n.Value))
-            .Select(n => (n.Key.Trim(), n.Value.Trim())).ToList();
+        Names = mapped;
     }
 
-    /// <summary>The names mapped on the admin page, for the model's instructions.</summary>
+    /// <summary>The names mapped to other names on the admin page, for the model's instructions.</summary>
     public IReadOnlyList<(string Alias, string Application)> Names { get; }
+
+    /// <summary>The programs given by path on the admin page that this computer has and Aura may open.</summary>
+    public IReadOnlyList<ApplicationEntry> Programs => _programs;
+
+    /// <summary>Why program paths from the admin page were not used, for the log.</summary>
+    public IReadOnlyList<string> Problems => _problems.Values.ToList();
 
     public IReadOnlyList<AllowedApplication> Listed => _launcher.Applications;
 
     public bool OnlyListed => _launcher.OnlyListed;
 
     /// <summary>Can this task open anything at all?</summary>
-    public bool CanOpen => _launcher.Applications.Count > 0 || (!_launcher.OnlyListed && _launcher.Installed().Count > 0);
+    public bool CanOpen => _launcher.Applications.Count > 0 || _programs.Count > 0 || (!_launcher.OnlyListed && _launcher.Installed().Count > 0);
 
     public IReadOnlyList<ApplicationEntry> All(bool refresh = false)
     {
         var all = _launcher.Applications.Select(ApplicationEntry.FromListed).ToList();
-        var listedNames = all.Select(a => Normalize(a.Name)).ToHashSet();
-        all.AddRange(_launcher.Installed(refresh).Where(a => !listedNames.Contains(Normalize(a.Name))));
+        var taken = all.Select(a => Normalize(a.Name)).ToHashSet();
+        foreach (var program in _programs.Where(p => taken.Add(Normalize(p.Name)))) all.Add(program);
+        all.AddRange(_launcher.Installed(refresh).Where(a => !taken.Contains(Normalize(a.Name))));
         return all;
+    }
+
+    /// <summary>A target with a backslash, a slash or an .exe ending is a program path, not an application's name.</summary>
+    public static bool LooksLikePath(string target)
+    {
+        var t = target.Trim().Trim('"');
+        return t.Contains('\\') || t.Contains('/') || t.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Returns why a program path from the admin page cannot be used, or null with its full path.</summary>
+    private string? CheckProgram(string alias, string target, Func<string, bool> programExists, out string path)
+    {
+        path = Environment.ExpandEnvironmentVariables(target.Trim().Trim('"'));
+        if (_launcher.OnlyListed)
+            return $"'{alias}' leads to {path}, but Aura may open only the applications listed in its settings.";
+        if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal))
+            return $"'{alias}' leads to a network path ({path}); only programs on this computer can be opened.";
+        var isLocalExe = path.Length > 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\' &&
+                         path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !path.Contains(@"\..", StringComparison.Ordinal) &&
+                         path.IndexOfAny(['"', '<', '>', '|', '?', '*']) < 0;
+        if (!isLocalExe)
+            return $"'{alias}' leads to {path}, which is not the full path of a program (C:\\...\\program.exe).";
+        // Windows' own folder holds system tools, not the applications people use.
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        if (IsBlocked(alias, path, path) ||
+            (windows.Length > 0 && path.StartsWith(windows.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)))
+            return $"'{alias}' leads to {ProgramName(path)}, a command shell or system tool, which Aura does not open.";
+        if (!programExists(path))
+            return $"'{alias}' leads to {path}, which is not on this computer.";
+        return null;
     }
 
     /// <summary>Finds the application for a name, looking again once if it is not found (it may be new).</summary>
@@ -59,6 +114,8 @@ public sealed class ApplicationCatalog
     {
         var query = Normalize(name);
         if (query.Length == 0) return new ApplicationLookup(null, []);
+        // A program path that cannot be used here: say why, rather than open something with a similar name.
+        if (_problems.TryGetValue(query, out var problem)) return new ApplicationLookup(null, [], problem);
         // A mapped name leads to the application it was mapped to; a mapping that finds nothing falls back to the name itself.
         if (_names.TryGetValue(query, out var mapped) && Match(Normalize(mapped), all) is { Match: not null } viaName)
             return viaName;

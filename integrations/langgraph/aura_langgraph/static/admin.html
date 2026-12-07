@@ -137,11 +137,13 @@
       <h3>Application names for <span id="namesPc"></span></h3>
       <p class="hint">Aura opens the applications installed on this computer by name, so "Excel" or "Notepad" need nothing here.
         Add a line for each name people use that differs from the installed name, for example <code>ERP = LegacyERP Client 7</code>.
-        These are only names: Aura opens nothing it has not found installed or that is not listed in its own settings.</p>
+        For an application that is not in the Start menu, give the full path of its program on that computer instead, for example
+        <code>Billing = C:\Apps\Billing\billing.exe</code>. Aura checks the program is there before opening it, and never opens
+        command shells or system tools this way.</p>
       <div class="cols">
         <div>
-          <label for="namesText">Name people use = installed application, one per line</label>
-          <textarea id="namesText" spellcheck="false" placeholder="ERP = LegacyERP Client 7"></textarea>
+          <label for="namesText">Name people use = installed application or program path, one per line</label>
+          <textarea id="namesText" spellcheck="false" placeholder="ERP = LegacyERP Client 7&#10;Billing = C:\Apps\Billing\billing.exe"></textarea>
         </div>
         <div>
           <label for="installedFilter">Installed on this computer (click one to add it)</label>

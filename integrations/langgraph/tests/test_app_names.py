@@ -37,7 +37,7 @@ def test_names_need_the_admin_token_and_a_known_computer(store):
 def test_names_are_validated():
     assert validate_app_names({"ERP": "LegacyERP"}) == ({"ERP": "LegacyERP"}, None)
     assert validate_app_names(["ERP"])[1]
-    assert "Name = Application" in validate_app_names({"ERP": ""})[1]
+    assert "Name = Installed application" in validate_app_names({"ERP": ""})[1]
     assert "twice" in validate_app_names({"ERP": "a", "erp": "b"})[1]
     assert "control" in validate_app_names({"ERP": "a\nb"})[1]
     assert "too long" in validate_app_names({"x" * 81: "a"})[1]
@@ -77,3 +77,24 @@ async def test_a_task_for_a_computer_without_names_sends_none(store, broker):
     await asyncio.wait_for(run(agent, {"messages": [("user", "Enter Ada")]}, {"configurable": {"thread_id": "t-nonames"}}), 10)
 
     assert "applicationNames" not in aura.received[0]["task"]
+
+
+def test_names_can_lead_to_a_program_path(store):
+    device, _ = store.pair("Front desk")
+    client = TestClient(app)
+    names = {"Billing": r'"C:\Apps\Billing\billing.exe"', "Stock": r"%ProgramFiles%\Stock\stock.EXE", "ERP": "LegacyERP Client 7"}
+
+    saved = client.put(f"/aura/devices/{device.id}/applications", json={"names": names}, headers=ADMIN)
+
+    assert saved.status_code == 200
+    assert saved.json()["appNames"] == {"Billing": r"C:\Apps\Billing\billing.exe", "Stock": r"%ProgramFiles%\Stock\stock.EXE",
+                                        "ERP": "LegacyERP Client 7"}
+
+
+def test_program_paths_must_be_local_programs_without_arguments():
+    for bad in [r"\\server\share\app.exe", r"Apps\app.exe", r"C:\Apps\run.bat", r"C:\Apps\app.exe --admin",
+                r"C:\Apps\..\Windows\app.exe", "app.exe", "C:/Apps/app.exe", r"C:\Apps\a|b.exe"]:
+        clean, error = validate_app_names({"X": bad})
+        assert clean is None and "full path of an .exe" in error, bad
+    clean, error = validate_app_names({"X": "C:\\" + "a" * 300 + ".exe"})
+    assert clean is None and "too long" in error

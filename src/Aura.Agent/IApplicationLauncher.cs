@@ -14,6 +14,9 @@ public enum ApplicationSource
 
     /// <summary>Found installed, in the Start menu.</summary>
     Installed,
+
+    /// <summary>A program path given for a name on the server's admin page.</summary>
+    AdminPage,
 }
 
 /// <summary>An application Aura can open.</summary>
