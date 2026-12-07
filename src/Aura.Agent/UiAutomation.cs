@@ -1,0 +1,120 @@
+using System.Text;
+
+namespace Aura.Agent;
+
+public readonly record struct ScreenRect(int Left, int Top, int Width, int Height)
+{
+    public ScreenPoint Center => new(Left + Width / 2, Top + Height / 2);
+    public bool IsEmpty => Width <= 0 || Height <= 0;
+}
+
+/// <summary>What a control lets Aura do without the mouse.</summary>
+[Flags]
+public enum UiControlAbilities
+{
+    None = 0,
+    SetValue = 1,
+    Invoke = 2,
+    Toggle = 4,
+    Select = 8,
+    ExpandCollapse = 16,
+}
+
+/// <summary>One control in the active window, as Windows UI Automation describes it.</summary>
+/// <param name="Id">Its number in this snapshot; the model refers to controls by it.</param>
+/// <param name="Bounds">Physical screen pixels.</param>
+/// <param name="Value">The text in a field, or the selected entry of a list. Never read for password fields.</param>
+/// <param name="Checked">For check boxes and toggle buttons: on, off or null (indeterminate or not a toggle).</param>
+public sealed record UiControl(
+    int Id,
+    string Type,
+    string Name,
+    string? AutomationId,
+    string? Value,
+    bool IsPassword,
+    bool IsEnabled,
+    bool IsReadOnly,
+    bool HasFocus,
+    bool? Checked,
+    ScreenRect Bounds,
+    UiControlAbilities Abilities,
+    int ProcessId);
+
+/// <param name="ProcessId">The process that owns the window.</param>
+/// <param name="Truncated">More controls exist than were listed.</param>
+public sealed record UiSnapshot(string WindowTitle, int ProcessId, IReadOnlyList<UiControl> Controls, bool Truncated)
+{
+    public UiControl? Find(int id) => Controls.FirstOrDefault(c => c.Id == id);
+}
+
+/// <summary>The outcome of an action through UI Automation.</summary>
+/// <param name="Unsupported">The control cannot do this through UI Automation, so the mouse and keyboard should be used instead.</param>
+public sealed record UiActionResult(bool Success, string Message, bool Unsupported = false)
+{
+    public static UiActionResult Done(string message) => new(true, message);
+    public static UiActionResult Failed(string message) => new(false, message);
+    public static UiActionResult NotSupported(string message) => new(false, message, Unsupported: true);
+}
+
+/// <summary>
+/// The structured way to operate an application: read its controls (the accessibility tree) and act
+/// on them by reference rather than by pixel position. Controls are numbered per snapshot; an action
+/// names a control from the latest one.
+/// </summary>
+public interface IUiAutomation
+{
+    /// <summary>Reads the controls of the foreground window, or null if it cannot be read in time.</summary>
+    UiSnapshot? Snapshot(TimeSpan timeout);
+
+    UiActionResult SetValue(int controlId, string text);
+
+    /// <summary>Presses a button, link or menu item; selects a list or tab item; opens a drop-down.</summary>
+    UiActionResult Press(int controlId);
+
+    UiActionResult SetChecked(int controlId, bool isChecked);
+
+    /// <summary>Chooses an entry of a drop-down or list by its text.</summary>
+    UiActionResult SelectOption(int controlId, string option);
+}
+
+/// <summary>Turns a snapshot into the text the model reads next to the screenshot.</summary>
+public static class UiControlList
+{
+    public const string Heading = "Controls in the active window";
+    public const string RemovedNote = "[Earlier control list removed: its numbers are no longer valid.]";
+    private const int MaxValueLength = 80;
+
+    public static string Format(UiSnapshot snapshot, ScreenScaler scaler)
+    {
+        var text = new StringBuilder();
+        text.Append(Heading).Append(" \"").Append(Shorten(snapshot.WindowTitle, 80)).Append("\"");
+        if (snapshot.Controls.Count == 0)
+        {
+            text.Append(": none readable. Use the screenshot with the mouse and keyboard.");
+            return text.ToString();
+        }
+
+        text.AppendLine(". Use these numbers with set_field, press_control, set_checked and select_option; positions are screenshot pixels:");
+        foreach (var control in snapshot.Controls)
+        {
+            var center = scaler.ToScaled(control.Bounds.Center);
+            text.Append('[').Append(control.Id).Append("] ").Append(control.Type);
+            text.Append(control.Name.Length > 0 ? $" \"{Shorten(control.Name, 60)}\"" : " (no name)");
+            if (control.IsPassword) text.Append(" password");
+            else if (control.Value is not null) text.Append(" value \"").Append(Shorten(control.Value, MaxValueLength)).Append('"');
+            if (control.Checked is { } on) text.Append(on ? " checked" : " unchecked");
+            if (!control.IsEnabled) text.Append(" disabled");
+            else if (control.IsReadOnly) text.Append(" read-only");
+            if (control.HasFocus) text.Append(" focused");
+            text.Append(" at (").Append(center.X).Append(", ").Append(center.Y).AppendLine(")");
+        }
+        if (snapshot.Truncated) text.AppendLine("(More controls exist than are listed; use the screenshot for the rest.)");
+        return text.ToString().TrimEnd();
+    }
+
+    private static string Shorten(string text, int max)
+    {
+        var oneLine = text.ReplaceLineEndings(" ").Replace('"', '\'');
+        return oneLine.Length <= max ? oneLine : oneLine[..max] + "…";
+    }
+}

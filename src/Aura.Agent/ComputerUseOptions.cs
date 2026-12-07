@@ -45,4 +45,28 @@ public sealed class ComputerUseOptions
     /// waiting time does not count against the task's timeout.
     /// </summary>
     public TimeSpan MaxUserWait { get; set; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// Send the active window's controls (from UI Automation) with each screenshot and offer the
+    /// control tools, when the host provides UI Automation.
+    /// </summary>
+    public bool UseControlList { get; set; } = true;
+
+    /// <summary>How long reading the control list may take before Aura goes on with the screenshot alone.</summary>
+    public TimeSpan ControlListTimeout { get; set; } = TimeSpan.FromMilliseconds(1500);
+
+    /// <summary>
+    /// When the model calls task_complete, check a fresh screenshot with a separate model call before
+    /// reporting success.
+    /// </summary>
+    public bool VerifyCompletion { get; set; } = true;
+
+    /// <summary>After this many unconfirmed task_complete calls, the task ends anyway, with a note in the summary.</summary>
+    public int MaxRejectedCompletions { get; set; } = 2;
+
+    /// <summary>Retries when the model provider has a temporary problem (rate limit, overload, server error, network).</summary>
+    public int ModelRetries { get; set; } = 3;
+
+    /// <summary>The wait before the first retry; it doubles for each further retry.</summary>
+    public TimeSpan ModelRetryDelay { get; set; } = TimeSpan.FromSeconds(2);
 }

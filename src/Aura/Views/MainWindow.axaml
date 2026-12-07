@@ -112,6 +112,25 @@
 
             <CheckBox Content="Start Aura when I sign in to Windows" IsChecked="{Binding StartWithWindows}" Margin="0,12,0,0" />
 
+            <CheckBox Content="Show a frame around the screen while Aura controls it" IsChecked="{Binding ShowOverlay}" Margin="0,4,0,0" />
+            <StackPanel Orientation="Horizontal" Spacing="16" Margin="28,2,0,0" IsEnabled="{Binding ShowOverlay}">
+              <RadioButton GroupName="OverlayColor" Content="Green" IsChecked="{Binding !OverlayBlue}" />
+              <RadioButton GroupName="OverlayColor" Content="Blue" IsChecked="{Binding OverlayBlue}" />
+            </StackPanel>
+
+            <CheckBox Content="Record each task's screenshots and steps on this PC (kept 7 days)" IsChecked="{Binding RecordSessions}" Margin="0,4,0,0" />
+            <TextBlock Margin="28,0,0,0" TextWrapping="Wrap" FontSize="12" Opacity="0.7"
+                       Text="For audits and troubleshooting. Recordings show whatever was on screen, including customer data, and never leave this PC. API keys are never recorded." />
+            <Button Content="Open recordings folder" Command="{Binding OpenRecordingsFolderCommand}" Padding="10,4" Margin="28,6,0,0" />
+
+            <CheckBox Content="Detailed logging (for troubleshooting)" IsChecked="{Binding DetailedLogging}" Margin="0,8,0,0" />
+            <TextBlock Margin="28,0,0,0" TextWrapping="Wrap" FontSize="12" Opacity="0.7"
+                       Text="Normally the log leaves out what Aura types, chat answers and the task's data. Detailed logging writes them in full, so turn it off again when you're done. API keys and tokens are never written." />
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="28,6,0,0">
+              <Button Content="Open log folder" Command="{Binding OpenLogFolderCommand}" Padding="10,4" />
+              <TextBlock Text="{Binding LogFolder}" VerticalAlignment="Center" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+
             <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,16,0,0">
               <Button Content="Save and connect" Command="{Binding SaveSettingsCommand}" Classes="accent" Padding="16,8" />
               <TextBlock Text="{Binding SettingsMessage}" VerticalAlignment="Center" TextWrapping="Wrap" Opacity="0.8" />

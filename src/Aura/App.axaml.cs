@@ -7,6 +7,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Microsoft.Extensions.Logging;
 
 namespace Aura;
 
@@ -16,6 +17,7 @@ public partial class App : Application
     private MainWindow? _window;
     private TrayIcon? _tray;
     private NativeMenuItem? _stopItem;
+    private readonly ILogger _log = AppLogging.For<App>();
 
     /// <summary>Set by <see cref="Program"/>; disposed on exit.</summary>
     public static SingleInstance? Instance { get; set; }
@@ -29,9 +31,10 @@ public partial class App : Application
             // Aura lives in the tray: closing the window must not end the app.
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-            var store = new SettingsStore();
+            var store = new SettingsStore(logger: AppLogging.For<SettingsStore>());
             var settings = store.Load();
-            _runtime = new AgentRuntime();
+            AppLogging.Apply(settings);
+            _runtime = new AgentRuntime(AppLogging.Factory);
 
             var viewModel = new MainWindowViewModel(_runtime, store, settings);
             _window = new MainWindow { DataContext = viewModel };
@@ -46,11 +49,23 @@ public partial class App : Application
             CreateTrayIcon(desktop);
 
             var startedByWindows = desktop.Args?.Contains(WindowsStartup.BackgroundFlag) == true;
+            _log.LogInformation("Started {How}; {Paired}", startedByWindows ? "by Windows at sign-in" : "by the user",
+                settings.IsPaired ? "paired" : "not paired yet");
             if (!settings.IsPaired || !startedByWindows)
                 ShowWindow();
 
-            Instance?.ListenForShowRequests(() => Dispatcher.UIThread.Post(ShowWindow));
-            desktop.ShutdownRequested += (_, _) => Instance?.Dispose();
+            Instance?.ListenForShowRequests(() => Dispatcher.UIThread.Post(() =>
+            {
+                _log.LogInformation("Aura was started again; showing the existing window");
+                ShowWindow();
+            }));
+            desktop.ShutdownRequested += (_, _) =>
+            {
+                _log.LogInformation("Windows is shutting down or signing out; Aura is closing");
+                Instance?.Dispose();
+            };
+            Dispatcher.UIThread.UnhandledException += (_, e) =>
+                _log.LogCritical(e.Exception, "Unhandled error in the window");
 
             _ = _runtime.ApplyAsync(settings);
         }
@@ -64,10 +79,18 @@ public partial class App : Application
         open.Click += (_, _) => ShowWindow();
 
         _stopItem = new NativeMenuItem("Stop current task") { IsEnabled = false };
-        _stopItem.Click += (_, _) => _runtime?.CancelCurrentTask();
+        _stopItem.Click += (_, _) =>
+        {
+            _log.LogInformation("Stop requested from the tray menu");
+            _runtime?.CancelCurrentTask();
+        };
 
         var quit = new NativeMenuItem("Quit Aura");
-        quit.Click += async (_, _) => await QuitAsync(desktop);
+        quit.Click += async (_, _) =>
+        {
+            _log.LogInformation("Quit requested from the tray menu");
+            await QuitAsync(desktop);
+        };
 
         _tray = new TrayIcon
         {
