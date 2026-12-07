@@ -74,6 +74,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private bool _overlayBlue;
     [ObservableProperty] private bool _detailedLogging;
     [ObservableProperty] private bool _recordSessions;
+    [ObservableProperty] private bool _onlyListedApplications;
     [ObservableProperty] private string? _settingsMessage;
 
     public string LogFolder => AppLogging.Directory;
@@ -133,6 +134,7 @@ public partial class MainWindowViewModel : ViewModelBase
             OverlayColor = OverlayBlue ? OverlayColor.Blue : OverlayColor.Green,
             DetailedLogging = DetailedLogging,
             RecordSessions = RecordSessions,
+            OnlyListedApplications = OnlyListedApplications,
         };
 
         try
@@ -203,6 +205,7 @@ public partial class MainWindowViewModel : ViewModelBase
         OverlayBlue = settings.OverlayColor == OverlayColor.Blue;
         DetailedLogging = settings.DetailedLogging;
         RecordSessions = settings.RecordSessions;
+        OnlyListedApplications = settings.OnlyListedApplications;
         ApplicationsText = string.Join(Environment.NewLine, settings.Applications.Select(a =>
             string.IsNullOrWhiteSpace(a.Arguments) ? $"{a.Name} = {a.Path}" : $"{a.Name} = {a.Path} | {a.Arguments}"));
     }

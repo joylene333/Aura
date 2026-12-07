@@ -12,6 +12,10 @@ public sealed class AuraSettings
     public string ServerUrl { get; set; } = "";
     public string DeviceToken { get; set; } = "";
     public List<AllowedApplication> Applications { get; set; } = [];
+
+    /// <summary>Open only the listed applications, not everything in the Start menu.</summary>
+    public bool OnlyListedApplications { get; set; }
+
     public bool StartWithWindows { get; set; } = true;
 
     /// <summary>Draw a coloured frame around the screen while Aura controls it.</summary>
@@ -62,6 +66,7 @@ public sealed class SettingsStore
                 ServerUrl = stored.ServerUrl,
                 DeviceToken = Unprotect(stored.ProtectedDeviceToken),
                 Applications = stored.Applications,
+                OnlyListedApplications = stored.OnlyListedApplications,
                 StartWithWindows = stored.StartWithWindows,
                 ShowOverlay = stored.ShowOverlay,
                 OverlayColor = Enum.TryParse<OverlayColor>(stored.OverlayColor, ignoreCase: true, out var color) ? color : OverlayColor.Green,
@@ -92,6 +97,7 @@ public sealed class SettingsStore
             ServerUrl = settings.ServerUrl.Trim(),
             ProtectedDeviceToken = Protect(settings.DeviceToken.Trim()),
             Applications = settings.Applications,
+            OnlyListedApplications = settings.OnlyListedApplications,
             StartWithWindows = settings.StartWithWindows,
             ShowOverlay = settings.ShowOverlay,
             OverlayColor = settings.OverlayColor.ToString().ToLowerInvariant(),
@@ -134,6 +140,7 @@ public sealed class SettingsStore
         public string ServerUrl { get; set; } = "";
         public string ProtectedDeviceToken { get; set; } = "";
         public List<AllowedApplication> Applications { get; set; } = [];
+        public bool OnlyListedApplications { get; set; }
         public bool StartWithWindows { get; set; } = true;
         public bool ShowOverlay { get; set; } = true;
         public string OverlayColor { get; set; } = "green";

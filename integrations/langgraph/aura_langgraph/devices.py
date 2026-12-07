@@ -10,7 +10,7 @@ import os
 import secrets
 import tempfile
 import threading
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,6 +25,35 @@ class Device:
     token_hash: str
     owner: str | None = None
     created_at: str = ""
+    app_names: dict[str, str] = field(default_factory=dict)
+    """The names people use for applications on this computer -> the application's name as Aura found it
+    installed, set on the admin page. Names only: Aura opens nothing it has not found or listed itself."""
+
+
+MAX_APP_NAMES = 200
+
+
+def validate_app_names(value) -> tuple[dict[str, str] | None, str | None]:
+    """Checks the names sent from the admin page. Returns the clean mapping, or an error for the user."""
+    if not isinstance(value, dict):
+        return None, "Send the names as an object of name -> installed application."
+    if len(value) > MAX_APP_NAMES:
+        return None, f"At most {MAX_APP_NAMES} names."
+    clean: dict[str, str] = {}
+    seen: set[str] = set()
+    for alias, app in value.items():
+        alias, app = str(alias or "").strip(), str(app or "").strip()
+        if not alias or not app:
+            return None, "Each line needs a name and an application: Name = Application."
+        if len(alias) > 80 or len(app) > 200:
+            return None, f"'{alias[:40]}' is too long."
+        if any(ord(c) < 32 for c in alias + app):
+            return None, "Names cannot contain control characters."
+        if alias.lower() in seen:
+            return None, f"'{alias}' is there twice."
+        seen.add(alias.lower())
+        clean[alias] = app
+    return clean, None
 
 
 def hash_token(token: str) -> str:
@@ -106,6 +135,16 @@ class DeviceStore:
         with self._lock:
             self._load()
             return [d for d in self._devices if owner is None or d.owner == owner]
+
+    def set_app_names(self, device_id: str, names: dict[str, str]) -> Device | None:
+        with self._lock:
+            self._load()
+            device = next((d for d in self._devices if d.id == device_id), None)
+            if device is None:
+                return None
+            device.app_names = dict(names)
+            self._save()
+            return device
 
     def revoke(self, device_id: str) -> bool:
         with self._lock:

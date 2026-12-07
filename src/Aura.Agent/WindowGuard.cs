@@ -10,8 +10,14 @@ namespace Aura.Agent;
 /// </remarks>
 public interface IWindowGuard
 {
-    /// <summary>The applications the guard allows, for the model's instructions.</summary>
+    /// <summary>The applications listed in Aura's settings, which are always allowed.</summary>
     IReadOnlyList<string> AllowedNames { get; }
+
+    /// <summary>Is anything limited right now? Without listed applications, the limit starts once the task opens one.</summary>
+    bool Active => true;
+
+    /// <summary>Starts a task: from now on the applications it opens are allowed too.</summary>
+    void BeginTask(TaskApplications applications) { }
 
     /// <summary>May Aura click or scroll at this point (physical pixels)?</summary>
     string? CheckPoint(ScreenPoint point);

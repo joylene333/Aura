@@ -24,11 +24,18 @@ internal sealed class ComputerTools(
     ILogger? logger = null,
     IUiAutomation? ui = null,
     IWindowGuard? guard = null,
-    ApplicationSwitcher? switcher = null)
+    ApplicationSwitcher? switcher = null,
+    Func<RawScreenshot>? captureScreen = null)
 {
-    private readonly ApplicationSwitcher _apps = switcher ?? new ApplicationSwitcher(launcher, null, options, logger);
+    /// <summary>Screens kept as proof that the work was saved, newest last.</summary>
+    private readonly List<SavedProof> _proofs = [];
+    public const int MaxProofs = 3;
+    private readonly ApplicationSwitcher _apps = switcher ?? new ApplicationSwitcher(new ApplicationCatalog(launcher), launcher, null, options, logger: logger);
     private readonly ILogger _log = logger ?? NullLogger.Instance;
     private ScreenPoint? _lastCursor;
+
+    /// <summary>Opens and switches between the allowed applications.</summary>
+    public ApplicationSwitcher Apps => _apps;
 
     public ToolOutcome Outcome { get; private set; }
     public string? OutcomeMessage { get; private set; }
@@ -38,6 +45,12 @@ internal sealed class ComputerTools(
 
     /// <summary>The model's plan, shown to it again with every screenshot.</summary>
     public string? Plan { get; private set; }
+
+    /// <summary>
+    /// Screens the model noted, with note_saved, as showing the work saved. The completion check looks at
+    /// them, because a task may end by logging out or closing the application, which hides the work.
+    /// </summary>
+    public IReadOnlyList<SavedProof> Proofs => _proofs;
 
     /// <summary>The completion check did not confirm task_complete: the task goes on.</summary>
     public void ResetOutcome()
@@ -65,6 +78,7 @@ internal sealed class ComputerTools(
             AIFunctionFactory.Create(TaskComplete, "task_complete"),
             AIFunctionFactory.Create(TaskFailed, "task_failed"),
             AIFunctionFactory.Create(UpdatePlan, "update_plan"),
+            AIFunctionFactory.Create(NoteSaved, "note_saved"),
         };
 
         if (ui is not null)
@@ -78,17 +92,19 @@ internal sealed class ComputerTools(
         if (ask is not null)
             tools.Add(AIFunctionFactory.Create(AskUser, "ask_user"));
 
-        if (launcher.Applications.Count > 0)
+        if (_apps.Catalog.CanOpen)
         {
-            var names = string.Join(", ", launcher.Applications.Select(a => $"\"{a.Name}\""));
+            var names = _apps.Catalog.OnlyListed
+                ? $"Allowed names: {string.Join(", ", launcher.Applications.Select(a => $"\"{a.Name}\""))}."
+                : "Use the name people use or the one in its Start menu entry, for example \"Notepad\" or \"Excel\".";
             tools.Add(AIFunctionFactory.Create(OpenApplication, "open_application",
-                $"Opens an application that is allowed on this machine and brings its window to the front; if it is " +
-                $"already open, it is brought to the front instead of being started again. Allowed names: {names}. " +
-                "Use this instead of hunting for the program in the Start menu."));
+                $"Opens an application on this computer and brings its window to the front; if it is already open, it is " +
+                $"brought to the front instead of being started again. {names} If several applications fit, you are told " +
+                "their exact names. Use this instead of hunting for the program in the Start menu."));
             if (_apps.CanSwitch)
                 tools.Add(AIFunctionFactory.Create(SwitchToApplication, "switch_to_application",
-                    $"Brings an open application's window to the front, for example when it is hidden behind another " +
-                    $"window or minimised. Allowed names: {names}. Use this instead of clicking the taskbar."));
+                    "Brings an open application's window back to the front, for example when it is hidden behind another " +
+                    "window or minimised. Same names as open_application. Use this instead of clicking the taskbar."));
         }
 
         return tools;
@@ -209,7 +225,7 @@ internal sealed class ComputerTools(
     {
         if (!Begin(out var stop)) return stop;
         if (!KeyChordParser.TryParse(keys, out var chord, out var error)) return Refuse("press_keys", error!);
-        if (guard is not null && chord.Contains(VirtualKey.LeftWindows))
+        if (guard is { Active: true } && chord.Contains(VirtualKey.LeftWindows))
             return Refuse("press_keys", "Windows-key shortcuts are not allowed: they reach outside the applications Aura may use.");
         if (guard?.CheckForeground() is { } elsewhere) return Refuse("press_keys", elsewhere);
 
@@ -236,7 +252,7 @@ internal sealed class ComputerTools(
     }
 
     private async Task<string> OpenApplication(
-        [Description("One of the allowed application names.")] string name,
+        [Description("The application's name, for example \"Notepad\".")] string name,
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
@@ -251,7 +267,7 @@ internal sealed class ComputerTools(
     }
 
     private async Task<string> SwitchToApplication(
-        [Description("One of the allowed application names.")] string name,
+        [Description("The application's name, for example \"Notepad\".")] string name,
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
@@ -328,7 +344,7 @@ internal sealed class ComputerTools(
         }
     }
 
-    private string BackToFront => _apps.CanSwitch && launcher.Applications.Count > 0
+    private string BackToFront => _apps.CanSwitch && _apps.Catalog.CanOpen
         ? "bring the application back to the front first with switch_to_application."
         : "bring the application back to the front first.";
 
@@ -481,6 +497,21 @@ internal sealed class ComputerTools(
         return "Plan saved. Continue with the next action.";
     }
 
+    [Description("Call right after the latest screenshot shows that part of the work is saved (a confirmation message, the saved " +
+                 "record with its values, or the new row in a list). Aura keeps that screen as proof for its final check, so the " +
+                 "work still counts after you log out, close the application or move to another screen. It does not act on the computer.")]
+    private string NoteSaved([Description("What the screen shows is saved, for example \"Customer 'Acme Ltd' saved, confirmation shown\".")] string what)
+    {
+        if (!Begin(out var stop)) return stop;
+        if (string.IsNullOrWhiteSpace(what)) return "Say what the screen shows is saved. Nothing was noted.";
+        var shot = (captureScreen ?? computer.CaptureScreen)();
+        _proofs.Add(new SavedProof(what.Trim(), ImageEncoder.ToPng(shot, scaler.Scaled)));
+        if (_proofs.Count > MaxProofs) _proofs.RemoveAt(0);
+        _log.LogInformation("Noted as saved: {What}", Sensitive.Text(what.Trim()));
+        report(ProgressKind.Info, "Saved: " + what.Trim());
+        return "Noted, and this screen is kept as proof. Continue with the next action.";
+    }
+
     [Description("Call when every part of the task is done AND you have checked on screen that it worked (for example the record shows as saved).")]
     private string TaskComplete([Description("What you did, including anything the requester should know.")] string summary)
     {
@@ -584,3 +615,6 @@ internal sealed class ComputerTools(
         return oneLine.Length <= max ? oneLine : oneLine[..max] + "…";
     }
 }
+
+/// <summary>A screen the model noted as showing the work saved, as a PNG at the size the model sees.</summary>
+internal sealed record SavedProof(string What, byte[] Png);

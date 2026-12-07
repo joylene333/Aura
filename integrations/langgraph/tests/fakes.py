@@ -46,8 +46,10 @@ class FakeAura:
     """Behaves like Aura on the other end of the WebSocket: reports steps, asks the questions in
     `questions`, then finishes. Messages go through the server's real handler."""
 
-    def __init__(self, broker, device, questions: list[tuple[str, str]] | None = None, outcome: str = "succeeded"):
+    def __init__(self, broker, device, questions: list[tuple[str, str]] | None = None, outcome: str = "succeeded",
+                 status: dict | None = None):
         self.broker = broker
+        self.status = status or {}
         self.device = device
         self.questions = list(questions or [])
         self.outcome = outcome
@@ -59,7 +61,7 @@ class FakeAura:
 
     async def connect(self, name: str = "PC-7") -> None:
         await self.broker.attach_device(self.device.id, self.deliver)
-        await self.send({"type": p.HELLO, "status": {"machineName": name, "state": "idle", "applications": ["ERP"]}})
+        await self.send({"type": p.HELLO, "status": {"machineName": name, "state": "idle", "applications": ["ERP"], **self.status}})
 
     async def send(self, frame: dict) -> None:
         await handle_device_message(self.device, "PC-7", frame)

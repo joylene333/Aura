@@ -5,17 +5,28 @@ internal static class SystemPrompt
     /// <param name="controlTools">The control list and the control tools (UI Automation) are available.</param>
     /// <param name="windowLimit">Aura may act only inside these applications' windows; null when there is no limit.</param>
     /// <param name="completionCheck">task_complete is checked against a fresh screenshot.</param>
-    public static string Build(ScreenSize screenshotSize, IReadOnlyList<AllowedApplication> applications,
+    public static string Build(ScreenSize screenshotSize, ApplicationCatalog applications,
         bool canAskUser = false, bool approvalRequired = false,
         bool controlTools = false, IReadOnlyList<string>? windowLimit = null, bool completionCheck = false, bool canSwitch = false)
     {
-        canSwitch &= applications.Count > 0;
-        var apps = applications.Count == 0
-            ? "No applications are pre-configured; reach programs through what is already on screen."
-            : $"Applications you may open with open_application: {string.Join(", ", applications.Select(a => a.Name))}." +
-              (canSwitch
-                  ? "\n  If one of them is hidden behind another window or minimised, bring it back with switch_to_application."
-                  : "");
+        var canOpen = applications.CanOpen;
+        canSwitch &= canOpen;
+        string apps;
+        if (!canOpen)
+            apps = "No applications can be opened by name here; reach programs through what is already on screen.";
+        else if (applications.OnlyListed)
+            apps = $"Applications you may open with open_application: {string.Join(", ", applications.Listed.Select(a => a.Name))}.";
+        else
+        {
+            apps = "Open applications with open_application, by the name the task uses or the name in the Start menu\n" +
+                   "  (for example \"Notepad\" or \"Excel\"). It finds the installed application; if several fit, it tells you their names.";
+            if (applications.Names.Count > 0)
+                apps += "\n  Names used on this computer: " + string.Join("; ", applications.Names.Select(n => $"\"{n.Alias}\" is {n.Application}")) + ".";
+            if (applications.Listed.Count > 0)
+                apps += "\n  Also set up on this computer: " + string.Join(", ", applications.Listed.Select(a => a.Name)) + ".";
+        }
+        if (canSwitch)
+            apps += "\n  If an application is hidden behind another window or minimised, bring it back with switch_to_application.";
 
         var acting = controlTools
             ? $"""
@@ -55,12 +66,14 @@ internal static class SystemPrompt
                 what will be committed. Commit only after the user approves.
               """;
 
-        var limit = windowLimit is { Count: > 0 }
-            ? $"\n- You may act only inside these applications and the dialogs they open: {string.Join(", ", windowLimit)}. " +
+        var limit = windowLimit is null
+            ? ""
+            : (windowLimit.Count > 0
+                  ? $"\n- You may act only inside these applications, the ones you open for this task, and the dialogs they open: {string.Join(", ", windowLimit)}. "
+                  : "\n- Once you open an application, you may act only inside the applications you opened for this task and the dialogs they open. ") +
               "Clicks, typing and key presses anywhere else (the taskbar, the desktop, other programs, Windows prompts) " +
-              "are refused, and Windows-key shortcuts are disabled. Switch to an allowed application with " +
-              (canSwitch ? "switch_to_application (or open_application if it is not open)." : "open_application.")
-            : "";
+              "are refused, and Windows-key shortcuts are disabled. Switch between applications with " +
+              (canSwitch ? "switch_to_application (or open_application if it is not open)." : "open_application.");
 
         var finishing = completionCheck
             ? "- Before task_complete, check on screen that the work is saved (a confirmation, the saved record, or the new row\n" +
@@ -68,6 +81,13 @@ internal static class SystemPrompt
               "  if it cannot confirm the work, you are told what seems to be missing and continue."
             : "- Before task_complete, check on screen that the work is saved (a confirmation, the saved record, or the new row\n" +
               "  in a list). Summarise what you entered and anything that looked unusual.";
+        finishing += "\n- Whenever the screen shows part of the work saved (a confirmation, the saved record, the new row), call\n" +
+                     "  note_saved before you move on. Aura keeps that screen as proof for its final check.\n" +
+                     "- If the task ends by logging out, closing the application or going back to a start screen, check that\n" +
+                     "  everything is saved and noted first, then do those steps. Afterwards the screen shows a sign-in screen,\n" +
+                     "  the desktop or another program: that is the expected result, not a sign that the work was lost. Do not\n" +
+                     "  sign in again or repeat any work to check it (that creates duplicates); call task_complete." +
+                     (canSwitch ? "\n- With each screenshot Aura also tells you which of the applications you use have a window open." : "");
 
         return $"""
             You are Aura, an agent that operates a Windows computer on behalf of a business user, usually to

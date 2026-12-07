@@ -19,8 +19,12 @@ Aura works the application the way a person would, using a computer-use agent bu
 * **Plans, then checks its own work.** The agent keeps a short plan it sees at every step. When it says
   it's done, a separate check of the screen must confirm the work is saved, or it goes back to work.
   Temporary provider errors (rate limits, overload, dropped connections) are retried.
-* **Stays inside your applications.** If the PC has an application allow-list, Aura may only click and
-  type in those applications' windows and their dialogs. Not the taskbar, a browser or a terminal.
+* **Opens applications by name.** Ask for Excel, Outlook or Notepad and Aura finds them in the PC's Start
+  menu: there's nothing to set up per application. For in-house applications people call something else
+  ("the ERP"), map that name to the installed application once, on the server's admin page.
+* **Stays inside your applications.** Once a task has opened an application, Aura may only click and type
+  in that application's windows and its dialogs. Not the taskbar, a browser or a terminal. Command shells
+  and system tools are never opened by name.
 * **Optional task recordings.** Turn on recordings to keep each task's screenshots and steps on the PC
   for 7 days, for audits and troubleshooting.
 * **You stay in control.** Move the mouse and Aura stops at once. There's also a Stop button, and
@@ -35,7 +39,7 @@ Aura works the application the way a person would, using a computer-use agent bu
 
 See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how the pieces fit together, and its section
 **[Running Aura safely](docs/ARCHITECTURE.md#running-aura-safely)** before you put it in production: run it
-in its own Windows VM or user account with only the ERP, and fill in the application allow-list.
+in its own Windows VM or user account with only the ERP.
 
 ## Run it
 
@@ -99,17 +103,25 @@ Open <http://localhost:2024/aura/> and sign in with your `AURA_ADMIN_TOKEN`.
 dotnet run --project src\Aura
 ```
 
-On first run the Settings tab opens. Paste the pairing key, and under applications add
-`Notepad = notepad.exe` for a first test (later your ERP, for example
-`ERP = C:\Program Files\LegacyERP\erp.exe`). Click **Save and connect**: the badge turns green and the
-admin page shows the computer as online.
+On first run the Settings tab opens. Paste the pairing key and click **Save and connect**: the badge
+turns green and the admin page shows the computer as online, with the number of applications Aura found
+installed.
 
-Aura starts these applications and brings their window to the front. If an application is already
-open, Aura switches to it instead of starting a second copy. Some ERPs start through a small launcher
-or updater that then opens the real program under another name. If yours does, add that program as
-well, the `.exe` you see in Task Manager while the ERP is open: Aura recognises the window by that name.
-The log (Settings → Open log folder) lists the programs that had a window open when Aura couldn't find
-the ERP's.
+**Applications.** Aura opens what is in the PC's Start menu by name ("Excel", "Notepad", "Tally Prime"),
+brings its window to the front, and switches to it instead of starting a second copy if it is already
+open. Nothing needs setting up per application:
+
+* **A name people use that isn't the installed name** (users say "ERP", the Start menu says "LegacyERP
+  Client 7"): on the admin page, click **Names** next to the computer and add `ERP = LegacyERP Client 7`.
+  The list beside it shows what Aura found installed; click one to add it. These are names only: the server
+  can't make Aura run anything it didn't find installed.
+* **A program that isn't in the Start menu** (a portable `.exe`, a network share): add it in Aura's
+  Settings on that PC, for example `Billing = \\server\apps\billing.exe`.
+* **To lock a PC down,** tick **Only let Aura open the applications listed here** in Aura's Settings.
+
+Command shells, script hosts and system tools (Command Prompt, PowerShell, Terminal, Registry Editor, Task
+Manager…) are never opened by name. Applications that start through a launcher or updater are handled:
+Aura follows the window that appears after it starts them.
 
 ### 4. Start Agent Chat UI and send a task
 

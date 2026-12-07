@@ -77,6 +77,15 @@ public sealed class AgentStatus
     public string AgentVersion { get; init; } = "";
     public int ProtocolVersion { get; init; } = AgentSocketProtocol.Version;
 
-    /// <summary>Application names the agent is allowed to launch, so the web app can offer them.</summary>
+    /// <summary>Applications listed in Aura's own settings on this computer.</summary>
     public IReadOnlyList<string> Applications { get; init; } = [];
+
+    /// <summary>
+    /// Applications Aura found installed (the Start menu's), by name, so the admin page can map the names
+    /// people use to them. Empty when Aura may only open the applications listed in its settings.
+    /// </summary>
+    public IReadOnlyList<string> InstalledApplications { get; init; } = [];
+
+    /// <summary>Aura may only open the applications listed in its own settings.</summary>
+    public bool OnlyListedApplications { get; init; }
 }
