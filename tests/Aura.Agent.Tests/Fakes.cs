@@ -72,15 +72,23 @@ internal sealed class ScriptedChatClient(params Func<ChatResponse>[] script) : I
     public static Func<ChatResponse> Say(string text) => () => new ChatResponse(new ChatMessage(ChatRole.Assistant, text));
 }
 
-internal sealed class FakeAgentFactory(IChatClient client) : IAgentFactory
+/// <summary>
+/// Gives the agent the scripted model. The completion check (an agent created without tools) gets
+/// <paramref name="checker"/>, which confirms by default, so tests that don't care about it are unaffected.
+/// </summary>
+internal sealed class FakeAgentFactory(IChatClient client, IChatClient? checker = null) : IAgentFactory
 {
     public ChatClientAgentOptions? Options { get; private set; }
     public LlmSettings? Llm { get; private set; }
+    public IChatClient Checker { get; } = checker ?? new ScriptedChatClient(ScriptedChatClient.Say("CONFIRMED"), ScriptedChatClient.Say("CONFIRMED"),
+        ScriptedChatClient.Say("CONFIRMED"), ScriptedChatClient.Say("CONFIRMED"));
 
     public AIAgent Create(LlmSettings llm, ChatClientAgentOptions options)
     {
-        Options = options;
         Llm = llm;
+        if (options.ChatOptions?.Tools is null or { Count: 0 })
+            return new ChatClientAgent(Checker, options);
+        Options = options;
         return new ChatClientAgent(client, options);
     }
 }

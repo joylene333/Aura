@@ -38,7 +38,7 @@ public class ComputerUseAgentTests
         Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
         Assert.Equal("Saved customer Ada Lovelace.", result.Summary);
         Assert.Equal(4, result.StepsTaken);
-        Assert.Equal(400, result.InputTokens);
+        Assert.Equal(500, result.InputTokens); // four turns plus the completion check
 
         // 2560x1600 is shown to the model as 1280x800, so every coordinate doubles.
         Assert.Equal(
@@ -68,7 +68,7 @@ public class ComputerUseAgentTests
         Assert.Equal(calls, results);
         Assert.Equal(ChatRole.User, second[^1].Role);
         Assert.Contains(second[^1].Contents, c => c is DataContent d && d.MediaType == "image/png");
-        Assert.Equal(2, computer.Captures);
+        Assert.Equal(3, computer.Captures); // the task, after the click, and the completion check
     }
 
     [Fact]

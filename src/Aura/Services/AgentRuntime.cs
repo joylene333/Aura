@@ -18,6 +18,11 @@ public sealed class AgentRuntime : IAsyncDisposable
     private readonly ILogger _log;
     private IAgentHost? _host;
     private IScreenOverlay? _overlay;
+    private readonly IUiAutomation? _uiAutomation;
+
+    /// <summary>Where task recordings go when "Record each task" is on.</summary>
+    public static string RecordingsDirectory { get; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Aura", "recordings");
 
     public AgentRuntime(ILoggerFactory? loggers = null)
     {
@@ -27,6 +32,7 @@ public sealed class AgentRuntime : IAsyncDisposable
         {
             WindowsComputer.EnsureDpiAwareness();
             _computer = new WindowsComputer();
+            _uiAutomation = new WindowsUiAutomation(_loggers.CreateLogger<WindowsUiAutomation>());
         }
         else
         {
@@ -58,6 +64,18 @@ public sealed class AgentRuntime : IAsyncDisposable
 
         var launcher = new AllowListApplicationLauncher(settings.Applications, _loggers.CreateLogger<AllowListApplicationLauncher>());
         var agentLogger = _loggers.CreateLogger<ComputerUseAgent>();
+
+        // With an allow-list, Aura may only click and type inside those applications.
+        IWindowGuard? guard = OperatingSystem.IsWindows() && settings.Applications.Count > 0
+            ? new WindowsWindowGuard(settings.Applications, _loggers.CreateLogger<WindowsWindowGuard>())
+            : null;
+        ISessionRecorder? recorder = settings.RecordSessions
+            ? new FileSessionRecorder(RecordingsDirectory, _loggers.CreateLogger<FileSessionRecorder>())
+            : null;
+        _log.LogInformation("Agent set-up: UI Automation {Ui}, window limit {Limit}, recording {Recording}",
+            _uiAutomation is null ? "unavailable" : "on",
+            guard is null ? "off (no applications listed)" : string.Join(", ", guard.AllowedNames),
+            recorder is null ? "off" : "on");
         var overlay = CreateOverlay(settings);
 
         if (PairingKey.IsWebSocketUrl(settings.ServerUrl))
@@ -66,7 +84,7 @@ public sealed class AgentRuntime : IAsyncDisposable
             // so send them what the screen looks like at each step.
             _log.LogInformation("Connecting to {Server} over a plain WebSocket", settings.ServerUrl);
             var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher,
-                new ComputerUseOptions { ReportScreenshots = true }, agentLogger, overlay);
+                new ComputerUseOptions { ReportScreenshots = true }, agentLogger, overlay, _uiAutomation, guard, recorder);
             var socketHost = new SocketAgentHost(new SocketAgentHostOptions
             {
                 ServerUrl = settings.ServerUrl,
@@ -78,7 +96,8 @@ public sealed class AgentRuntime : IAsyncDisposable
         else
         {
             _log.LogInformation("Connecting to {Server} over SignalR", settings.ServerUrl);
-            var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher, logger: agentLogger, overlay: overlay);
+            var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher, logger: agentLogger, overlay: overlay,
+                uiAutomation: _uiAutomation, windowGuard: guard, recorder: recorder);
             _host = new AuraAgentHost(new AgentHostOptions
             {
                 ServerUrl = settings.ServerUrl,

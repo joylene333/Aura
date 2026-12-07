@@ -21,6 +21,9 @@ public sealed class AuraSettings
     /// <summary>Write customer data to the log files in full. Secrets are masked either way.</summary>
     public bool DetailedLogging { get; set; }
 
+    /// <summary>Keep each task's screenshots and steps on this PC for 7 days, for audits and debugging.</summary>
+    public bool RecordSessions { get; set; }
+
     public bool IsPaired => !string.IsNullOrWhiteSpace(ServerUrl) && !string.IsNullOrWhiteSpace(DeviceToken);
 }
 
@@ -63,14 +66,15 @@ public sealed class SettingsStore
                 ShowOverlay = stored.ShowOverlay,
                 OverlayColor = Enum.TryParse<OverlayColor>(stored.OverlayColor, ignoreCase: true, out var color) ? color : OverlayColor.Green,
                 DetailedLogging = stored.DetailedLogging,
+                RecordSessions = stored.RecordSessions,
             };
             if (settings.DeviceToken.Length == 0 && stored.ProtectedDeviceToken.Length > 0)
                 _logger.LogWarning("The saved pairing token could not be decrypted (it was saved by another Windows user or computer); pair again");
             _logger.LogInformation("Loaded settings from {Path}: server {Server}, {Paired}, {AppCount} allowed applications, " +
-                                   "start with Windows {StartWithWindows}, screen frame {Overlay}, detailed logging {Detailed}",
+                                   "start with Windows {StartWithWindows}, screen frame {Overlay}, detailed logging {Detailed}, recording {Recording}",
                 FilePath, string.IsNullOrEmpty(settings.ServerUrl) ? "(none)" : settings.ServerUrl, settings.IsPaired ? "paired" : "not paired",
                 settings.Applications.Count, settings.StartWithWindows, settings.ShowOverlay ? settings.OverlayColor.ToString() : "off",
-                settings.DetailedLogging);
+                settings.DetailedLogging, settings.RecordSessions);
             return settings;
         }
         catch (Exception ex)
@@ -92,13 +96,14 @@ public sealed class SettingsStore
             ShowOverlay = settings.ShowOverlay,
             OverlayColor = settings.OverlayColor.ToString().ToLowerInvariant(),
             DetailedLogging = settings.DetailedLogging,
+            RecordSessions = settings.RecordSessions,
         };
         File.WriteAllText(FilePath, JsonSerializer.Serialize(stored, Json));
         _logger.LogInformation("Saved settings to {Path}: server {Server}, {Paired}, {AppCount} allowed applications ({Apps}), " +
-                               "start with Windows {StartWithWindows}, screen frame {Overlay}, detailed logging {Detailed}",
+                               "start with Windows {StartWithWindows}, screen frame {Overlay}, detailed logging {Detailed}, recording {Recording}",
             FilePath, string.IsNullOrEmpty(settings.ServerUrl) ? "(none)" : settings.ServerUrl, settings.IsPaired ? "paired" : "not paired",
             settings.Applications.Count, string.Join(", ", settings.Applications.Select(a => a.Name)), settings.StartWithWindows,
-            settings.ShowOverlay ? settings.OverlayColor.ToString() : "off", settings.DetailedLogging);
+            settings.ShowOverlay ? settings.OverlayColor.ToString() : "off", settings.DetailedLogging, settings.RecordSessions);
     }
 
     private static string Protect(string value)
@@ -133,5 +138,6 @@ public sealed class SettingsStore
         public bool ShowOverlay { get; set; } = true;
         public string OverlayColor { get; set; } = "green";
         public bool DetailedLogging { get; set; }
+        public bool RecordSessions { get; set; }
     }
 }

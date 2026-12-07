@@ -14,6 +14,17 @@ values in, the way a person would, using a computer-use agent built on
   before Aura saves anything or when it needs a value.
 * **Any of three LLM providers.** Anthropic, OpenAI or Azure OpenAI. The web app sends the model and key
   with each task, and Aura keeps them in memory only.
+* **Controls first, the screen last.** Aura reads the active window's controls through Windows UI
+  Automation and fills fields, ticks boxes, picks drop-down entries and presses buttons by reference.
+  Only where an application doesn't expose a control does it fall back to clicking and typing on the
+  screenshot, so small layout changes don't break a task.
+* **Plans, then checks its own work.** The agent keeps a short plan it sees at every step. When it says
+  it's done, a separate check of the screen must confirm the work is saved, or it goes back to work.
+  Temporary provider errors (rate limits, overload, dropped connections) are retried.
+* **Stays inside your applications.** If the PC has an application allow-list, Aura may only click and
+  type in those applications' windows and their dialogs. Not the taskbar, a browser or a terminal.
+* **Optional task recordings.** Turn on recordings to keep each task's screenshots and steps on the PC
+  for 7 days, for audits and troubleshooting.
 * **You stay in control.** Move the mouse and Aura stops at once. There's also a Stop button, and the web
   app can cancel.
 * **You can see when Aura is in charge.** While a task runs, a green (or blue) frame goes around the screen
@@ -24,7 +35,9 @@ values in, the way a person would, using a computer-use agent built on
 
 ![The frame Aura draws while it works](docs/images/overlay-working-green.png)
 
-See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how the pieces fit together.
+See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how the pieces fit together, and its section
+**[Running Aura safely](docs/ARCHITECTURE.md#running-aura-safely)** before you put it in production: run it
+in its own Windows VM or user account with only the ERP, and fill in the application allow-list.
 
 ## Try it on one Windows PC (10 minutes)
 
@@ -108,6 +121,14 @@ What is left out:
 * **Detailed logging** (Settings) writes customer data in full and adds timings for each step, for
   troubleshooting. Secrets are still masked. Turn it off again when you're done.
 
+## Task recordings
+
+Recordings are off by default. Turn on **Settings → Record each task's screenshots and steps on this PC**
+and each task gets a folder under `%LocalAppData%\Aura\recordings` with the task (never the API key), a
+line per step, the screenshot the model saw at each step, and the result. **Open recordings folder** takes
+you there. Recordings older than 7 days are deleted. They show customer data as the screen did and never
+leave the PC.
+
 ## Building and testing
 
 ```bash
@@ -115,10 +136,12 @@ dotnet build
 dotnet test
 ```
 
-The tests run on any OS. They cover the agent loop (scripted model, fake screen), coordinate scaling, key
-parsing, and end-to-end runs where the sample web app runs in memory and a real Aura host connects to it
-over SignalR. Only the Windows input and screen layer (`src/Aura.Agent/Windows`) needs a Windows machine
-to exercise. The LangGraph package has its own tests (`cd integrations/langgraph && pytest`).
+The tests run on any OS. They cover the agent loop (scripted model, fake screen, fake UI Automation tree),
+the control tools and their fallbacks, the window limit, the plan, the completion check, retries,
+recordings, logging, coordinate scaling, key parsing, and end-to-end runs where the sample web app runs in
+memory and a real Aura host connects to it over SignalR. Only the Windows layer (`src/Aura.Agent/Windows`:
+input, screen capture, UI Automation, the window limit and the frame) needs a Windows machine to
+exercise. The LangGraph package has its own tests (`cd integrations/langgraph && pytest`).
 
 To make a single-file build to install on a PC:
 

@@ -21,13 +21,28 @@ internal sealed class ComputerTools(
     ComputerUseOptions options,
     Action<ProgressKind, string> report,
     Func<UserInputKind, string, CancellationToken, Task<UserInputReply>>? ask = null,
-    ILogger? logger = null)
+    ILogger? logger = null,
+    IUiAutomation? ui = null,
+    IWindowGuard? guard = null)
 {
     private readonly ILogger _log = logger ?? NullLogger.Instance;
     private ScreenPoint? _lastCursor;
 
     public ToolOutcome Outcome { get; private set; }
     public string? OutcomeMessage { get; private set; }
+
+    /// <summary>The control list sent with the latest screenshot; control numbers refer to it.</summary>
+    public UiSnapshot? Controls { get; set; }
+
+    /// <summary>The model's plan, shown to it again with every screenshot.</summary>
+    public string? Plan { get; private set; }
+
+    /// <summary>The completion check did not confirm task_complete: the task goes on.</summary>
+    public void ResetOutcome()
+    {
+        Outcome = ToolOutcome.None;
+        OutcomeMessage = null;
+    }
 
     /// <summary>Number of actions actually performed on the machine.</summary>
     public int ActionCount { get; private set; }
@@ -47,7 +62,16 @@ internal sealed class ComputerTools(
             AIFunctionFactory.Create(Wait, "wait"),
             AIFunctionFactory.Create(TaskComplete, "task_complete"),
             AIFunctionFactory.Create(TaskFailed, "task_failed"),
+            AIFunctionFactory.Create(UpdatePlan, "update_plan"),
         };
+
+        if (ui is not null)
+        {
+            tools.Add(AIFunctionFactory.Create(SetField, "set_field"));
+            tools.Add(AIFunctionFactory.Create(PressControl, "press_control"));
+            tools.Add(AIFunctionFactory.Create(SetChecked, "set_checked"));
+            tools.Add(AIFunctionFactory.Create(SelectOption, "select_option"));
+        }
 
         if (ask is not null)
             tools.Add(AIFunctionFactory.Create(AskUser, "ask_user"));
@@ -75,6 +99,8 @@ internal sealed class ComputerTools(
         if (!TryMap(x, y, out var point, out var error)) return Refuse("click", error);
         if (!TryParseButton(button, out var mouseButton)) return Refuse("click", $"Unknown button '{button}'. Use left, right or middle.");
 
+        if (guard?.CheckPoint(point) is { } outside) return Refuse("click", outside);
+
         clicks = Math.Clamp(clicks, 1, 3);
         _log.LogInformation("Click {Button} x{Clicks} at ({X}, {Y}), screen pixel ({PhysicalX}, {PhysicalY})", mouseButton, clicks, x, y, point.X, point.Y);
         computer.Click(point, mouseButton, clicks);
@@ -97,6 +123,7 @@ internal sealed class ComputerTools(
     {
         if (!Begin(out var stop)) return stop;
         if (!TryMap(fromX, fromY, out var from, out var error) || !TryMap(toX, toY, out var to, out error)) return Refuse("drag", error);
+        if ((guard?.CheckPoint(from) ?? guard?.CheckPoint(to)) is { } outside) return Refuse("drag", outside);
 
         _log.LogInformation("Drag from ({FromX}, {FromY}) to ({ToX}, {ToY})", fromX, fromY, toX, toY);
         computer.Drag(from, to);
@@ -123,6 +150,7 @@ internal sealed class ComputerTools(
             _ => (0, 0),
         };
         if (vertical == 0 && horizontal == 0) return Refuse("scroll", $"Unknown direction '{direction}'. Use up, down, left or right.");
+        if (guard?.CheckPoint(point) is { } outside) return Refuse("scroll", outside);
 
         _log.LogInformation("Scroll {Direction} {Amount} at ({X}, {Y})", direction, amount, x, y);
         computer.Scroll(point, vertical, horizontal);
@@ -147,9 +175,12 @@ internal sealed class ComputerTools(
         if (x is not null && y is not null)
         {
             if (!TryMap(x.Value, y.Value, out var point, out var error)) return Refuse("type_text", error);
+            if (guard?.CheckPoint(point) is { } outside) return Refuse("type_text", outside);
             computer.Click(point, MouseButton.Left, 1);
             await Task.Delay(150, cancellationToken);
         }
+
+        if (guard?.CheckForeground() is { } elsewhere) return Refuse("type_text", elsewhere);
 
         if (clearFirst)
         {
@@ -171,6 +202,9 @@ internal sealed class ComputerTools(
     {
         if (!Begin(out var stop)) return stop;
         if (!KeyChordParser.TryParse(keys, out var chord, out var error)) return Refuse("press_keys", error!);
+        if (guard is not null && chord.Contains(VirtualKey.LeftWindows))
+            return Refuse("press_keys", "Windows-key shortcuts are not allowed: they reach outside the applications Aura may use.");
+        if (guard?.CheckForeground() is { } elsewhere) return Refuse("press_keys", elsewhere);
 
         repeat = Math.Clamp(repeat, 1, 30);
         _log.LogInformation("Press {Keys} x{Repeat}", string.Join("+", chord), repeat);
@@ -277,6 +311,155 @@ internal sealed class ComputerTools(
                 report(ProgressKind.Info, "The question was dismissed in the chat, so the task stops.");
                 return "The user dismissed the question and stopped the task. Do not take further actions.";
         }
+    }
+
+    // ---- structured control tools (Windows UI Automation) --------------------------------------
+
+    [Description("Enters a value into a field from the control list, replacing what it contains. Prefer this to clicking and typing " +
+                 "whenever the field is listed: it does not depend on pixel positions.")]
+    private async Task<string> SetField(
+        [Description("The field's number in the latest control list.")] int control,
+        [Description("The exact text to enter.")] string text,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Begin(out var stop)) return stop;
+        if (!TryControl(control, out var target, out var error)) return Refuse("set_field", error);
+
+        text ??= "";
+        LogData.Add(text);
+        _log.LogInformation("Set field [{Control}] {Type} to {Text}", control, target.Type, Sensitive.Data(text));
+        var result = ui!.SetValue(control, text);
+        if (result.Unsupported)
+        {
+            _log.LogInformation("Control [{Control}] takes no value directly; typing instead", control);
+            if (FallbackPoint(target, out var refusal) is not { } point) return Refuse("set_field", refusal!);
+            computer.Click(point, MouseButton.Left, 1);
+            await Task.Delay(150, cancellationToken);
+            computer.PressKeys([VirtualKey.Control, VirtualKey.A]);
+            await Task.Delay(50, cancellationToken);
+            computer.TypeText(text, options.TypingDelay);
+            return await End($"Typed \"{Abbreviate(text)}\" into [{control}] {Label(target)} (it does not take values directly)", cancellationToken);
+        }
+        if (!result.Success) return Refuse("set_field", result.Message);
+        return await End($"Set [{control}] {Label(target)} to \"{Abbreviate(text)}\"", cancellationToken);
+    }
+
+    [Description("Presses a button, link, menu item or tab from the control list, selects a list item, or opens a drop-down. " +
+                 "Prefer this to clicking whenever the control is listed.")]
+    private async Task<string> PressControl(
+        [Description("The control's number in the latest control list.")] int control,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Begin(out var stop)) return stop;
+        if (!TryControl(control, out var target, out var error)) return Refuse("press_control", error);
+
+        _log.LogInformation("Press control [{Control}] {Type}", control, target.Type);
+        var result = ui!.Press(control);
+        if (result.Unsupported) return await ClickInstead("press_control", control, target, cancellationToken);
+        if (!result.Success) return Refuse("press_control", result.Message);
+        return await End(result.Message, cancellationToken);
+    }
+
+    [Description("Checks or unchecks a check box, or selects a radio button, from the control list.")]
+    private async Task<string> SetChecked(
+        [Description("The control's number in the latest control list.")] int control,
+        [Description("true to check it, false to uncheck it.")] bool @checked,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Begin(out var stop)) return stop;
+        if (!TryControl(control, out var target, out var error)) return Refuse("set_checked", error);
+        if (target.Checked == @checked) return $"[{control}] {Label(target)} is already {(@checked ? "checked" : "unchecked")}. Nothing to do.";
+
+        _log.LogInformation("Set control [{Control}] {Type} to {State}", control, target.Type, @checked ? "checked" : "unchecked");
+        var result = ui!.SetChecked(control, @checked);
+        if (result.Unsupported) return await ClickInstead("set_checked", control, target, cancellationToken);
+        if (!result.Success) return Refuse("set_checked", result.Message);
+        return await End(result.Message, cancellationToken);
+    }
+
+    [Description("Chooses an entry, by its text, in a drop-down (combo box) or list from the control list.")]
+    private async Task<string> SelectOption(
+        [Description("The drop-down's or list's number in the latest control list.")] int control,
+        [Description("The entry's text as it appears in the list.")] string option,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Begin(out var stop)) return stop;
+        if (!TryControl(control, out var target, out var error)) return Refuse("select_option", error);
+
+        option ??= "";
+        LogData.Add(option);
+        _log.LogInformation("Choose {Option} in control [{Control}] {Type}", Sensitive.Data(option), control, target.Type);
+        var result = ui!.SelectOption(control, option);
+        if (result.Unsupported)
+        {
+            // Most drop-downs jump to an entry as its text is typed.
+            _log.LogInformation("Control [{Control}] does not list its entries; typing the entry instead", control);
+            if (FallbackPoint(target, out var refusal) is not { } point) return Refuse("select_option", refusal!);
+            computer.Click(point, MouseButton.Left, 1);
+            await Task.Delay(200, cancellationToken);
+            computer.TypeText(option, options.TypingDelay);
+            computer.PressKeys([VirtualKey.Enter]);
+            return await End($"Typed \"{Abbreviate(option)}\" into [{control}] {Label(target)} and pressed Enter (check the result)", cancellationToken);
+        }
+        if (!result.Success) return Refuse("select_option", result.Message);
+        return await End($"Chose \"{Abbreviate(option)}\" in [{control}] {Label(target)}", cancellationToken);
+    }
+
+    private async Task<string> ClickInstead(string tool, int control, UiControl target, CancellationToken cancellationToken)
+    {
+        _log.LogInformation("Control [{Control}] cannot be operated through UI Automation; clicking it instead", control);
+        if (FallbackPoint(target, out var refusal) is not { } point) return Refuse(tool, refusal!);
+        computer.Click(point, MouseButton.Left, 1);
+        return await End($"Clicked [{control}] {Label(target)}", cancellationToken);
+    }
+
+    /// <summary>The centre of a control, for the mouse fallback, if the window limit allows it.</summary>
+    private ScreenPoint? FallbackPoint(UiControl target, out string? refusal)
+    {
+        var point = target.Bounds.Center;
+        refusal = guard?.CheckPoint(point);
+        return refusal is null ? point : null;
+    }
+
+    private bool TryControl(int id, out UiControl control, out string error)
+    {
+        control = null!;
+        if (Controls is null)
+        {
+            error = "No control list is available for this screen. Use the mouse and keyboard tools with the screenshot.";
+            return false;
+        }
+        if (Controls.Find(id) is not { } found)
+        {
+            error = $"There is no control [{id}] in the latest list. Use a number from the newest list.";
+            return false;
+        }
+        if (guard?.CheckProcess(found.ProcessId) is { } outside)
+        {
+            error = outside;
+            return false;
+        }
+        control = found;
+        error = "";
+        return true;
+    }
+
+    private static string Label(UiControl control) =>
+        control.Name.Length > 0 ? $"{control.Type} \"{Abbreviate(control.Name, 40)}\"" : control.Type;
+
+    // ---- planning and finishing ---------------------------------------------------------------
+
+    [Description("Writes or updates your plan: a short numbered list of the steps for this task, marking the ones done. Call it " +
+                 "at the start and whenever a step is finished or the plan changes. It is shown to you with every screenshot, so " +
+                 "you keep track on long tasks. It does not act on the computer.")]
+    private string UpdatePlan([Description("The whole plan, for example \"1. Open the customer form (done)\\n2. Fill in the fields\\n3. Save\".")] string plan)
+    {
+        if (!Begin(out var stop)) return stop;
+        if (string.IsNullOrWhiteSpace(plan)) return "The plan is empty. Nothing was saved.";
+        Plan = plan.Trim();
+        _log.LogInformation("Plan: {Plan}", Sensitive.Text(Plan));
+        report(ProgressKind.Info, "Plan: " + Plan);
+        return "Plan saved. Continue with the next action.";
     }
 
     [Description("Call when every part of the task is done AND you have checked on screen that it worked (for example the record shows as saved).")]

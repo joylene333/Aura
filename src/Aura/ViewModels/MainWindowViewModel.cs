@@ -73,6 +73,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private bool _showOverlay = true;
     [ObservableProperty] private bool _overlayBlue;
     [ObservableProperty] private bool _detailedLogging;
+    [ObservableProperty] private bool _recordSessions;
     [ObservableProperty] private string? _settingsMessage;
 
     public string LogFolder => AppLogging.Directory;
@@ -131,6 +132,7 @@ public partial class MainWindowViewModel : ViewModelBase
             ShowOverlay = ShowOverlay,
             OverlayColor = OverlayBlue ? OverlayColor.Blue : OverlayColor.Green,
             DetailedLogging = DetailedLogging,
+            RecordSessions = RecordSessions,
         };
 
         try
@@ -170,6 +172,21 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
+    [RelayCommand]
+    private void OpenRecordingsFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(AgentRuntime.RecordingsDirectory);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(AgentRuntime.RecordingsDirectory) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Could not open the recordings folder");
+            SettingsMessage = $"Could not open {AgentRuntime.RecordingsDirectory}: {ex.Message}";
+        }
+    }
+
     /// <summary>Every message the Settings page shows (validation errors included) also goes to the log.</summary>
     partial void OnSettingsMessageChanged(string? value)
     {
@@ -185,6 +202,7 @@ public partial class MainWindowViewModel : ViewModelBase
         ShowOverlay = settings.ShowOverlay;
         OverlayBlue = settings.OverlayColor == OverlayColor.Blue;
         DetailedLogging = settings.DetailedLogging;
+        RecordSessions = settings.RecordSessions;
         ApplicationsText = string.Join(Environment.NewLine, settings.Applications.Select(a =>
             string.IsNullOrWhiteSpace(a.Arguments) ? $"{a.Name} = {a.Path}" : $"{a.Name} = {a.Path} | {a.Arguments}"));
     }
