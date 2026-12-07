@@ -29,7 +29,8 @@ public sealed class ComputerUseAgent(
     IScreenOverlay? overlay = null,
     IUiAutomation? uiAutomation = null,
     IWindowGuard? windowGuard = null,
-    ISessionRecorder? recorder = null)
+    ISessionRecorder? recorder = null,
+    IApplicationWindows? applicationWindows = null)
 {
     private readonly ComputerUseOptions _options = options ?? new ComputerUseOptions();
     private readonly IScreenOverlay _overlay = overlay ?? NullScreenOverlay.Instance;
@@ -170,8 +171,9 @@ public sealed class ComputerUseAgent(
                 };
             }
 
+            var apps = new ApplicationSwitcher(launcher, applicationWindows, _options, _logger);
             var tools = new ComputerTools(_computer, scaler, launcher, _options, (kind, message) => Report(kind, message), ask, _logger,
-                _options.UseControlList ? uiAutomation : null, windowGuard);
+                _options.UseControlList ? uiAutomation : null, windowGuard, apps);
 
             var agent = agentFactory.Create(request.Llm, new ChatClientAgentOptions
             {
@@ -182,6 +184,7 @@ public sealed class ComputerUseAgent(
                     Instructions = SystemPrompt.Build(scaler.Scaled, launcher.Applications, canAsk, canAsk && request.RequireApproval,
                         controlTools: _options.UseControlList && uiAutomation is not null,
                         windowLimit: windowGuard?.AllowedNames,
+                        canSwitch: applicationWindows is not null,
                         completionCheck: _options.VerifyCompletion),
                     Tools = tools.Create(),
                     // One action per turn: the model must see the result before acting again.
@@ -200,11 +203,10 @@ public sealed class ComputerUseAgent(
 
             if (!string.IsNullOrWhiteSpace(request.Application))
             {
-                if (launcher.TryLaunch(request.Application, out var launchMessage))
+                var (launched, launchMessage) = await apps.OpenAsync(request.Application, ct);
+                if (launched)
                 {
-                    _logger.LogInformation("{Message}", launchMessage);
                     Report(ProgressKind.Info, launchMessage);
-                    await Task.Delay(TimeSpan.FromSeconds(3), ct);
                 }
                 else
                 {

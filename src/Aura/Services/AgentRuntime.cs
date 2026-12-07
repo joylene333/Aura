@@ -69,6 +69,10 @@ public sealed class AgentRuntime : IAsyncDisposable
         IWindowGuard? guard = OperatingSystem.IsWindows() && settings.Applications.Count > 0
             ? new WindowsWindowGuard(settings.Applications, _loggers.CreateLogger<WindowsWindowGuard>())
             : null;
+        // Started applications open behind the browser unless Aura brings them forward.
+        IApplicationWindows? appWindows = OperatingSystem.IsWindows() && settings.Applications.Count > 0
+            ? new WindowsApplicationWindows(_loggers.CreateLogger<WindowsApplicationWindows>())
+            : null;
         ISessionRecorder? recorder = settings.RecordSessions
             ? new FileSessionRecorder(RecordingsDirectory, _loggers.CreateLogger<FileSessionRecorder>())
             : null;
@@ -82,7 +86,7 @@ public sealed class AgentRuntime : IAsyncDisposable
         var serverUrl = PairingKey.ToWebSocketUrl(settings.ServerUrl);
         _log.LogInformation("Connecting to {Server}", serverUrl);
         var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher,
-            new ComputerUseOptions { ReportScreenshots = true }, agentLogger, overlay, _uiAutomation, guard, recorder);
+            new ComputerUseOptions { ReportScreenshots = true }, agentLogger, overlay, _uiAutomation, guard, recorder, appWindows);
         var socketHost = new SocketAgentHost(new SocketAgentHostOptions
         {
             ServerUrl = serverUrl,

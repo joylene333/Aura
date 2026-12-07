@@ -104,6 +104,13 @@ On first run the Settings tab opens. Paste the pairing key, and under applicatio
 `ERP = C:\Program Files\LegacyERP\erp.exe`). Click **Save and connect**: the badge turns green and the
 admin page shows the computer as online.
 
+Aura starts these applications and brings their window to the front. If an application is already
+open, Aura switches to it instead of starting a second copy. Some ERPs start through a small launcher
+or updater that then opens the real program under another name. If yours does, add that program as
+well, the `.exe` you see in Task Manager while the ERP is open: Aura recognises the window by that name.
+The log (Settings → Open log folder) lists the programs that had a window open when Aura couldn't find
+the ERP's.
+
 ### 4. Start Agent Chat UI and send a task
 
 ```bash
