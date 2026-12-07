@@ -16,6 +16,13 @@ values in, the way a person would, using a computer-use agent built on
   with each task, and Aura keeps them in memory only.
 * **You stay in control.** Move the mouse and Aura stops at once. There's also a Stop button, and the web
   app can cancel.
+* **You can see when Aura is in charge.** While a task runs, a green (or blue) frame goes around the screen
+  with a tab at the top saying "Aura is controlling this computer", much like the border a meeting app
+  draws when you share your screen. It turns amber when Aura is waiting for an answer in the chat. The
+  frame lets clicks through and stays out of Aura's own screenshots. You can turn it off or change its
+  colour in Settings.
+
+![The frame Aura draws while it works](docs/images/overlay-working-green.png)
 
 See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how the pieces fit together.
 

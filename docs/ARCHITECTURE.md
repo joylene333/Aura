@@ -107,6 +107,35 @@ How it stays reliable:
   Aura stops at once and reports `InterruptedByUser`. There is also a Stop button in the window and the
   tray menu, and the web app can cancel.
 
+### The frame around the screen
+
+While a task runs, `ComputerUseAgent` drives an `IScreenOverlay`. On Windows that's `WindowsScreenOverlay`:
+a borderless, topmost window covering the primary monitor, drawn by `OverlayRenderer` (SkiaSharp).
+
+| State | Frame | Tab text |
+|---|---|---|
+| Working | Green or blue (Settings) | "Aura is controlling this computer", the last action, "Move the mouse to take over" |
+| Waiting for the chat (`ask_user`) | Amber | "Aura is waiting for your answer in the chat", the question, "You can use the computer" |
+
+The frame is hidden when the task ends, whether it finished, failed or was cancelled.
+
+* **Clicks go through.** It's a layered window with `WS_EX_TRANSPARENT` and `WS_EX_NOACTIVATE`, and it
+  answers `HTTRANSPARENT` to hit tests. Aura's simulated clicks and yours reach the application
+  underneath, and it never takes the keyboard focus.
+* **Kept out of screenshots.** The model must see the application, not the frame. The window asks for
+  `WDA_EXCLUDEFROMCAPTURE` (Windows 10 2004 and later), so screen captures skip it while you still see
+  it. The first time the frame is shown, Aura checks a few border pixels in a real capture. If the frame
+  shows up there (older Windows, some remote desktop setups), Aura hides the frame for the instant of
+  each screenshot instead. `ComputerUseAgent` wraps every capture in `ConcealForCapture()` for this.
+* **Its own thread.** The window has a dedicated thread and message loop, so redrawing never waits on the
+  agent, and it redraws itself when the resolution or scaling changes.
+* **Optional.** "Show a frame around the screen while Aura controls it" in Settings, green or blue. If
+  Windows can't create the window, Aura carries on without it.
+
+| Working | Waiting for an answer in the chat |
+|---|---|
+| ![Working](images/overlay-working-blue.png) | ![Waiting](images/overlay-waiting.png) |
+
 ## Two ways to connect
 
 The pairing key decides the transport. An `https://` address means SignalR, for ASP.NET Core web apps

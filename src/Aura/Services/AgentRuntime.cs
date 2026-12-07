@@ -13,6 +13,7 @@ public sealed class AgentRuntime : IAsyncDisposable
 {
     private readonly IComputer _computer;
     private IAgentHost? _host;
+    private IScreenOverlay? _overlay;
 
     public AgentRuntime()
     {
@@ -48,12 +49,14 @@ public sealed class AgentRuntime : IAsyncDisposable
         }
 
         var launcher = new AllowListApplicationLauncher(settings.Applications);
+        var overlay = CreateOverlay(settings);
 
         if (PairingKey.IsWebSocketUrl(settings.ServerUrl))
         {
             // Plain WebSocket servers (such as the LangGraph integration) show the run in their chat,
             // so send them what the screen looks like at each step.
-            var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher, new ComputerUseOptions { ReportScreenshots = true });
+            var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher,
+                new ComputerUseOptions { ReportScreenshots = true }, overlay: overlay);
             var socketHost = new SocketAgentHost(new SocketAgentHostOptions
             {
                 ServerUrl = settings.ServerUrl,
@@ -64,7 +67,7 @@ public sealed class AgentRuntime : IAsyncDisposable
         }
         else
         {
-            var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher);
+            var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher, overlay: overlay);
             _host = new AuraAgentHost(new AgentHostOptions
             {
                 ServerUrl = settings.ServerUrl,
@@ -82,12 +85,25 @@ public sealed class AgentRuntime : IAsyncDisposable
 
     public void CancelCurrentTask() => _host?.CancelCurrentTask();
 
+    /// <summary>The frame shown around the screen while a task runs, like a meeting app's screen-share border.</summary>
+    private IScreenOverlay? CreateOverlay(AuraSettings settings)
+    {
+        if (!settings.ShowOverlay || !OperatingSystem.IsWindowsVersionAtLeast(10)) return null;
+        _overlay = new WindowsScreenOverlay(settings.OverlayColor);
+        return _overlay;
+    }
+
     private async Task StopAsync()
     {
-        if (_host is null) return;
-        var host = _host;
-        _host = null;
-        await host.DisposeAsync();
+        if (_host is not null)
+        {
+            var host = _host;
+            _host = null;
+            await host.DisposeAsync();
+        }
+
+        (_overlay as IDisposable)?.Dispose();
+        _overlay = null;
     }
 
     public ValueTask DisposeAsync() => new(StopAsync());

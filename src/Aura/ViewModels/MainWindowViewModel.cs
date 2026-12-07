@@ -68,6 +68,8 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private string _deviceToken = "";
     [ObservableProperty] private string _applicationsText = "";
     [ObservableProperty] private bool _startWithWindows = true;
+    [ObservableProperty] private bool _showOverlay = true;
+    [ObservableProperty] private bool _overlayBlue;
     [ObservableProperty] private string? _settingsMessage;
 
     public string Version => $"v{AuraAgentHost.AgentVersion.Split('+')[0]}";
@@ -120,6 +122,8 @@ public partial class MainWindowViewModel : ViewModelBase
             DeviceToken = DeviceToken.Trim(),
             Applications = apps,
             StartWithWindows = StartWithWindows,
+            ShowOverlay = ShowOverlay,
+            OverlayColor = OverlayBlue ? OverlayColor.Blue : OverlayColor.Green,
         };
 
         try
@@ -149,6 +153,8 @@ public partial class MainWindowViewModel : ViewModelBase
         DeviceToken = settings.DeviceToken;
         PairedWith = settings.IsPaired ? $"Paired with {settings.ServerUrl}" : "Not paired yet.";
         StartWithWindows = settings.StartWithWindows;
+        ShowOverlay = settings.ShowOverlay;
+        OverlayBlue = settings.OverlayColor == OverlayColor.Blue;
         ApplicationsText = string.Join(Environment.NewLine, settings.Applications.Select(a =>
             string.IsNullOrWhiteSpace(a.Arguments) ? $"{a.Name} = {a.Path}" : $"{a.Name} = {a.Path} | {a.Arguments}"));
     }

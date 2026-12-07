@@ -12,6 +12,10 @@ public sealed class AuraSettings
     public List<AllowedApplication> Applications { get; set; } = [];
     public bool StartWithWindows { get; set; } = true;
 
+    /// <summary>Draw a coloured frame around the screen while Aura controls it.</summary>
+    public bool ShowOverlay { get; set; } = true;
+    public OverlayColor OverlayColor { get; set; } = OverlayColor.Green;
+
     public bool IsPaired => !string.IsNullOrWhiteSpace(ServerUrl) && !string.IsNullOrWhiteSpace(DeviceToken);
 }
 
@@ -44,6 +48,8 @@ public sealed class SettingsStore
                 DeviceToken = Unprotect(stored.ProtectedDeviceToken),
                 Applications = stored.Applications,
                 StartWithWindows = stored.StartWithWindows,
+                ShowOverlay = stored.ShowOverlay,
+                OverlayColor = Enum.TryParse<OverlayColor>(stored.OverlayColor, ignoreCase: true, out var color) ? color : OverlayColor.Green,
             };
         }
         catch
@@ -61,6 +67,8 @@ public sealed class SettingsStore
             ProtectedDeviceToken = Protect(settings.DeviceToken.Trim()),
             Applications = settings.Applications,
             StartWithWindows = settings.StartWithWindows,
+            ShowOverlay = settings.ShowOverlay,
+            OverlayColor = settings.OverlayColor.ToString().ToLowerInvariant(),
         };
         File.WriteAllText(FilePath, JsonSerializer.Serialize(stored, Json));
     }
@@ -90,5 +98,7 @@ public sealed class SettingsStore
         public string ProtectedDeviceToken { get; set; } = "";
         public List<AllowedApplication> Applications { get; set; } = [];
         public bool StartWithWindows { get; set; } = true;
+        public bool ShowOverlay { get; set; } = true;
+        public string OverlayColor { get; set; } = "green";
     }
 }

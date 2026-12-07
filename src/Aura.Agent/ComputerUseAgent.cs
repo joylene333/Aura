@@ -18,9 +18,11 @@ public sealed class ComputerUseAgent(
     IAgentFactory agentFactory,
     IApplicationLauncher launcher,
     ComputerUseOptions? options = null,
-    ILogger<ComputerUseAgent>? logger = null)
+    ILogger<ComputerUseAgent>? logger = null,
+    IScreenOverlay? overlay = null)
 {
     private readonly ComputerUseOptions _options = options ?? new ComputerUseOptions();
+    private readonly IScreenOverlay _overlay = overlay ?? NullScreenOverlay.Instance;
     private readonly ILogger _logger = logger ?? NullLogger<ComputerUseAgent>.Instance;
 
     private const string OldScreenshotNote = "[Earlier screenshot removed to save space.]";
@@ -43,7 +45,10 @@ public sealed class ComputerUseAgent(
         long inputTokens = 0, outputTokens = 0;
         var sawUsage = false;
 
-        void Report(ProgressKind kind, string message, string? screenshot = null) =>
+        void Report(ProgressKind kind, string message, string? screenshot = null)
+        {
+            // The frame on the screen tells the person what Aura is doing right now.
+            if (kind == ProgressKind.Action) _overlay.Show(OverlayState.Working(message));
             progress?.Report(new TaskProgress
             {
                 TaskId = request.TaskId,
@@ -53,6 +58,7 @@ public sealed class ComputerUseAgent(
                 Screenshot = screenshot,
                 ScreenshotMediaType = screenshot is null ? null : "image/jpeg",
             });
+        }
 
         // Approval implies questions: the approval itself is a question to the requester.
         var canAsk = interaction is not null && (request.AllowUserInput || request.RequireApproval);
@@ -78,13 +84,14 @@ public sealed class ComputerUseAgent(
 
         try
         {
+            _overlay.Show(OverlayState.Working("Starting…"));
             var scaler = new ScreenScaler(computer.GetScreenSize(), _options.MaxScreenshotWidth, _options.MaxScreenshotHeight);
             Func<UserInputKind, string, CancellationToken, Task<UserInputReply>>? ask = null;
             if (canAsk)
             {
                 ask = async (kind, prompt, token) =>
                 {
-                    var shot = computer.CaptureScreen();
+                    var shot = CaptureScreen();
                     var askRequest = new UserInputRequest
                     {
                         TaskId = request.TaskId,
@@ -98,6 +105,7 @@ public sealed class ComputerUseAgent(
 
                     // Waiting for a person does not count against the task's timeout.
                     clock.Pause();
+                    _overlay.Show(OverlayState.WaitingForUser(prompt));
                     try
                     {
                         using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -114,6 +122,7 @@ public sealed class ComputerUseAgent(
                     }
                     finally
                     {
+                        _overlay.Show(OverlayState.Working("Continuing…"));
                         clock.Resume();
                     }
                 };
@@ -239,11 +248,22 @@ public sealed class ComputerUseAgent(
             _logger.LogError(ex, "Task {TaskId} failed", request.TaskId);
             return Result(TaskOutcome.Failed, $"Error: {ex.Message}");
         }
+        finally
+        {
+            _overlay.Hide();
+        }
+    }
+
+    /// <summary>Captures the screen without Aura's own frame in the picture.</summary>
+    private RawScreenshot CaptureScreen()
+    {
+        using (_overlay.ConcealForCapture())
+            return computer.CaptureScreen();
     }
 
     private DataContent Screenshot(ScreenScaler scaler, Action<ProgressKind, string, string?> report)
     {
-        var raw = computer.CaptureScreen();
+        var raw = CaptureScreen();
         if (_options.ReportScreenshots)
         {
             var jpeg = ImageEncoder.ToJpeg(raw, ReportedSize(raw.Size), _options.ReportedScreenshotJpegQuality);
