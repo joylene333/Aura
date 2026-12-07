@@ -155,11 +155,11 @@ the application itself, so every change goes through the same screens and valida
   (`MaxRejectedCompletions`) the task ends anyway, with the check's doubt added to the summary for the
   requester. If the check itself fails (network, odd answer), the agent's word is taken. Turn it off with
   `ComputerUseOptions.VerifyCompletion = false`.
-* **Tasks that end by closing the application.** Once the ERP is logged out or closed, the screen no
-  longer shows the work. On Windows, Aura tells the model with every screenshot, and the check with its
-  screenshot, which allowed applications still have a window open ("ERP closed (no window)"). Both are
-  told that a closed application is the expected end of such a task, so the agent saves and checks the
-  work before closing, and the task isn't failed just because the ERP is gone.
+* **Tasks that end by closing the application.** Once an application is logged out or closed, the
+  screen no longer shows the work. On Windows, Aura tells the model with every screenshot, and the check
+  with its screenshot, which allowed applications still have a window open (for example "Notepad closed
+  (no window)"). Both are told that a closed application is the expected end of such a task, so the agent
+  saves and checks the work before closing, and the task isn't failed just because the application is gone.
 * **Retries.** Rate limits, overloaded or failing provider servers (408, 409, 425, 429, 5xx, 529),
   dropped connections and timeouts are retried up to 3 times, waiting 2, 4, then 8 seconds (with a little
   jitter); the chat sees a short warning. Errors that won't fix themselves, such as a wrong key (401),
@@ -314,8 +314,8 @@ guard rails above narrow that; the way the PC is set up decides what is left. Fo
   it on a person's everyday desktop with their email, browser sessions and files open: whatever is on
   screen is reachable.
 * **Fill in the application allow-list.** It switches on the window limit. List the ERP's executable (and
-  any helper it opens in a separate process). If the ERP starts through a launcher, also list the program
-  that shows the ERP's window (the `.exe` in Task Manager).
+  any helper it opens in a separate process). If an application starts through a launcher, also list the
+  program that shows its window (the `.exe` in Task Manager).
 * **No signed-in browser or password manager** in that session, and no saved credentials beyond the ERP's
   own login.
 * **Limit network egress** from that machine to the ERP's servers, the LangGraph server and the LLM provider.
