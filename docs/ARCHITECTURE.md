@@ -131,6 +131,7 @@ unresponsive application just means no list for that step, and the model uses th
 | `open_application(name)` | Open an app from the PC's allow-list and bring its window to the front; an app that is already open is brought forward instead of started again (offered only if the list isn't empty) |
 | `switch_to_application(name)` | Bring an allowed app's open window back to the front, instead of clicking the taskbar (Windows) |
 | `update_plan(plan)` | Writes or updates the model's plan (no action on the computer) |
+| `note_saved(what)` | Keeps the current screen as proof that part of the work is saved, for the completion check (no action on the computer) |
 | `task_complete(summary)`, `task_failed(reason)` | End the task |
 
 Many older applications only expose part of their tree. When a control can't be operated through UI
@@ -155,11 +156,14 @@ the application itself, so every change goes through the same screens and valida
   (`MaxRejectedCompletions`) the task ends anyway, with the check's doubt added to the summary for the
   requester. If the check itself fails (network, odd answer), the agent's word is taken. Turn it off with
   `ComputerUseOptions.VerifyCompletion = false`.
-* **Tasks that end by closing the application.** Once an application is logged out or closed, the
-  screen no longer shows the work. On Windows, Aura tells the model with every screenshot, and the check
-  with its screenshot, which allowed applications still have a window open (for example "Notepad closed
-  (no window)"). Both are told that a closed application is the expected end of such a task, so the agent
-  saves and checks the work before closing, and the task isn't failed just because the application is gone.
+* **Proof of saved work, and tasks that end by logging out or closing.** Many tasks end by logging out,
+  closing the application or going back to a start screen, and then the screen no longer shows the work.
+  Whenever the model sees part of the work saved, it calls `note_saved`; Aura keeps that screen (the last
+  three) and the completion check judges the work from those proof screens and the final steps from the
+  screen now. On Windows, Aura also tells the model with every screenshot, and the check, which allowed
+  applications still have a window open (for example "Notepad closed (no window)"). The model is told
+  that a sign-in screen, the desktop or another program after logging out or closing is the expected
+  end, and never to sign in again or repeat work to check it, since that would create duplicates.
 * **Retries.** Rate limits, overloaded or failing provider servers (408, 409, 425, 429, 5xx, 529),
   dropped connections and timeouts are retried up to 3 times, waiting 2, 4, then 8 seconds (with a little
   jitter); the chat sees a short warning. Errors that won't fix themselves, such as a wrong key (401),

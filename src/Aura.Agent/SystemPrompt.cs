@@ -68,9 +68,12 @@ internal static class SystemPrompt
               "  if it cannot confirm the work, you are told what seems to be missing and continue."
             : "- Before task_complete, check on screen that the work is saved (a confirmation, the saved record, or the new row\n" +
               "  in a list). Summarise what you entered and anything that looked unusual.";
-        finishing += "\n- If the task asks you to log out or close the application at the end, check that everything is saved first.\n" +
-                     "  Once it is closed, what is left on screen (the desktop or another program) is the expected end, not a\n" +
-                     "  problem: call task_complete. Do not call task_failed only because the closed application can no longer be seen." +
+        finishing += "\n- Whenever the screen shows part of the work saved (a confirmation, the saved record, the new row), call\n" +
+                     "  note_saved before you move on. Aura keeps that screen as proof for its final check.\n" +
+                     "- If the task ends by logging out, closing the application or going back to a start screen, check that\n" +
+                     "  everything is saved and noted first, then do those steps. Afterwards the screen shows a sign-in screen,\n" +
+                     "  the desktop or another program: that is the expected result, not a sign that the work was lost. Do not\n" +
+                     "  sign in again or repeat any work to check it (that creates duplicates); call task_complete." +
                      (canSwitch ? "\n- With each screenshot Aura also tells you which allowed applications have a window open." : "");
 
         return $"""

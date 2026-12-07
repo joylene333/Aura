@@ -24,8 +24,12 @@ internal sealed class ComputerTools(
     ILogger? logger = null,
     IUiAutomation? ui = null,
     IWindowGuard? guard = null,
-    ApplicationSwitcher? switcher = null)
+    ApplicationSwitcher? switcher = null,
+    Func<RawScreenshot>? captureScreen = null)
 {
+    /// <summary>Screens kept as proof that the work was saved, newest last.</summary>
+    private readonly List<SavedProof> _proofs = [];
+    public const int MaxProofs = 3;
     private readonly ApplicationSwitcher _apps = switcher ?? new ApplicationSwitcher(launcher, null, options, logger);
     private readonly ILogger _log = logger ?? NullLogger.Instance;
     private ScreenPoint? _lastCursor;
@@ -41,6 +45,12 @@ internal sealed class ComputerTools(
 
     /// <summary>The model's plan, shown to it again with every screenshot.</summary>
     public string? Plan { get; private set; }
+
+    /// <summary>
+    /// Screens the model noted, with note_saved, as showing the work saved. The completion check looks at
+    /// them, because a task may end by logging out or closing the application, which hides the work.
+    /// </summary>
+    public IReadOnlyList<SavedProof> Proofs => _proofs;
 
     /// <summary>The completion check did not confirm task_complete: the task goes on.</summary>
     public void ResetOutcome()
@@ -68,6 +78,7 @@ internal sealed class ComputerTools(
             AIFunctionFactory.Create(TaskComplete, "task_complete"),
             AIFunctionFactory.Create(TaskFailed, "task_failed"),
             AIFunctionFactory.Create(UpdatePlan, "update_plan"),
+            AIFunctionFactory.Create(NoteSaved, "note_saved"),
         };
 
         if (ui is not null)
@@ -484,6 +495,21 @@ internal sealed class ComputerTools(
         return "Plan saved. Continue with the next action.";
     }
 
+    [Description("Call right after the latest screenshot shows that part of the work is saved (a confirmation message, the saved " +
+                 "record with its values, or the new row in a list). Aura keeps that screen as proof for its final check, so the " +
+                 "work still counts after you log out, close the application or move to another screen. It does not act on the computer.")]
+    private string NoteSaved([Description("What the screen shows is saved, for example \"Customer 'Acme Ltd' saved, confirmation shown\".")] string what)
+    {
+        if (!Begin(out var stop)) return stop;
+        if (string.IsNullOrWhiteSpace(what)) return "Say what the screen shows is saved. Nothing was noted.";
+        var shot = (captureScreen ?? computer.CaptureScreen)();
+        _proofs.Add(new SavedProof(what.Trim(), ImageEncoder.ToPng(shot, scaler.Scaled)));
+        if (_proofs.Count > MaxProofs) _proofs.RemoveAt(0);
+        _log.LogInformation("Noted as saved: {What}", Sensitive.Text(what.Trim()));
+        report(ProgressKind.Info, "Saved: " + what.Trim());
+        return "Noted, and this screen is kept as proof. Continue with the next action.";
+    }
+
     [Description("Call when every part of the task is done AND you have checked on screen that it worked (for example the record shows as saved).")]
     private string TaskComplete([Description("What you did, including anything the requester should know.")] string summary)
     {
@@ -587,3 +613,6 @@ internal sealed class ComputerTools(
         return oneLine.Length <= max ? oneLine : oneLine[..max] + "…";
     }
 }
+
+/// <summary>A screen the model noted as showing the work saved, as a PNG at the size the model sees.</summary>
+internal sealed record SavedProof(string What, byte[] Png);

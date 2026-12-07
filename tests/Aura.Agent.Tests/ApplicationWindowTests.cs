@@ -201,7 +201,7 @@ public class ApplicationWindowTests
 
         Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
         var instructions = factory.Options!.ChatOptions!.Instructions!;
-        Assert.Contains("log out or close the application", instructions);
+        Assert.Contains("logging out, closing the application or going back to a start screen", instructions);
         Assert.Contains("which allowed applications have a window open", instructions);
 
         // The model is told the ERP is closed after Alt+F4; the earlier status ("open") is trimmed.
@@ -213,4 +213,62 @@ public class ApplicationWindowTests
         var checkText = string.Join("\n", checker.Requests[0].SelectMany(m => m.Contents.OfType<TextContent>()).Select(t => t.Text));
         Assert.Contains("Aura sees (from Windows, not the screenshot): Allowed applications right now: ERP closed (no window).", checkText);
     }
+}
+
+public class SavedProofTests
+{
+    private static ComputerUseOptions Fast() => new() { SettleDelay = TimeSpan.Zero, TypingDelay = TimeSpan.Zero };
+
+    private static ComputerUseTaskRequest Request() => new()
+    {
+        TaskId = "t1",
+        Instructions = "Sign in, add the customer, then log out.",
+        Llm = new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "test-model", ApiKey = "", Endpoint = "http://localhost:11434/v1" },
+    };
+
+    [Fact]
+    public async Task The_check_judges_the_work_from_the_screens_noted_as_saved_before_logging_out()
+    {
+        var model = new ScriptedChatClient(
+            ScriptedChatClient.Call("note_saved", new() { ["what"] = "Customer Acme saved, confirmation shown" }),
+            ScriptedChatClient.Call("click", new() { ["x"] = 100, ["y"] = 100 }), // log out
+            ScriptedChatClient.Call("task_complete", new() { ["summary"] = "Added Acme and logged out." }));
+        var checker = new ScriptedChatClient(ScriptedChatClient.Say("CONFIRMED"));
+        var factory = new FakeAgentFactory(model, checker);
+        var progress = new List<TaskProgress>();
+        var agent = new ComputerUseAgent(new FakeComputer(), factory, new NoAppsLauncher(), Fast());
+
+        var result = await agent.RunAsync(Request(), new SyncProgress<TaskProgress>(progress.Add));
+
+        Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
+        Assert.Contains(progress, p => p.Kind == ProgressKind.Info && p.Message == "Saved: Customer Acme saved, confirmation shown");
+        var sent = checker.Requests[0].SelectMany(m => m.Contents).ToList();
+        Assert.Contains(sent.OfType<TextContent>(), t => t.Text == "Proof 1, noted as: Customer Acme saved, confirmation shown");
+        Assert.Equal(2, sent.OfType<DataContent>().Count()); // the proof and the screen now
+        Assert.Contains("note_saved", factory.Options!.ChatOptions!.Instructions);
+        Assert.Contains("Do not\n  sign in again or repeat any work", factory.Options.ChatOptions.Instructions);
+    }
+
+    [Fact]
+    public async Task Only_the_latest_proof_screens_are_kept_and_an_unconfirmed_check_warns_against_redoing_work()
+    {
+        var steps = new List<Func<ChatResponse>>();
+        for (var i = 1; i <= Tools.ComputerTools.MaxProofs + 1; i++)
+            steps.Add(ScriptedChatClient.Call("note_saved", new() { ["what"] = $"Row {i} saved" }));
+        steps.Add(ScriptedChatClient.Call("task_complete", new() { ["summary"] = "Done." }));
+        steps.Add(ScriptedChatClient.Call("task_failed", new() { ["reason"] = "stop" }));
+        var model = new ScriptedChatClient([.. steps]);
+        var checker = new ScriptedChatClient(ScriptedChatClient.Say("NOT CONFIRMED: the screen shows a sign-in page."));
+        var agent = new ComputerUseAgent(new FakeComputer(), new FakeAgentFactory(model, checker), new NoAppsLauncher(), Fast());
+
+        await agent.RunAsync(Request());
+
+        var proofs = checker.Requests[0].SelectMany(m => m.Contents.OfType<TextContent>()).Where(t => t.Text.StartsWith("Proof ")).Select(t => t.Text).ToList();
+        Assert.Equal(["Proof 1, noted as: Row 2 saved", "Proof 2, noted as: Row 3 saved", "Proof 3, noted as: Row 4 saved"], proofs);
+        var told = model.Requests[^1].SelectMany(m => m.Contents.OfType<TextContent>()).Select(t => t.Text)
+            .First(t => t.StartsWith("You called task_complete"));
+        Assert.Contains("Do not redo work you already saw saved", told);
+        Assert.Contains("do not sign in again to check", told);
+    }
+
 }
