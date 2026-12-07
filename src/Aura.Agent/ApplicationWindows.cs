@@ -86,6 +86,8 @@ internal sealed class ApplicationSwitcher(
 {
     private readonly ILogger _log = logger ?? NullLogger.Instance;
     private readonly TaskApplications _opened = opened ?? new TaskApplications();
+    private readonly HashSet<string> _alreadyOpen = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _startedByTask = new(StringComparer.OrdinalIgnoreCase);
     private readonly int _ownProcess = Environment.ProcessId;
 
     public ApplicationCatalog Catalog => catalog;
@@ -106,7 +108,9 @@ internal sealed class ApplicationSwitcher(
             var names = catalog.Listed.Select(a => a.Name).Concat(_opened.Names).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (names.Count == 0) return null;
             var open = windows.List();
-            var states = names.Select(n => $"{n} {(FindWindow(open, n) is not null ? "open" : "closed (no window)")}");
+            var states = names.Select(n => FindWindow(open, n) is null
+                ? $"{n} closed (no window)"
+                : $"{n} open" + (_alreadyOpen.Contains(n) ? $" ({WasAlreadyOpen})" : ""));
             return $"{StatusHeading} {string.Join(", ", states)}.";
         }
         catch (Exception ex)
@@ -122,12 +126,22 @@ internal sealed class ApplicationSwitcher(
     /// </summary>
     public async Task<(bool Ok, string Message)> OpenAsync(string name, CancellationToken cancellationToken)
     {
+        var (ok, message, _) = await OpenWithStateAsync(name, cancellationToken);
+        return (ok, message);
+    }
+
+    /// <summary>The applications that were already open when this task first asked for them.</summary>
+    public IReadOnlyCollection<string> AlreadyOpen => _alreadyOpen;
+
+    /// <summary>As <see cref="OpenAsync"/>, also saying whether the application was already open.</summary>
+    public async Task<(bool Ok, string Message, bool WasOpen)> OpenWithStateAsync(string name, CancellationToken cancellationToken)
+    {
         var lookup = catalog.Find(name);
         if (lookup.Match is not { } app)
         {
             var message = NotFound(name, lookup);
             _log.LogWarning("open_application: {Message}", message);
-            return (false, message);
+            return (false, message, false);
         }
         if (!string.Equals(app.Name, name?.Trim(), StringComparison.OrdinalIgnoreCase))
             _log.LogInformation("'{Name}' is {Application} ({Source})", name, app.Name, app.Source);
@@ -141,25 +155,29 @@ internal sealed class ApplicationSwitcher(
             if (FindWindow(all, app.Name) is { } existing)
             {
                 Remember(app, existing);
+                // Open before this task touched it, so what it shows is someone's work. (Not when the task opened it itself.)
+                var wasOpen = !_startedByTask.Contains(app.Name);
+                if (wasOpen) _alreadyOpen.Add(app.Name);
                 if (windows.BringToFront(existing))
                 {
                     _log.LogInformation("{Name} was already open; brought its window to the front", app.Name);
-                    return (true, $"{app.Name} was already open; its window is now in front. {AlreadyOpenAdvice}");
+                    return (true, $"{app.Name} was already open; its window is now in front.{(wasOpen ? " " + AlreadyOpenAdvice : "")}", wasOpen);
                 }
                 _log.LogWarning("{Name} is already open, but Windows did not let Aura bring its window to the front", app.Name);
-                return (true, NotInFront(app.Name, alreadyOpen: true) + " " + AlreadyOpenAdvice);
+                return (true, NotInFront(app.Name, alreadyOpen: true) + (wasOpen ? " " + AlreadyOpenAdvice : ""), wasOpen);
             }
             before = all.Select(w => w.Handle).ToHashSet();
         }
 
+        _startedByTask.Add(app.Name);
         if (!launcher.TryLaunch(app, out var started, out var processId))
-            return (false, started);
+            return (false, started, false);
         if (processId is not null) _opened.Add(app.Name, null, processId);
 
         if (windows is null)
         {
             await Task.Delay(options.ApplicationStartWait, cancellationToken);
-            return (true, started);
+            return (true, started, false);
         }
 
         // Wait for its first window (often a splash or sign-in window) and bring it forward.
@@ -178,7 +196,7 @@ internal sealed class ApplicationSwitcher(
                 {
                     _log.LogInformation("{Name}'s window appeared ({Program}) and is in front", app.Name, Program(window));
                     await Task.Delay(options.ApplicationPollInterval, cancellationToken); // let it paint
-                    return (true, $"{started} Its window is in front.");
+                    return (true, $"{started} Its window is in front. {ReopenedAdvice}", false);
                 }
             }
             if (DateTime.UtcNow >= deadline) break;
@@ -187,14 +205,14 @@ internal sealed class ApplicationSwitcher(
         if (seen is not null)
         {
             _log.LogWarning("{Name} started, but Windows did not let Aura bring its window to the front", app.Name);
-            return (true, NotInFront(app.Name, alreadyOpen: false));
+            return (true, NotInFront(app.Name, alreadyOpen: false), false);
         }
 
         _log.LogWarning("{Name} started, but no new window appeared within {Seconds:0}s. Programs with windows now: {Programs}",
             app.Name, options.ApplicationStartTimeout.TotalSeconds,
             string.Join(", ", windows.List().Select(Program).Distinct(StringComparer.OrdinalIgnoreCase)));
         return (true, $"{started} No window of it has appeared yet: it may still be loading. Use wait, then " +
-                      $"switch_to_application with \"{app.Name}\" to bring it to the front once it is open.");
+                      $"switch_to_application with \"{app.Name}\" to bring it to the front once it is open.", false);
     }
 
     /// <summary>Brings an open application's window to the front.</summary>
@@ -247,9 +265,18 @@ internal sealed class ApplicationSwitcher(
     }
 
     /// <summary>What an open application shows may be someone's work: the task gets a new document instead.</summary>
+    internal const string WasAlreadyOpen =
+        "it was already open when the task began: do the task in a new document, tab or record you start, not in one that was already there";
+
+    /// <summary>Some applications reopen their last documents when they start.</summary>
+    internal const string ReopenedAdvice =
+        "If it shows a document or record the task does not mention (some applications reopen their last files), " +
+        "start a new one for this task instead of typing into it.";
+
     internal const string AlreadyOpenAdvice =
-        "It may show someone's work: unless the task says to use what is open, start a new document, tab or record " +
-        "for this task (for example File > New or Ctrl+N) instead of typing into or closing what is there.";
+        "What it shows is someone else's work. Next, start a new document, tab or record for this task (for example " +
+        "File > New or Ctrl+N), and check on the screenshot that the new one is in front before you type. Never type " +
+        "into, close or save a document that was already open, unless the task explicitly names that document.";
 
     private static string NotInFront(string name, bool alreadyOpen) =>
         $"{name} {(alreadyOpen ? "is open" : "started")}, but Windows did not let Aura bring its window to the front. " +

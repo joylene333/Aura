@@ -342,6 +342,50 @@ public class ApplicationWindowTests
         Assert.Contains(AllToolResults(model), r => r.Contains("start a new document, tab or record"));
     }
 
+    private static List<string> TextsSentToModel(ScriptedChatClient model) =>
+        model.Requests.SelectMany(r => r).Where(m => m.Role == ChatRole.User).SelectMany(m => m.Contents.OfType<TextContent>())
+            .Select(t => t.Text).ToList();
+
+    [Fact]
+    public async Task An_application_the_task_names_that_is_already_open_gets_a_new_document_first()
+    {
+        var model = new ScriptedChatClient(
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "ctrl+n" }),
+            ScriptedChatClient.Call("task_failed", new() { ["reason"] = "stop" }));
+        var launcher = new FakeLauncher();
+        var desktop = new FakeDesktop();
+        desktop.Add(@"C:\Windows\notepad.exe", 40);
+        var agent = new ComputerUseAgent(new FakeComputer(), new FakeAgentFactory(model), launcher, Fast(), applicationWindows: desktop);
+
+        await agent.RunAsync(Request("notepad"));
+
+        Assert.Empty(launcher.Started);
+        var first = TextsSentToModel(model)[0];
+        Assert.Contains("Before you started, Aura opened notepad", first);
+        Assert.Contains("Notepad was already open", first);
+        Assert.Contains("Your first step: start a new document, tab or record", first);
+        // Every screenshot repeats it, next to the application's state.
+        Assert.Contains(TextsSentToModel(model), t => t.Contains("Notepad open (it was already open when the task began: do the task in a new document"));
+    }
+
+    [Fact]
+    public async Task An_application_the_task_started_is_not_called_someone_elses_work()
+    {
+        var model = new ScriptedChatClient(ScriptedChatClient.Call("task_failed", new() { ["reason"] = "stop" }));
+        var launcher = new FakeLauncher();
+        var desktop = new FakeDesktop();
+        launcher.OnStart = _ => desktop.AddLater(@"C:\Office\EXCEL.EXE", 20, afterLooks: 1);
+        var agent = new ComputerUseAgent(new FakeComputer(), new FakeAgentFactory(model), launcher, Fast(), applicationWindows: desktop);
+
+        await agent.RunAsync(Request("excel"));
+
+        var first = TextsSentToModel(model)[0];
+        Assert.Contains("Started Excel. Its window is in front", first);
+        Assert.Contains("some applications reopen their last files", first);
+        Assert.DoesNotContain("Your first step", first);
+        Assert.DoesNotContain(TextsSentToModel(model), t => t.Contains("it was already open when the task began"));
+    }
+
     [Fact]
     public async Task Unclear_unknown_and_disallowed_names_open_nothing_and_say_why()
     {

@@ -193,9 +193,13 @@ How it stays reliable:
   opening something with a similar name. Applications listed in Aura's own settings come first; with
   **Only let Aura open the applications listed here**, they are all there is and admin-page paths are ignored.
 * **What is already open.** If an application the task needs is already open, its document may be
-  someone's work. The tool result and the instructions tell the model to start a new document, tab or
-  record (File > New, Ctrl+N) rather than type into, close or save over what is there, unless the task
-  says to use it.
+  someone's work. The model is told to start a new document, tab or record (File > New, Ctrl+N) and see it
+  in front before typing, rather than type into, close or save over what is there, unless the task names
+  that document. It hears this where it cannot miss it: in the first task message when Aura opened the
+  task's application before the first step, in the open_application result, and with every screenshot
+  next to the application's state ("Notepad++ open (it was already open when the task began: …)").
+  An application the task started itself is not called someone else's work, but if it reopens its last
+  files the model is told to start a new one too.
 * **Window limit.** Aura's clicks, scrolls, typing and key presses may only go to windows of the
   applications listed in its settings and those the current task opened, and the dialogs they open
   (`WindowsWindowGuard`, with the task's `TaskApplications`). Before each action Aura finds the top-level
