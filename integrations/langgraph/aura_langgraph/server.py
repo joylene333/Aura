@@ -11,7 +11,7 @@ Routes
 - GET  /aura/devices                  Paired computers and who is online   (admin token)
 - POST /aura/devices {name, owner}    Pair a computer, returns its key     (admin token)
 - DELETE /aura/devices/{id}           Unpair a computer                    (admin token)
-- PUT /aura/devices/{id}/applications Names people use for its applications (admin token)
+- PUT /aura/devices/{id}/applications Names people use for its applications, or program paths (admin token)
 - GET/PUT/DELETE /aura/llm            The model Aura uses, never the key   (admin token)
 """
 
@@ -200,8 +200,10 @@ async def pair_device(request: Request) -> Response:
 
 
 async def put_app_names(request: Request) -> Response:
-    """Sets the names people use for applications on a computer. Only names: Aura opens an application only
-    if it found it installed or has it listed in its own settings."""
+    """Sets the names people use for applications on a computer: each leads to an installed application's name
+    or to the full path of a program on that computer. Aura checks a path again before opening it: it must
+    exist there, and command shells and system tools are refused. Aura set to open only its listed
+    applications ignores paths."""
     if (denied := _admin(request)) is not None:
         return denied
     try:

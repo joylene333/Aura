@@ -40,8 +40,10 @@ and the model were test fakes, so the "ERP" is a drawn form.*
   authenticated socket. Its key is never put in graph state, interrupts or the card.
 * The admin page at `/aura/` pairs computers and sets Aura's model, signed in with `AURA_ADMIN_TOKEN`.
   It also lists the applications each computer found installed and, under **Names**, maps the names people
-  use to them (`ERP = LegacyERP Client 7`). Each task carries the computer's names as `applicationNames`;
-  they are names only, so Aura still opens nothing it hasn't found installed or listed itself.
+  use to them (`ERP = LegacyERP Client 7`), or to the full path of a program the Start menu doesn't have
+  (`Billing = C:\Apps\Billing\billing.exe`). Each task carries them as `applicationNames`. Aura checks a
+  path on the PC before opening it (it must exist there; no network paths, arguments, Windows-folder
+  programs, command shells or system tools), and ignores paths when it may open only its listed applications.
 
 ## Add it to your LangGraph server
 

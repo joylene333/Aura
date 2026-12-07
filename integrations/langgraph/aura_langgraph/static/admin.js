@@ -192,13 +192,14 @@ $('namesSave').onclick = async () => {
     const eq = line.indexOf('=');
     const alias = eq > 0 ? line.slice(0, eq).trim() : '';
     const app = eq > 0 ? line.slice(eq + 1).trim() : '';
-    if (!alias || !app) { message('namesMsg', `Line ${i + 1}: write it as  Name = Installed application`, false); return; }
+    if (!alias || !app) { message('namesMsg', `Line ${i + 1}: write it as  Name = Installed application  or  Name = C:\\path\\to\\program.exe`, false); return; }
     names[alias] = app;
   }
   const r = await api('PUT', `devices/${encodeURIComponent(namesDevice.id)}/applications`, { names });
   if (!r.ok) { message('namesMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
   namesDevice.appNames = r.data.appNames;
-  const unknown = installedApps.length ? Object.values(names).filter(v => !installedApps.some(a => a.toLowerCase() === v.toLowerCase())) : [];
+  const isPath = v => /[\\/]/.test(v) || /\.exe"?$/i.test(v);
+  const unknown = installedApps.length ? Object.values(names).filter(v => !isPath(v) && !installedApps.some(a => a.toLowerCase() === v.toLowerCase())) : [];
   message('namesMsg', unknown.length
     ? `Saved. Not an exact installed name (Aura will look for the closest): ${unknown.join(', ')}`
     : 'Saved. New tasks use these names.', true);

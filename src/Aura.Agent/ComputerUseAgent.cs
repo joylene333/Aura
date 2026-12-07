@@ -177,6 +177,7 @@ public sealed class ComputerUseAgent(
             var opened = new TaskApplications();
             windowGuard?.BeginTask(opened);
             var catalog = new ApplicationCatalog(launcher, request.ApplicationNames);
+            foreach (var problem in catalog.Problems) _logger.LogWarning("Program path from the admin page not used: {Problem}", problem);
             var apps = new ApplicationSwitcher(catalog, launcher, applicationWindows, _options, opened, _logger);
             var tools = new ComputerTools(_computer, scaler, launcher, _options, (kind, message) => Report(kind, message), ask, _logger,
                 _options.UseControlList ? uiAutomation : null, windowGuard, apps, CaptureScreen);

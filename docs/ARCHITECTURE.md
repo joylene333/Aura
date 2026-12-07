@@ -184,11 +184,18 @@ How it stays reliable:
   (which adds Store apps). Command shells, script hosts and system tools are left out
   (`ApplicationCatalog.IsBlocked`). Aura reports the names (never paths) to the server, which shows them on
   the admin page. There an admin can map the names people use to installed applications ("ERP" to
-  "LegacyERP Client 7"), per computer; each task carries those names. `ApplicationCatalog` looks a name up:
-  a mapped name first, then an exact name, then the closest fit ("excel" finds "Excel 2016"); when several
-  fit it gives the model their names to choose from. A mapping can only lead to an application Aura found
-  or has listed, so a misused server still can't make it run anything else. Applications listed in Aura's
-  own settings come first; with **Only let Aura open the applications listed here**, they are all there is.
+  "LegacyERP Client 7"), or to the full path of a program the Start menu does not have ("Billing" to
+  `C:\Apps\Billing\billing.exe`), per computer; each task carries them. `ApplicationCatalog` looks a name
+  up: a mapped name first, then an exact name, then the closest fit ("excel" finds "Excel 2016"); when
+  several fit it gives the model their names to choose from. A program path is checked on the PC before it
+  is used: a local `.exe` (no network path, no arguments) that exists, outside the Windows folder, and not a
+  command shell or system tool. A path that fails says why when the model asks for that name, instead of
+  opening something with a similar name. Applications listed in Aura's own settings come first; with
+  **Only let Aura open the applications listed here**, they are all there is and admin-page paths are ignored.
+* **What is already open.** If an application the task needs is already open, its document may be
+  someone's work. The tool result and the instructions tell the model to start a new document, tab or
+  record (File > New, Ctrl+N) rather than type into, close or save over what is there, unless the task
+  says to use it.
 * **Window limit.** Aura's clicks, scrolls, typing and key presses may only go to windows of the
   applications listed in its settings and those the current task opened, and the dialogs they open
   (`WindowsWindowGuard`, with the task's `TaskApplications`). Before each action Aura finds the top-level

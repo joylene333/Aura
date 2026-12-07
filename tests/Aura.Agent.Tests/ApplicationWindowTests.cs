@@ -162,6 +162,66 @@ public class ApplicationCatalogTests
         Assert.Equal([("ERP", "LegacyERP Client 7"), ("Accounts", "Tally Prime"), ("Ghost", "Not Installed")], catalog.Names);
     }
 
+    private static readonly HashSet<string> OnThisComputer = new(StringComparer.OrdinalIgnoreCase)
+    {
+        @"C:\Apps\Billing\billing.exe", @"C:\Tools\cmd.exe",
+    };
+
+    [Fact]
+    public void Names_can_lead_to_a_program_path_on_this_computer()
+    {
+        var catalog = new ApplicationCatalog(new FakeLauncher(), new Dictionary<string, string>
+        {
+            ["Billing"] = @"C:\Apps\Billing\billing.exe",
+            ["ERP"] = "LegacyERP Client 7",
+        }, OnThisComputer.Contains);
+
+        var billing = catalog.Find("billing").Match;
+        Assert.NotNull(billing);
+        Assert.Equal(ApplicationSource.AdminPage, billing.Source);
+        Assert.Equal(@"C:\Apps\Billing\billing.exe", billing.Target);
+        Assert.Equal(@"C:\Apps\Billing\billing.exe", billing.ExecutablePath);
+        Assert.Equal("LegacyERP Client 7", catalog.Find("erp").Match?.Name);
+        Assert.Equal(["Billing"], catalog.Programs.Select(p => p.Name));
+        Assert.Equal([("ERP", "LegacyERP Client 7")], catalog.Names);
+        Assert.Empty(catalog.Problems);
+        Assert.Contains("Also set up on this computer: Billing.", SystemPrompt.Build(new ScreenSize(1280, 800), catalog, false, false));
+    }
+
+    [Theory]
+    [InlineData(@"C:\Apps\Missing\missing.exe", "not on this computer")]
+    [InlineData(@"\\server\share\billing.exe", "network path")]
+    [InlineData(@"C:\Tools\cmd.exe", "command shell or system tool")]
+    [InlineData(@"C:\Windows\System32\tool.exe", "command shell or system tool")]
+    [InlineData(@"C:\Apps\billing.bat", "not the full path of a program")]
+    [InlineData(@"Apps\billing.exe", "not the full path of a program")]
+    public void Program_paths_that_cannot_be_used_say_why_and_open_nothing_else(string path, string reason)
+    {
+        // "Tally" alone would match Tally Prime or Tally ERP 9: a refused path must not fall back to them.
+        var catalog = new ApplicationCatalog(new FakeLauncher(), new Dictionary<string, string> { ["Tally Prime"] = path },
+            p => OnThisComputer.Contains(p) || p.StartsWith(@"C:\Windows\", StringComparison.OrdinalIgnoreCase));
+
+        var lookup = catalog.Find("tally prime");
+        if (path.StartsWith(@"C:\Windows\") && !OperatingSystem.IsWindows())
+            return; // the Windows folder is only known on Windows
+        Assert.Null(lookup.Match);
+        Assert.Contains(reason, lookup.Problem);
+        Assert.Contains(reason, Assert.Single(catalog.Problems));
+        Assert.Empty(catalog.Programs);
+    }
+
+    [Fact]
+    public void Program_paths_are_ignored_when_only_listed_applications_may_open()
+    {
+        var catalog = new ApplicationCatalog(new FakeLauncher { OnlyListed = true },
+            new Dictionary<string, string> { ["Billing"] = @"C:\Apps\Billing\billing.exe" }, OnThisComputer.Contains);
+
+        var lookup = catalog.Find("billing");
+        Assert.Null(lookup.Match);
+        Assert.Contains("only the applications listed", lookup.Problem);
+        Assert.False(catalog.CanOpen);
+    }
+
     [Fact]
     public void Listed_applications_come_first_and_only_listed_ones_count_when_the_settings_say_so()
     {
@@ -278,6 +338,8 @@ public class ApplicationWindowTests
         Assert.Empty(launcher.Started);
         Assert.Equal(@"C:\Windows\notepad.exe", desktop.Windows[0].ExecutablePath);
         Assert.Contains(AllToolResults(model), r => r.Contains("Notepad was already open; its window is now in front"));
+        // What is open may be someone's work: the model is told to start a new document instead.
+        Assert.Contains(AllToolResults(model), r => r.Contains("start a new document, tab or record"));
     }
 
     [Fact]
