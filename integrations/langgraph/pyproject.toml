@@ -13,6 +13,8 @@ dependencies = [
     "langgraph>=1.0",
     "langchain>=1.0",
     "starlette>=0.40",
+    # `langgraph dev` logs in colour; on Windows that needs colorama.
+    "colorama>=0.4; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

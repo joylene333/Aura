@@ -128,12 +128,13 @@ Aura step by step. In short:
 cd integrations/langgraph
 cp .env.example .env            # set AGENT_BASE_URL / AGENT_MODEL / AGENT_API_KEY and AURA_ADMIN_TOKEN
 pip install -e ".[example]" "langgraph-cli[inmem]"
-langgraph dev                   # http://localhost:2024
+langgraph dev                   # http://localhost:2024 (on Windows: langgraph dev --no-reload)
 ```
 
 Open `http://localhost:2024/aura/` to enter Aura's model and pair the PC, start Aura with the key, then
 point Agent Chat UI at `http://localhost:2024` with assistant id `agent`. Node.js is needed: LangGraph
-bundles the card with `npx`.
+bundles the card with `npx`. On Windows, run `langgraph dev --no-reload`: with auto-reload the server runs on
+an event loop that cannot start that bundler, and startup fails with `NotImplementedError`.
 
 The example agent (`examples/deep_agent.py`) uses an OpenAI-compatible server when `AGENT_BASE_URL` is set
 (with `AGENT_MODEL` and `AGENT_API_KEY`), and otherwise `AGENT_MODEL` as a LangChain model id, by default

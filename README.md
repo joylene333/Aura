@@ -71,8 +71,12 @@ AURA_ADMIN_TOKEN=change-me-to-something-long
 Then start it:
 
 ```bash
-langgraph dev
+langgraph dev               # on Windows: langgraph dev --no-reload
 ```
+
+On Windows, always add `--no-reload`. Auto-reload makes the server use an event loop that can't start
+Node.js, which LangGraph needs to build the chat card, and startup fails with `NotImplementedError`. Without
+auto-reload, restart the server yourself after changing Python code.
 
 It serves on <http://localhost:2024>. If that port is taken it picks another and prints it; then set
 `AURA_PUBLIC_URL` in `.env` to that address and restart. To let a PC elsewhere on the network connect,
