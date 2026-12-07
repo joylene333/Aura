@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using System.Text.Json;
 using Aura.Agent.Hosting;
 using Aura.Contracts;
@@ -42,6 +43,61 @@ public class LiveLangGraphTests
         Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
         Assert.True(computer.Saved);
         await Task.Delay(1000); // let the result reach the server
+    }
+}
+
+/// <summary>
+/// Keeps a real Aura host connected to a live LangGraph server for AURA_LIVE_SECONDS, doing every task it is sent
+/// with a fresh scripted model, and writes each result as a JSON line to AURA_LIVE_RESULTS. A chat client on
+/// the other side (Agent Chat UI, or a script) can then try approvals, answers, Ignore and Stop against it.
+/// </summary>
+public class LiveLangGraphHarness
+{
+    [LiveFact]
+    public async Task Serves_tasks_from_a_live_langgraph_server()
+    {
+        var seconds = int.TryParse(Environment.GetEnvironmentVariable("AURA_LIVE_SECONDS"), out var s) ? s : 0;
+        if (seconds <= 0) return; // only when asked for
+        var results = Environment.GetEnvironmentVariable("AURA_LIVE_RESULTS") ?? Path.Combine(Path.GetTempPath(), "aura-live-results.jsonl");
+
+        var options = new ComputerUseOptions { SettleDelay = TimeSpan.FromSeconds(1.5), ReportScreenshots = true };
+        var computer = new DrawnErpComputer();
+        var factory = new PerTaskAgentFactory(() => new ScriptedChatClient(
+            ScriptedChatClient.Call("click", new() { ["x"] = 200, ["y"] = 120 }, say: "Opening Customers > New."),
+            ScriptedChatClient.Call("click", new() { ["x"] = 400, ["y"] = 220 }),
+            ScriptedChatClient.Call("type_text", new() { ["text"] = "Ada Lovelace", ["x"] = 400, ["y"] = 220 }, say: "Filling in the name."),
+            ScriptedChatClient.Call("click", new() { ["x"] = 400, ["y"] = 300 }),
+            ScriptedChatClient.Call("type_text", new() { ["text"] = "ada@example.com", ["x"] = 400, ["y"] = 300 }),
+            ScriptedChatClient.Call("ask_user", new() { ["question"] = "Save customer Ada Lovelace?", ["kind"] = "approval" }, say: "Everything is filled in."),
+            ScriptedChatClient.Call("click", new() { ["x"] = 600, ["y"] = 500 }),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "ctrl+s" }, say: "Saving."),
+            ScriptedChatClient.Call("click", new() { ["x"] = 600, ["y"] = 520 }),
+            ScriptedChatClient.Call("task_complete", new() { ["summary"] = "Saved customer Ada Lovelace." })));
+        await using var host = new SocketAgentHost(new SocketAgentHostOptions
+        {
+            ServerUrl = Environment.GetEnvironmentVariable("AURA_LIVE_URL")!,
+            DeviceToken = Environment.GetEnvironmentVariable("AURA_LIVE_TOKEN")!,
+            MachineName = "LIVE-TEST",
+        }, new ComputerUseAgent(computer, factory, new NoAppsLauncher(), options), new NoAppsLauncher());
+
+        host.ProgressReported += p => { if (p.Kind != ProgressKind.Screenshot) Console.WriteLine($"[aura] {p.Kind} {p.Message}"); };
+        host.TaskFinished += r =>
+        {
+            Console.WriteLine($"[aura] finished {r.TaskId}: {r.Outcome} {r.Summary}");
+            File.AppendAllText(results, JsonSerializer.Serialize(new { r.TaskId, Outcome = r.Outcome.ToString(), r.Summary, At = DateTimeOffset.UtcNow }) + "\n");
+        };
+        await host.StartAsync();
+        await Task.Delay(TimeSpan.FromSeconds(seconds));
+    }
+
+    private sealed class PerTaskAgentFactory(Func<IChatClient> newModel) : IAgentFactory
+    {
+        private readonly FakeAgentFactory _checker = new(new ScriptedChatClient());
+
+        public Microsoft.Agents.AI.AIAgent Create(LlmSettings llm, Microsoft.Agents.AI.ChatClientAgentOptions options) =>
+            options.ChatOptions?.Tools is null or { Count: 0 }
+                ? _checker.Create(llm, options)
+                : new Microsoft.Agents.AI.ChatClientAgent(newModel(), options);
     }
 }
 

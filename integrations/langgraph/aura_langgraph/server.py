@@ -17,6 +17,7 @@ Routes
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hmac
@@ -38,6 +39,7 @@ from .broker import get_broker
 from .config import get_config
 from .devices import Device, DeviceStore, pairing_key, validate_app_names
 from . import settings as llm_settings
+from .watchdog import watch_device
 
 logger = logging.getLogger("aura_langgraph")
 
@@ -84,6 +86,8 @@ async def device_socket(websocket: WebSocket) -> None:
 
     await broker.attach_device(device.id, deliver)
     logger.info("Aura connected: %s (%s)", device.name, machine)
+    # Stops Aura's task when the chat that asked for it has stopped or moved on.
+    watcher = asyncio.create_task(watch_device(broker, device.id))
     try:
         while True:
             text = await websocket.receive_text()
@@ -95,6 +99,7 @@ async def device_socket(websocket: WebSocket) -> None:
     except WebSocketDisconnect:
         pass
     finally:
+        watcher.cancel()
         await broker.detach_device(device.id, deliver)
         logger.info("Aura disconnected: %s", device.name)
 
@@ -200,10 +205,10 @@ async def pair_device(request: Request) -> Response:
 
 
 async def put_app_names(request: Request) -> Response:
-    """Sets the names people use for applications on a computer: each leads to an installed application's name
-    or to the full path of a program on that computer. Aura checks a path again before opening it: it must
-    exist there, and command shells and system tools are refused. Aura set to open only its listed
-    applications ignores paths."""
+    """Sets the names people use for applications on a computer. Each leads to an installed application's name
+    or to the full path of a program on that computer. Aura checks a path again before opening it (it must
+    exist there, and command shells and system tools are refused), and ignores paths when it may open only
+    its listed applications."""
     if (denied := _admin(request)) is not None:
         return denied
     try:

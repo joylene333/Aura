@@ -156,6 +156,11 @@ The example agent (`examples/deep_agent.py`) uses an OpenAI-compatible server wh
   gives up after 10 minutes without the PC. If Aura comes back without the task (it was restarted, or
   closed mid-task), the tool ends the run within about half a minute and says so, instead of waiting.
   Cancelling the run in the chat stops Aura too.
+* **Aura never keeps working for nobody.** Pressing Stop in the chat (or closing the page) stops Aura's
+  task at once. If the chat moves on without answering Aura's question (a new message instead of
+  Accept / Respond / Ignore), the chat is deleted, or the run ends some other way, the server stops the task
+  within about 20 seconds. A new request in the same chat takes over from an unanswered one. A request from
+  another chat is told what Aura is waiting for, so the user can answer it there.
 * **The person at the PC can always take over:** moving the mouse stops Aura. If they answer the chat on
   that same PC, Aura brings the application back to the front first.
 * **Agent Chat UI's repository is archived.** It still works (the screenshots above use it), and the

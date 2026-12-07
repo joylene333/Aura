@@ -34,6 +34,7 @@ from .card import COMPONENT_NAME, Card
 from .config import AuraConfig, get_config
 from .screenshots import screenshot_url
 from .settings import current_llm_settings
+from .watchdog import GONE, check_task, dispatched_event, is_waiting
 
 logger = logging.getLogger("aura_langgraph")
 
@@ -211,6 +212,43 @@ async def _pick_device(broker: Broker, computer: str | None, user: str | None) -
     return device_id, status
 
 
+FREE_SECONDS = 15.0
+"""How long a new task waits for Aura to stop a task nobody is waiting for any more."""
+
+
+async def _make_room(broker: Broker, device_id: str, status: dict, thread_id: str, tool_call_id: str,
+                     siblings: set[str]) -> str | None:
+    """Stops the computer's current task if nobody is waiting for it: an earlier request from this same chat
+    (the chat moved on without answering it), or one whose chat run has ended. Returns a message for the
+    model if the computer stays busy."""
+    current = status.get("currentTaskId")
+    if not current:
+        return None
+    events = await broker.read_events(current, 0)
+    sent = dispatched_event(events)
+    superseded = (thread_id != "no-thread" and sent.get("threadId") == thread_id
+                  and sent.get("toolCallId") not in siblings | {tool_call_id})
+    if superseded or await check_task(broker, current, events) == GONE:
+        logger.info("Stopping task %s, which nobody is waiting for, to start a new one", current)
+        await broker.send_to_device(device_id, {"type": p.CANCEL, "taskId": current})
+        deadline = time.monotonic() + FREE_SECONDS
+        while time.monotonic() < deadline:
+            await asyncio.sleep(0.2)
+            now = (await broker.list_statuses()).get(device_id)
+            if now is None:
+                break
+            if now.get("currentTaskId") != current:
+                return None
+    name = status.get("name") or device_id
+    if is_waiting(events):
+        prompt = (events[-1].get("request") or {}).get("prompt")
+        asked = f" ({prompt!r})" if prompt else ""
+        return (f"Aura on {name} is waiting for an answer in another chat{asked}. Tell the user to answer it there "
+                "(or choose Ignore), or to press Stop in Aura, then try again.")
+    return (f"Aura on {name} is busy with a task from another chat. Tell the user to wait for it to finish, or to "
+            "stop it in that chat or in Aura, then try again.")
+
+
 POLL_SECONDS = 5.0
 """How long the tool waits for news from Aura before it checks that the computer is still on the task."""
 
@@ -263,10 +301,14 @@ def create_run_on_desktop_tool(
                 device_id, status = await _pick_device(broker, computer, user)
             except DesktopUnavailable as e:
                 return str(e)
+            siblings = {c.get("id") for c in (message.tool_calls if message else [])}
+            if (busy := await _make_room(broker, device_id, status, str(thread_id), runtime.tool_call_id, siblings)) is not None:
+                return busy
             task_id = await broker.claim_session(key, uuid.uuid4().hex)
             if await broker.get_task_device(task_id) is None:
                 await broker.set_task_device(task_id, device_id)
-                await broker.append_event(task_id, {"type": "dispatched", "computer": status.get("name") or device_id, "at": time.time()})
+                await broker.append_event(task_id, {"type": "dispatched", "computer": status.get("name") or device_id, "at": time.time(),
+                                                    "threadId": str(thread_id), "toolCallId": runtime.tool_call_id})
                 request = {
                     "taskId": task_id,
                     "instructions": instructions,

@@ -220,6 +220,12 @@ How it stays reliable:
 * **The person stays in charge.** If the mouse moves between Aura's own actions, someone has taken over:
   Aura stops at once and reports `InterruptedByUser`. There is also a Stop button in the window and the
   tray menu, and cancelling the run in the chat stops Aura too.
+* **No task runs for nobody.** The `run_on_desktop` tool sends `task.cancel` when its run is cancelled.
+  As a backstop, the server checks each connected computer's current task every 10 seconds
+  (`watchdog.py`) against the chat thread that asked for it: a task whose run has ended (thread idle,
+  errored or deleted), or that waits for an answer while the chat has moved on, is cancelled after two
+  checks in a row, and so is a task the server has no record of (it restarted). A new request from the
+  same chat replaces its own unanswered one at once; another chat is told what the computer is waiting for.
 
 ### The frame around the screen
 
