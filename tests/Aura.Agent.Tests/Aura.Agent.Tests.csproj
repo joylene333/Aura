@@ -8,14 +8,15 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
-    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- A small in-process WebSocket server stands in for the LangGraph server in the host tests. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Aura.Agent\Aura.Agent.csproj" />
-    <ProjectReference Include="..\..\samples\Aura.SampleWebApp\Aura.SampleWebApp.csproj" />
   </ItemGroup>
 </Project>

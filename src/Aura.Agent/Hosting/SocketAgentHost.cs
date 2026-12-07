@@ -87,7 +87,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
 
         var builder = new UriBuilder(uri);
         if (string.IsNullOrEmpty(builder.Path) || builder.Path == "/") builder.Path = AgentSocketProtocol.DefaultPath;
-        var machine = $"{AgentHubProtocol.MachineNameQueryKey}={Uri.EscapeDataString(machineName)}";
+        var machine = $"{AgentSocketProtocol.MachineNameQueryKey}={Uri.EscapeDataString(machineName)}";
         builder.Query = string.IsNullOrEmpty(builder.Query) ? machine : builder.Query.TrimStart('?') + "&" + machine;
         return builder.Uri;
     }
@@ -198,7 +198,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
         // A revoked or wrong token will not start working by itself: stop and wait for new settings.
         _logger.LogWarning(ex, "The server rejected the pairing token for {Server}", _options.ServerUrl);
         SetState(ConnectionState.Disconnected,
-            "The web app no longer accepts this computer's pairing. It may have been removed: pair it again from the web app.");
+            "The server no longer accepts this computer's pairing. It may have been removed: pair it again on the server's Aura admin page.");
     }
 
     private TimeSpan Next(TimeSpan delay) =>
@@ -433,7 +433,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
             MachineName = _options.MachineName,
             State = current is null ? AgentState.Idle : AgentState.Busy,
             CurrentTaskId = current?.TaskId,
-            AgentVersion = AuraAgentHost.AgentVersion,
+            AgentVersion = AgentInfo.Version,
             Applications = _launcher.Applications.Select(a => a.Name).ToList(),
         };
     }

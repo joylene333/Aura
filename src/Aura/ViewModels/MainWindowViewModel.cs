@@ -33,7 +33,7 @@ public partial class MainWindowViewModel : ViewModelBase
         _runtime.TaskStarted += task => Dispatcher.UIThread.Post(() => OnTaskStarted(task));
         _runtime.ProgressReported += p =>
         {
-            // Screenshots go to the web app; the activity log stays text only.
+            // Screenshots go to the server for the chat; the activity log stays text only.
             if (p.Kind == ProgressKind.Screenshot) return;
             Dispatcher.UIThread.Post(() => AddActivity(p.Kind.ToString(), $"#{p.Step} {p.Message}"));
         };
@@ -60,7 +60,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [NotifyCanExecuteChangedFor(nameof(StopCommand))]
     private bool _isBusy;
     [ObservableProperty] private string _currentTaskTitle = "Waiting for work";
-    [ObservableProperty] private string _currentTaskDetail = "Tasks from the web app will appear here.";
+    [ObservableProperty] private string _currentTaskDetail = "Tasks from the chat will appear here.";
     [ObservableProperty] private string? _lastResult;
 
     // Settings form
@@ -78,7 +78,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
     public string LogFolder => AppLogging.Directory;
 
-    public string Version => $"v{AuraAgentHost.AgentVersion.Split('+')[0]}";
+    public string Version => $"v{AgentInfo.Version.Split('+')[0]}";
 
     public string StatusLine => IsBusy ? $"Aura: working on a task ({ConnectionText})" : $"Aura: {ConnectionText}";
 
@@ -97,7 +97,7 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             if (!PairingKey.TryParse(PairingKeyInput, out var keyServer, out var keyToken))
             {
-                SettingsMessage = "That isn't an Aura pairing key. Copy it again from the web app's \"Pair a computer\" page.";
+                SettingsMessage = "That isn't an Aura pairing key. Copy it again from the Aura admin page of your LangGraph server (/aura/).";
                 return;
             }
             ServerUrl = keyServer;
@@ -273,7 +273,7 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         IsBusy = false;
         CurrentTaskTitle = "Waiting for work";
-        CurrentTaskDetail = "Tasks from the web app will appear here.";
+        CurrentTaskDetail = "Tasks from the chat will appear here.";
         LastResult = $"{Describe(result.Outcome)}: {result.Summary}";
         AddActivity("Result", $"{result.Outcome} after {result.StepsTaken} steps in {result.Duration:mm\\:ss}. {result.Summary}");
         RaiseStatus();

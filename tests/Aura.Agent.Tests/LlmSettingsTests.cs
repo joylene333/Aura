@@ -1,7 +1,4 @@
-using System.Text.Json;
 using Aura.Contracts;
-using Aura.SampleWebApp;
-using Microsoft.Extensions.AI;
 
 namespace Aura.Agent.Tests;
 
@@ -55,63 +52,4 @@ public class OpenAICompatibleProviderTests
 
         Assert.Null(factory.Options!.ChatOptions!.MaxOutputTokens);
     }
-}
-
-public class LlmSettingsValidationTests
-{
-    private static LlmSettingsBody Body(string endpoint = "https://openrouter.ai/api/v1", string model = "gpt-4.1", string? key = "sk-abc",
-        string? provider = "openai-compatible", bool? keepKey = null) => new(provider, endpoint, model, key, keepKey);
-
-    [Theory]
-    [InlineData("https://openrouter.ai/api/v1")]
-    [InlineData("http://localhost:11434/v1")]
-    [InlineData("http://127.0.0.1:1234/v1")]
-    [InlineData("http://192.168.1.20:8000/v1")]
-    [InlineData("http://10.0.0.5/v1")]
-    [InlineData("http://172.20.1.1/v1")]
-    [InlineData("http://gpu-box:8000/v1")]
-    [InlineData("http://llm.local/v1")]
-    [InlineData("http://[::1]:8000/v1")]
-    public void Accepts_https_anywhere_and_http_on_the_local_network(string endpoint)
-    {
-        var (settings, error) = LlmSettingsStore.Validate(Body(endpoint), null);
-        Assert.Null(error);
-        Assert.Equal(endpoint.TrimEnd('/'), settings!.Endpoint);
-    }
-
-    [Theory]
-    [InlineData("http://api.openai.com/v1", "https")]
-    [InlineData("http://8.8.8.8/v1", "https")]
-    [InlineData("http://172.32.0.1/v1", "https")]
-    [InlineData("https://user:pass@example.com/v1", "API key box")]
-    [InlineData("https://example.com/v1?key=1", "?")]
-    [InlineData("example.com/v1", "base URL")]
-    [InlineData("file:///etc/passwd", "base URL")]
-    public void Rejects_unsafe_or_malformed_urls(string endpoint, string message)
-    {
-        var (settings, error) = LlmSettingsStore.Validate(Body(endpoint), null);
-        Assert.Null(settings);
-        Assert.Contains(message, error);
-    }
-
-    [Fact]
-    public void Requires_a_model_and_a_supported_provider()
-    {
-        Assert.Contains("model", LlmSettingsStore.Validate(Body(model: " "), null).Error);
-        Assert.Contains("Choose one of", LlmSettingsStore.Validate(Body(provider: "anthropic"), null).Error);
-    }
-
-    [Fact]
-    public void A_blank_key_keeps_the_saved_one_unless_told_otherwise()
-    {
-        var saved = LlmSettingsStore.Validate(Body(key: "sk-saved"), null).Settings!;
-
-        Assert.Equal("sk-saved", LlmSettingsStore.Validate(Body(model: "other", key: ""), saved).Settings!.ApiKey);
-        Assert.Equal("", LlmSettingsStore.Validate(Body(key: "", keepKey: false), saved).Settings!.ApiKey);
-        Assert.Equal("sk-new", LlmSettingsStore.Validate(Body(key: "sk-new"), saved).Settings!.ApiKey);
-    }
-
-    [Fact]
-    public void Settings_never_print_the_key() =>
-        Assert.DoesNotContain("sk-abc", LlmSettingsStore.Validate(Body(), null).Settings!.ToString());
 }

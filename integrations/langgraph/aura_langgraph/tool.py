@@ -33,6 +33,7 @@ from .broker import Broker, get_broker
 from .card import COMPONENT_NAME, Card
 from .config import AuraConfig, get_config
 from .screenshots import screenshot_url
+from .settings import current_llm_settings
 
 logger = logging.getLogger("aura_langgraph")
 
@@ -247,7 +248,7 @@ def create_run_on_desktop_tool(
                     "instructions": instructions,
                     "data": data,
                     "application": application,
-                    "llm": (llm(run_config) if llm else config.llm_settings()),
+                    "llm": (llm(run_config) if llm else current_llm_settings(config)),
                     "maxSteps": max_steps,
                     "timeoutSeconds": timeout_seconds,
                     "allowUserInput": allow_questions or require_approval,
@@ -258,7 +259,8 @@ def create_run_on_desktop_tool(
                 llm_settings = request["llm"]
                 key_optional = llm_settings.get("provider") == "openai-compatible" and llm_settings.get("endpoint")
                 if not llm_settings.get("apiKey") and not key_optional:
-                    await broker.append_event(task_id, {"type": "error", "message": "No API key is configured for Aura's model (AURA_LLM_API_KEY)."})
+                    await broker.append_event(task_id, {"type": "error", "message":
+                        "No model is set up for Aura. Enter one on this server's admin page (/aura/), or set AURA_LLM_API_KEY."})
                 elif not await broker.send_to_device(device_id, {"type": p.START, "task": request}):
                     await broker.append_event(task_id, {"type": "error", "message": "The computer went offline before the task could start."})
 

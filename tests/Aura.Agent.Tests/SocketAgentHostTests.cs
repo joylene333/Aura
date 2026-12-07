@@ -277,9 +277,15 @@ public class SocketAgentHostTests
         Assert.True(PairingKey.TryParse(key, out var url, out var token));
         Assert.Equal("wss://agents.example.com", url);
         Assert.Equal("aura_dt_abc", token);
-        Assert.True(PairingKey.IsWebSocketUrl(url));
-        Assert.False(PairingKey.IsWebSocketUrl("https://app.example.com"));
     }
+
+    [Theory]
+    [InlineData("https://agents.example.com", "wss://agents.example.com")]
+    [InlineData("http://localhost:2024/", "ws://localhost:2024")]
+    [InlineData("https://chat.example.com:8443/api", "wss://chat.example.com:8443/api")]
+    [InlineData("wss://agents.example.com", "wss://agents.example.com")]
+    public void Typed_http_addresses_are_connected_to_as_websockets(string server, string expected) =>
+        Assert.Equal(expected, PairingKey.ToWebSocketUrl(server));
 
     [Fact]
     public void Socket_frames_use_camel_case_and_string_enums()

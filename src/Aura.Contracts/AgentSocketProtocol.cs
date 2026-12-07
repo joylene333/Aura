@@ -4,8 +4,8 @@ using System.Text.Json.Serialization;
 namespace Aura.Contracts;
 
 /// <summary>
-/// Plain WebSocket protocol between Aura and a web app that cannot host SignalR, such as a
-/// Python LangGraph server. Each WebSocket text frame holds one JSON <see cref="SocketMessage"/>
+/// The WebSocket protocol between Aura and the server that hands it tasks (the LangGraph server,
+/// <c>integrations/langgraph</c>). Each WebSocket text frame holds one JSON <see cref="SocketMessage"/>
 /// in camelCase, with enums as strings.
 /// </summary>
 /// <remarks>
@@ -16,6 +16,9 @@ public static class AgentSocketProtocol
 {
     /// <summary>Path used when the pairing URL has none.</summary>
     public const string DefaultPath = "/aura/ws";
+
+    /// <summary>Query-string key the agent sends its machine name in (display only).</summary>
+    public const string MachineNameQueryKey = "machine";
 
     /// <summary>Protocol version, sent in <see cref="MessageTypes.Hello"/>.</summary>
     public const int Version = 1;

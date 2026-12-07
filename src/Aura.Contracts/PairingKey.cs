@@ -45,13 +45,20 @@ public static class PairingKey
     }
 
     /// <summary>
-    /// http(s) addresses use the SignalR hub; ws(s) addresses use the plain WebSocket protocol
-    /// (<see cref="AgentSocketProtocol"/>), for example a LangGraph server.
+    /// Aura connects over a WebSocket (<see cref="AgentSocketProtocol"/>). Pairing keys carry a ws(s)
+    /// address; an http(s) address typed in by hand is accepted and connected to as ws(s).
     /// </summary>
     public static bool IsSupportedScheme(string scheme) => scheme is "https" or "http" or "wss" or "ws";
 
-    public static bool IsWebSocketUrl(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "wss" or "ws";
+    /// <summary>https → wss and http → ws; ws(s) addresses are returned as they are.</summary>
+    public static string ToWebSocketUrl(string url)
+    {
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) return url;
+        if (uri.Scheme is not ("http" or "https")) return uri.ToString().TrimEnd('/');
+        var builder = new UriBuilder(uri) { Scheme = uri.Scheme == "https" ? "wss" : "ws" };
+        if (uri.IsDefaultPort) builder.Port = -1;
+        return builder.Uri.ToString().TrimEnd('/');
+    }
 
     private static string ToBase64Url(byte[] bytes) =>
         Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
