@@ -3,149 +3,248 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Aura.Agent;
 
-public enum WindowActivation
-{
-    /// <summary>The application has no visible window.</summary>
-    NotFound,
+/// <summary>A top-level window a person could see and use.</summary>
+public sealed record AppWindow(long Handle, int ProcessId, string? ExecutablePath);
 
-    /// <summary>Its window is now the one in front, with the keyboard focus.</summary>
-    Activated,
-
-    /// <summary>It has a window, but Windows did not let Aura bring it to the front.</summary>
-    NotInFront,
-}
-
-/// <summary>Finds an allowed application's windows and brings one to the front.</summary>
+/// <summary>Lists the desktop's windows and brings one to the front.</summary>
 public interface IApplicationWindows
 {
-    /// <summary>
-    /// Brings the front-most window of <paramref name="application"/> (its executable, or the process
-    /// <paramref name="processId"/> started for it) to the front and gives it the keyboard focus.
-    /// </summary>
-    WindowActivation Activate(AllowedApplication application, int? processId = null);
+    /// <summary>Visible top-level windows (minimised ones included, tool palettes not), front to back.</summary>
+    IReadOnlyList<AppWindow> List();
 
-    /// <summary>Does the application have a visible window (minimised counts) right now?</summary>
-    bool HasWindow(AllowedApplication application);
+    /// <summary>Restores the window if minimised, brings it to the front and gives it the keyboard focus. True when it is in front.</summary>
+    bool BringToFront(AppWindow window);
 }
 
 /// <summary>
-/// Opens allowed applications so that they end up in front, where the model can see and use them.
+/// The applications opened for one task, and the programs and processes that belong to them. Aura's window
+/// limit follows it: once a task has opened an application, Aura acts only inside it (and what is listed in
+/// its settings). An application that starts through a launcher shows its window from another program; that
+/// program joins the application when it is the launcher's child process or shows the new window.
+/// </summary>
+public sealed class TaskApplications
+{
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, (HashSet<string> Programs, HashSet<int> Processes)> _apps = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool IsEmpty { get { lock (_gate) return _apps.Count == 0; } }
+
+    public IReadOnlyList<string> Names { get { lock (_gate) return _apps.Keys.ToList(); } }
+
+    public void Add(string application, string? executablePath, int? processId)
+    {
+        lock (_gate)
+        {
+            if (!_apps.TryGetValue(application, out var app)) _apps[application] = app = (new(StringComparer.OrdinalIgnoreCase), []);
+            if (!string.IsNullOrWhiteSpace(executablePath)) app.Programs.Add(executablePath);
+            if (processId is > 0) app.Processes.Add(processId.Value);
+        }
+    }
+
+    public IReadOnlyCollection<string> ProgramsOf(string application)
+    {
+        lock (_gate) return _apps.TryGetValue(application, out var app) ? app.Programs.ToList() : [];
+    }
+
+    /// <summary>The application this program or process belongs to, if any.</summary>
+    public string? Owner(string? executablePath, int processId)
+    {
+        lock (_gate)
+        {
+            foreach (var (name, app) in _apps)
+            {
+                if (app.Processes.Contains(processId) || (executablePath is not null && app.Programs.Any(p => SameProgram(p, executablePath))))
+                    return name;
+            }
+            return null;
+        }
+    }
+
+    /// <summary>Same program: same full path, or same file name (the path may be written differently).</summary>
+    public static bool SameProgram(string a, string b) =>
+        string.Equals(a, b, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(ApplicationCatalog.ProgramName(a), ApplicationCatalog.ProgramName(b), StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// Opens applications so that they end up in front, where the model can see and use them, and switches
+/// between the ones a task uses.
 /// </summary>
 /// <remarks>
-/// Windows does not let a newly started program take the front from the window the person is using
-/// (here usually the browser with the chat), so the program opens behind it or only flashes on the
-/// taskbar. Aura brings the window forward itself once it appears.
+/// Windows does not let a newly started program take the front from the window the person is using (here
+/// usually the browser with the chat), so it opens behind it. Aura brings the window forward itself. It knows
+/// the window by the program the application runs, when known, or else as the window that appeared after it
+/// started the application, which also covers applications that start through a launcher.
 /// </remarks>
-internal sealed class ApplicationSwitcher(IApplicationLauncher launcher, IApplicationWindows? windows, ComputerUseOptions options, ILogger? logger = null)
+internal sealed class ApplicationSwitcher(
+    ApplicationCatalog catalog,
+    IApplicationLauncher launcher,
+    IApplicationWindows? windows,
+    ComputerUseOptions options,
+    TaskApplications? opened = null,
+    ILogger? logger = null)
 {
     private readonly ILogger _log = logger ?? NullLogger.Instance;
+    private readonly TaskApplications _opened = opened ?? new TaskApplications();
+    private readonly int _ownProcess = Environment.ProcessId;
+
+    public ApplicationCatalog Catalog => catalog;
 
     public bool CanSwitch => windows is not null;
 
-    public const string StatusHeading = "Allowed applications right now:";
+    public const string StatusHeading = "Applications right now:";
 
     /// <summary>
-    /// Which allowed applications have a window open, for the model and the completion check: once
-    /// the task has closed the application, the screen alone cannot show that it is gone.
+    /// Whether the listed applications and the ones this task opened have a window open, for the model and
+    /// the completion check: once a task has closed an application, the screen alone cannot show that it is gone.
     /// </summary>
     public string? Status()
     {
-        if (windows is null || launcher.Applications.Count == 0) return null;
+        if (windows is null) return null;
         try
         {
-            var states = launcher.Applications.Select(a => $"{a.Name} {(windows.HasWindow(a) ? "open" : "closed (no window)")}");
+            var names = catalog.Listed.Select(a => a.Name).Concat(_opened.Names).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (names.Count == 0) return null;
+            var open = windows.List();
+            var states = names.Select(n => $"{n} {(FindWindow(open, n) is not null ? "open" : "closed (no window)")}");
             return $"{StatusHeading} {string.Join(", ", states)}.";
         }
         catch (Exception ex)
         {
-            _log.LogDebug(ex, "Could not list the allowed applications' windows");
+            _log.LogDebug(ex, "Could not list the applications' windows");
             return null;
         }
     }
 
     /// <summary>
-    /// Brings the application to the front, starting it first when it has no window open. Returns
-    /// false when the name is not allowed or it could not be started.
+    /// Brings the application to the front, starting it first when it has no window open. Returns false when
+    /// no application fits the name or it could not be started.
     /// </summary>
     public async Task<(bool Ok, string Message)> OpenAsync(string name, CancellationToken cancellationToken)
     {
-        var app = launcher.Find(name);
-        if (app is not null && windows is not null)
+        var lookup = catalog.Find(name);
+        if (lookup.Match is not { } app)
+        {
+            var message = NotFound(name, lookup.Candidates);
+            _log.LogWarning("open_application: {Message}", message);
+            return (false, message);
+        }
+        if (!string.Equals(app.Name, name?.Trim(), StringComparison.OrdinalIgnoreCase))
+            _log.LogInformation("'{Name}' is {Application} ({Source})", name, app.Name, app.Source);
+        if (app.ExecutablePath is not null) _opened.Add(app.Name, app.ExecutablePath, null);
+
+        HashSet<long>? before = null;
+        if (windows is not null)
         {
             // An application that is already open is brought forward rather than started a second time.
-            switch (windows.Activate(app))
+            var all = windows.List();
+            if (FindWindow(all, app.Name) is { } existing)
             {
-                case WindowActivation.Activated:
+                Remember(app, existing);
+                if (windows.BringToFront(existing))
+                {
                     _log.LogInformation("{Name} was already open; brought its window to the front", app.Name);
                     return (true, $"{app.Name} was already open; its window is now in front.");
-                case WindowActivation.NotInFront:
-                    _log.LogWarning("{Name} is already open, but Windows did not let Aura bring its window to the front", app.Name);
-                    return (true, NotInFrontMessage(app.Name, alreadyOpen: true));
+                }
+                _log.LogWarning("{Name} is already open, but Windows did not let Aura bring its window to the front", app.Name);
+                return (true, NotInFront(app.Name, alreadyOpen: true));
             }
+            before = all.Select(w => w.Handle).ToHashSet();
         }
 
-        if (!launcher.TryLaunch(name, out var message, out var processId))
-            return (false, message);
-        _log.LogInformation("{Message}", message);
+        if (!launcher.TryLaunch(app, out var started, out var processId))
+            return (false, started);
+        if (processId is not null) _opened.Add(app.Name, null, processId);
 
         if (windows is null)
         {
             await Task.Delay(options.ApplicationStartWait, cancellationToken);
-            return (true, message);
+            return (true, started);
         }
 
         // Wait for its first window (often a splash or sign-in window) and bring it forward.
-        var seen = false;
+        AppWindow? seen = null;
         var deadline = DateTime.UtcNow + options.ApplicationStartTimeout;
         while (true)
         {
             await Task.Delay(options.ApplicationPollInterval, cancellationToken);
-            var result = windows.Activate(app!, processId);
-            if (result == WindowActivation.Activated)
+            var all = windows.List();
+            var window = FindWindow(all, app.Name) ?? all.FirstOrDefault(w => !before!.Contains(w.Handle) && w.ProcessId != _ownProcess);
+            if (window is not null)
             {
-                _log.LogInformation("{Name}'s window appeared and is in front", app!.Name);
-                await Task.Delay(options.ApplicationPollInterval, cancellationToken); // let it paint
-                return (true, $"{message} Its window is in front.");
+                Remember(app, window);
+                seen = window;
+                if (windows.BringToFront(window))
+                {
+                    _log.LogInformation("{Name}'s window appeared ({Program}) and is in front", app.Name, Program(window));
+                    await Task.Delay(options.ApplicationPollInterval, cancellationToken); // let it paint
+                    return (true, $"{started} Its window is in front.");
+                }
             }
-            seen |= result == WindowActivation.NotInFront;
             if (DateTime.UtcNow >= deadline) break;
         }
 
-        if (seen)
+        if (seen is not null)
         {
-            _log.LogWarning("{Name} started, but Windows did not let Aura bring its window to the front", app!.Name);
-            return (true, NotInFrontMessage(app!.Name, alreadyOpen: false));
+            _log.LogWarning("{Name} started, but Windows did not let Aura bring its window to the front", app.Name);
+            return (true, NotInFront(app.Name, alreadyOpen: false));
         }
 
-        _log.LogWarning("{Name} started, but no window of it appeared within {Seconds:0}s. If it starts through a launcher, " +
-                        "list the program that shows the window (see Task Manager) on Aura's allow-list", app!.Name,
-            options.ApplicationStartTimeout.TotalSeconds);
-        return (true, $"{message} No window of it has appeared yet: it may still be loading. Use wait, then " +
-                      $"switch_to_application with \"{app!.Name}\" to bring it to the front once it is open.");
+        _log.LogWarning("{Name} started, but no new window appeared within {Seconds:0}s. Programs with windows now: {Programs}",
+            app.Name, options.ApplicationStartTimeout.TotalSeconds,
+            string.Join(", ", windows.List().Select(Program).Distinct(StringComparer.OrdinalIgnoreCase)));
+        return (true, $"{started} No window of it has appeared yet: it may still be loading. Use wait, then " +
+                      $"switch_to_application with \"{app.Name}\" to bring it to the front once it is open.");
     }
 
     /// <summary>Brings an open application's window to the front.</summary>
     public (bool Ok, string Message) SwitchTo(string name)
     {
-        var app = launcher.Find(name);
-        if (app is null)
-            return (false, $"'{name}' is not one of the allowed applications ({string.Join(", ", launcher.Applications.Select(a => a.Name))}).");
+        var lookup = catalog.Find(name);
+        if (lookup.Match is not { } app) return (false, NotFound(name, lookup.Candidates));
+        if (app.ExecutablePath is not null) _opened.Add(app.Name, app.ExecutablePath, null);
 
-        switch (windows?.Activate(app) ?? WindowActivation.NotFound)
+        var window = windows is null ? null : FindWindow(windows.List(), app.Name);
+        if (window is null)
         {
-            case WindowActivation.Activated:
-                _log.LogInformation("Switched to {Name}", app.Name);
-                return (true, $"Switched to {app.Name}; its window is in front.");
-            case WindowActivation.NotInFront:
-                _log.LogWarning("Windows did not let Aura bring {Name} to the front", app.Name);
-                return (false, NotInFrontMessage(app.Name, alreadyOpen: true));
-            default:
-                _log.LogInformation("switch_to_application: {Name} has no open window", app.Name);
-                return (false, $"{app.Name} has no open window. Start it with open_application.");
+            _log.LogInformation("switch_to_application: no window of {Name} is known to be open", app.Name);
+            return (false, $"No open window of {app.Name} was found. Open it with open_application.");
         }
+        if (!windows!.BringToFront(window))
+        {
+            _log.LogWarning("Windows did not let Aura bring {Name} to the front", app.Name);
+            return (false, NotInFront(app.Name, alreadyOpen: true));
+        }
+        _log.LogInformation("Switched to {Name}", app.Name);
+        return (true, $"Switched to {app.Name}; its window is in front.");
     }
 
-    private static string NotInFrontMessage(string name, bool alreadyOpen) =>
+    /// <summary>The front-most window of the application's programs or processes.</summary>
+    private AppWindow? FindWindow(IReadOnlyList<AppWindow> all, string application)
+    {
+        var listed = catalog.Listed.FirstOrDefault(a => string.Equals(a.Name, application, StringComparison.OrdinalIgnoreCase));
+        if (listed is not null) _opened.Add(listed.Name, ApplicationEntry.FromListed(listed).ExecutablePath, null);
+        return all.FirstOrDefault(w => w.ProcessId != _ownProcess &&
+                                       string.Equals(_opened.Owner(w.ExecutablePath, w.ProcessId), application, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void Remember(ApplicationEntry app, AppWindow window) => _opened.Add(app.Name, window.ExecutablePath, window.ProcessId);
+
+    private static string Program(AppWindow window) =>
+        window.ExecutablePath is null ? "an unidentified program" : ApplicationCatalog.ProgramName(window.ExecutablePath);
+
+    private string NotFound(string? name, IReadOnlyList<string> candidates)
+    {
+        if (candidates.Count > 0)
+            return $"Several applications could be '{name}': {string.Join(", ", candidates.Select(c => $"\"{c}\""))}. " +
+                   "Call open_application again with the exact name of the right one.";
+        return catalog.OnlyListed
+            ? $"'{name}' is not one of the applications Aura may open on this computer: {string.Join(", ", catalog.Listed.Select(a => a.Name))}."
+            : $"No application called '{name}' is installed on this computer (or Aura may not open it). " +
+              "Try the name shown in its Start menu entry, or ask the user what the application is called.";
+    }
+
+    private static string NotInFront(string name, bool alreadyOpen) =>
         $"{name} {(alreadyOpen ? "is open" : "started")}, but Windows did not let Aura bring its window to the front. " +
         "Look at the screenshot: if it is still behind another window, try switch_to_application again, or ask the user to click it.";
 }

@@ -100,11 +100,16 @@ async function loadComputers() {
   const rows = r.data.map(d => {
     const tr = document.createElement('tr');
     const s = d.status || {};
+    const installed = (s.installedApplications || []).length;
+    const names = Object.keys(d.appNames || {}).length;
     const cells = [
       d.name + (s.machineName ? ` (${s.machineName})` : ''),
       null,
       d.owner || 'shared',
-      (s.applications || []).join(', ') || '—',
+      s.onlyListedApplications
+        ? `only: ${(s.applications || []).join(', ') || 'none'}`
+        : [d.online ? `${installed} installed` : null, (s.applications || []).length ? `listed: ${s.applications.join(', ')}` : null,
+           names ? `${names} name${names === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ') || '—',
     ];
     cells.forEach((text, i) => {
       const td = document.createElement('td');
@@ -116,6 +121,10 @@ async function loadComputers() {
       tr.appendChild(td);
     });
     const td = document.createElement('td');
+    const namesBtn = document.createElement('button');
+    namesBtn.className = 'secondary'; namesBtn.textContent = 'Names';
+    namesBtn.onclick = () => openNames(d);
+    td.appendChild(namesBtn);
     const btn = document.createElement('button');
     btn.className = 'danger'; btn.textContent = 'Unpair';
     btn.onclick = async () => {
@@ -131,6 +140,70 @@ async function loadComputers() {
   if (rows.length) rows.forEach(tr => body.appendChild(tr));
   else body.innerHTML = '<tr><td colspan="5" class="hint">No computers paired yet.</td></tr>';
 }
+
+// ---- application names ----
+
+let namesDevice = null;
+let installedApps = [];
+
+function openNames(d) {
+  namesDevice = d;
+  installedApps = ((d.status || {}).installedApplications || []).slice().sort((a, b) => a.localeCompare(b));
+  $('namesPc').textContent = d.name;
+  $('namesText').value = Object.entries(d.appNames || {}).map(([k, v]) => `${k} = ${v}`).join('\n');
+  $('installedFilter').value = '';
+  $('installedHint').textContent = d.online
+    ? (installedApps.length ? '' : 'Aura on this computer has not reported any installed applications (it may only open its listed ones).')
+    : 'The computer is offline: start Aura there to see its installed applications.';
+  renderInstalled();
+  message('namesMsg', '', true);
+  $('names').classList.remove('hidden');
+  $('names').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function renderInstalled() {
+  const filter = $('installedFilter').value.trim().toLowerCase();
+  const list = $('installedList');
+  list.innerHTML = '';
+  for (const app of installedApps.filter(a => !filter || a.toLowerCase().includes(filter)).slice(0, 300)) {
+    const li = document.createElement('li');
+    li.textContent = app;
+    li.onclick = () => {
+      const text = $('namesText');
+      text.value = (text.value.trim() ? text.value.trimEnd() + '\n' : '') + ` = ${app}`;
+      text.focus();
+      const start = text.value.lastIndexOf('\n') + 1;
+      text.setSelectionRange(start, start);
+    };
+    list.appendChild(li);
+  }
+}
+
+$('installedFilter').oninput = renderInstalled;
+$('namesClose').onclick = () => { $('names').classList.add('hidden'); namesDevice = null; };
+
+$('namesSave').onclick = async () => {
+  if (!namesDevice) return;
+  const names = {};
+  const lines = $('namesText').value.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    const alias = eq > 0 ? line.slice(0, eq).trim() : '';
+    const app = eq > 0 ? line.slice(eq + 1).trim() : '';
+    if (!alias || !app) { message('namesMsg', `Line ${i + 1}: write it as  Name = Installed application`, false); return; }
+    names[alias] = app;
+  }
+  const r = await api('PUT', `devices/${encodeURIComponent(namesDevice.id)}/applications`, { names });
+  if (!r.ok) { message('namesMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
+  namesDevice.appNames = r.data.appNames;
+  const unknown = installedApps.length ? Object.values(names).filter(v => !installedApps.some(a => a.toLowerCase() === v.toLowerCase())) : [];
+  message('namesMsg', unknown.length
+    ? `Saved. Not an exact installed name (Aura will look for the closest): ${unknown.join(', ')}`
+    : 'Saved. New tasks use these names.', true);
+  loadComputers();
+};
 
 $('pairBtn').onclick = async () => {
   const name = $('pcName').value.trim();

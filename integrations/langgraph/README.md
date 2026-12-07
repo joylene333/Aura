@@ -39,6 +39,9 @@ and the model were test fakes, so the "ERP" is a drawn form.*
 * Aura's model (entered on the admin page, or `AURA_LLM_*`) goes to Aura with each task over the
   authenticated socket. Its key is never put in graph state, interrupts or the card.
 * The admin page at `/aura/` pairs computers and sets Aura's model, signed in with `AURA_ADMIN_TOKEN`.
+  It also lists the applications each computer found installed and, under **Names**, maps the names people
+  use to them (`ERP = LegacyERP Client 7`). Each task carries the computer's names as `applicationNames`;
+  they are names only, so Aura still opens nothing it hasn't found installed or listed itself.
 
 ## Add it to your LangGraph server
 

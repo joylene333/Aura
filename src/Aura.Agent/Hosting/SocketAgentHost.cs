@@ -435,6 +435,9 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
             CurrentTaskId = current?.TaskId,
             AgentVersion = AgentInfo.Version,
             Applications = _launcher.Applications.Select(a => a.Name).ToList(),
+            // Names only (no paths), so the admin page can map the names people use to them.
+            InstalledApplications = _launcher.Installed().Select(a => a.Name).Take(1000).ToList(),
+            OnlyListedApplications = _launcher.OnlyListed,
         };
     }
 

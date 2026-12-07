@@ -30,7 +30,7 @@ internal sealed class ComputerTools(
     /// <summary>Screens kept as proof that the work was saved, newest last.</summary>
     private readonly List<SavedProof> _proofs = [];
     public const int MaxProofs = 3;
-    private readonly ApplicationSwitcher _apps = switcher ?? new ApplicationSwitcher(launcher, null, options, logger);
+    private readonly ApplicationSwitcher _apps = switcher ?? new ApplicationSwitcher(new ApplicationCatalog(launcher), launcher, null, options, logger: logger);
     private readonly ILogger _log = logger ?? NullLogger.Instance;
     private ScreenPoint? _lastCursor;
 
@@ -92,17 +92,19 @@ internal sealed class ComputerTools(
         if (ask is not null)
             tools.Add(AIFunctionFactory.Create(AskUser, "ask_user"));
 
-        if (launcher.Applications.Count > 0)
+        if (_apps.Catalog.CanOpen)
         {
-            var names = string.Join(", ", launcher.Applications.Select(a => $"\"{a.Name}\""));
+            var names = _apps.Catalog.OnlyListed
+                ? $"Allowed names: {string.Join(", ", launcher.Applications.Select(a => $"\"{a.Name}\""))}."
+                : "Use the name people use or the one in its Start menu entry, for example \"Notepad\" or \"Excel\".";
             tools.Add(AIFunctionFactory.Create(OpenApplication, "open_application",
-                $"Opens an application that is allowed on this machine and brings its window to the front; if it is " +
-                $"already open, it is brought to the front instead of being started again. Allowed names: {names}. " +
-                "Use this instead of hunting for the program in the Start menu."));
+                $"Opens an application on this computer and brings its window to the front; if it is already open, it is " +
+                $"brought to the front instead of being started again. {names} If several applications fit, you are told " +
+                "their exact names. Use this instead of hunting for the program in the Start menu."));
             if (_apps.CanSwitch)
                 tools.Add(AIFunctionFactory.Create(SwitchToApplication, "switch_to_application",
-                    $"Brings an open application's window to the front, for example when it is hidden behind another " +
-                    $"window or minimised. Allowed names: {names}. Use this instead of clicking the taskbar."));
+                    "Brings an open application's window back to the front, for example when it is hidden behind another " +
+                    "window or minimised. Same names as open_application. Use this instead of clicking the taskbar."));
         }
 
         return tools;
@@ -223,7 +225,7 @@ internal sealed class ComputerTools(
     {
         if (!Begin(out var stop)) return stop;
         if (!KeyChordParser.TryParse(keys, out var chord, out var error)) return Refuse("press_keys", error!);
-        if (guard is not null && chord.Contains(VirtualKey.LeftWindows))
+        if (guard is { Active: true } && chord.Contains(VirtualKey.LeftWindows))
             return Refuse("press_keys", "Windows-key shortcuts are not allowed: they reach outside the applications Aura may use.");
         if (guard?.CheckForeground() is { } elsewhere) return Refuse("press_keys", elsewhere);
 
@@ -250,7 +252,7 @@ internal sealed class ComputerTools(
     }
 
     private async Task<string> OpenApplication(
-        [Description("One of the allowed application names.")] string name,
+        [Description("The application's name, for example \"Notepad\".")] string name,
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
@@ -265,7 +267,7 @@ internal sealed class ComputerTools(
     }
 
     private async Task<string> SwitchToApplication(
-        [Description("One of the allowed application names.")] string name,
+        [Description("The application's name, for example \"Notepad\".")] string name,
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
@@ -342,7 +344,7 @@ internal sealed class ComputerTools(
         }
     }
 
-    private string BackToFront => _apps.CanSwitch && launcher.Applications.Count > 0
+    private string BackToFront => _apps.CanSwitch && _apps.Catalog.CanOpen
         ? "bring the application back to the front first with switch_to_application."
         : "bring the application back to the front first.";
 

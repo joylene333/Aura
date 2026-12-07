@@ -62,15 +62,22 @@ public sealed class AgentRuntime : IAsyncDisposable
             return;
         }
 
-        var launcher = new AllowListApplicationLauncher(settings.Applications, _loggers.CreateLogger<AllowListApplicationLauncher>());
+        // Aura opens what is in the Start menu (command shells and system tools left out) and what is listed in
+        // its settings, or only the listed applications if the settings say so.
+        IInstalledApplications? installed = OperatingSystem.IsWindows() && !settings.OnlyListedApplications
+            ? new WindowsInstalledApplications(_loggers.CreateLogger<WindowsInstalledApplications>())
+            : null;
+        var launcher = new ApplicationLauncher(settings.Applications, installed, settings.OnlyListedApplications,
+            _loggers.CreateLogger<ApplicationLauncher>());
+        _ = Task.Run(() => launcher.Installed()); // read the Start menu now, not when the first task needs it
         var agentLogger = _loggers.CreateLogger<ComputerUseAgent>();
 
-        // With an allow-list, Aura may only click and type inside those applications.
-        IWindowGuard? guard = OperatingSystem.IsWindows() && settings.Applications.Count > 0
+        // Aura may only click and type inside the listed applications and the ones the task opens.
+        IWindowGuard? guard = OperatingSystem.IsWindows()
             ? new WindowsWindowGuard(settings.Applications, _loggers.CreateLogger<WindowsWindowGuard>())
             : null;
         // Started applications open behind the browser unless Aura brings them forward.
-        IApplicationWindows? appWindows = OperatingSystem.IsWindows() && settings.Applications.Count > 0
+        IApplicationWindows? appWindows = OperatingSystem.IsWindows()
             ? new WindowsApplicationWindows(_loggers.CreateLogger<WindowsApplicationWindows>())
             : null;
         ISessionRecorder? recorder = settings.RecordSessions
@@ -78,7 +85,7 @@ public sealed class AgentRuntime : IAsyncDisposable
             : null;
         _log.LogInformation("Agent set-up: UI Automation {Ui}, window limit {Limit}, recording {Recording}",
             _uiAutomation is null ? "unavailable" : "on",
-            guard is null ? "off (no applications listed)" : string.Join(", ", guard.AllowedNames),
+            guard is null ? "off" : guard.AllowedNames.Count > 0 ? $"{string.Join(", ", guard.AllowedNames)} and what each task opens" : "what each task opens",
             recorder is null ? "off" : "on");
         var overlay = CreateOverlay(settings);
 

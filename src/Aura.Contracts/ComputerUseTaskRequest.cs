@@ -24,10 +24,18 @@ public sealed class ComputerUseTaskRequest
     public JsonElement? Data { get; init; }
 
     /// <summary>
-    /// Optional name of an application in the agent's local allow-list (for example "ERP")
-    /// that Aura should launch before it starts.
+    /// Optional application Aura should open before it starts: its name in the computer's Start menu
+    /// (for example "Excel"), a name from <see cref="ApplicationNames"/>, or one listed in Aura's settings.
     /// </summary>
     public string? Application { get; init; }
+
+    /// <summary>
+    /// The names people use for applications on this computer, mapped on the server's admin page to the
+    /// application's name as Aura found it installed (for example "ERP" to "LegacyERP Client"). Aura only
+    /// opens applications it finds installed or that are listed in its own settings: these are names, never
+    /// program paths or commands.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? ApplicationNames { get; init; }
 
     /// <summary>LLM to drive the agent with. Kept in memory for this task only; never stored.</summary>
     public required LlmSettings Llm { get; init; }

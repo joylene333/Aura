@@ -11,6 +11,7 @@ Routes
 - GET  /aura/devices                  Paired computers and who is online   (admin token)
 - POST /aura/devices {name, owner}    Pair a computer, returns its key     (admin token)
 - DELETE /aura/devices/{id}           Unpair a computer                    (admin token)
+- PUT /aura/devices/{id}/applications Names people use for its applications (admin token)
 - GET/PUT/DELETE /aura/llm            The model Aura uses, never the key   (admin token)
 """
 
@@ -34,7 +35,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from . import protocol as p
 from .broker import get_broker
 from .config import get_config
-from .devices import Device, DeviceStore, pairing_key
+from .devices import Device, DeviceStore, pairing_key, validate_app_names
 from . import settings as llm_settings
 
 logger = logging.getLogger("aura_langgraph")
@@ -173,7 +174,7 @@ async def list_devices(request: Request) -> Response:
     statuses = await get_broker().list_statuses()
     return JSONResponse([
         {"id": d.id, "name": d.name, "owner": d.owner, "createdAt": d.created_at,
-         "online": d.id in statuses, "status": statuses.get(d.id)}
+         "online": d.id in statuses, "status": statuses.get(d.id), "appNames": d.app_names}
         for d in get_device_store().list()
     ])
 
@@ -191,6 +192,25 @@ async def pair_device(request: Request) -> Response:
     device, token = get_device_store().pair(name, body.get("owner"))
     return JSONResponse({"id": device.id, "name": device.name, "owner": device.owner,
                          "pairingKey": pairing_key(get_config().socket_url(), token)}, 201)
+
+
+async def put_app_names(request: Request) -> Response:
+    """Sets the names people use for applications on a computer. Only names: Aura opens an application only
+    if it found it installed or has it listed in its own settings."""
+    if (denied := _admin(request)) is not None:
+        return denied
+    try:
+        body = await request.json()
+    except json.JSONDecodeError:
+        body = None
+    names, error = validate_app_names((body or {}).get("names") if isinstance(body, dict) else None)
+    if error:
+        return JSONResponse({"error": error}, 400)
+    device = get_device_store().set_app_names(request.path_params["device_id"], names)
+    if device is None:
+        return JSONResponse({"error": "not found"}, 404)
+    logger.info("Application names for %s: %d", device.name, len(names))
+    return JSONResponse({"id": device.id, "appNames": device.app_names})
 
 
 async def revoke_device(request: Request) -> Response:
@@ -283,6 +303,7 @@ routes = [
     Route("/aura/devices", list_devices, methods=["GET"]),
     Route("/aura/devices", pair_device, methods=["POST"]),
     Route("/aura/devices/{device_id:str}", revoke_device, methods=["DELETE"]),
+    Route("/aura/devices/{device_id:str}/applications", put_app_names, methods=["PUT"]),
 ]
 
 

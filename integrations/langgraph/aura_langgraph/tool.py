@@ -50,7 +50,8 @@ class AuraAgentState(AgentState):
 RUN_ON_DESKTOP_DESCRIPTION = """\
 Runs a task on the user's own Windows computer with Aura, a desktop agent that sees the screen and
 uses the mouse and keyboard. Use it for desktop applications that have no API, such as a legacy ERP:
-for example entering data you have already gathered into its forms.
+for example entering data you have already gathered into its forms. Aura opens the applications
+installed on that computer by name (as the user calls them or as the Start menu shows them).
 
 Give step-by-step instructions (which application, which screen, which fields, how to save) and pass
 the values to enter as `data`. The user watches the run live in the chat and is asked there when
@@ -175,6 +176,14 @@ def _result_text(card: Card) -> str:
     return "\n".join(parts)
 
 
+def _app_names(device_id: str) -> dict[str, str] | None:
+    """The names mapped on the admin page for this computer (names only, never paths)."""
+    from .server import get_device_store
+
+    device = get_device_store().get(device_id)
+    return dict(device.app_names) if device and device.app_names else None
+
+
 async def _pick_device(broker: Broker, computer: str | None, user: str | None) -> tuple[str, dict]:
     statuses = await broker.list_statuses()
     mine = {k: s for k, s in statuses.items() if not user or not s.get("owner") or s.get("owner") == user}
@@ -220,7 +229,7 @@ def create_run_on_desktop_tool(
         instructions: Annotated[str, "Step-by-step instructions: which application and screen, which fields, how to save."],
         runtime: ToolRuntime,
         data: Annotated[dict | list | None, "The values to enter, as a JSON object or a list of objects."] = None,
-        application: Annotated[str | None, "An application Aura may start on that computer, e.g. \"ERP\"."] = None,
+        application: Annotated[str | None, "The application to open first, by the name the user uses or its Start menu name, e.g. \"Excel\"."] = None,
         computer: Annotated[str | None, "Which paired computer to use, when the user has more than one online."] = None,
     ) -> str:
         config = get_config()
@@ -248,6 +257,7 @@ def create_run_on_desktop_tool(
                     "instructions": instructions,
                     "data": data,
                     "application": application,
+                    "applicationNames": _app_names(device_id),
                     "llm": (llm(run_config) if llm else current_llm_settings(config)),
                     "maxSteps": max_steps,
                     "timeoutSeconds": timeout_seconds,

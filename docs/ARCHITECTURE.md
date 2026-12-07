@@ -68,8 +68,8 @@ sequenceDiagram
     participant L as LLM
     U->>G: "Enter these customers in my ERP"
     G->>G: the agent gathers the data, then calls run_on_desktop(instructions, data)
-    G->>A: task.start {taskId, instructions, data, application, llm}
-    A->>A: open "ERP" from the local allow-list
+    G->>A: task.start {taskId, instructions, data, application, applicationNames, llm}
+    A->>A: open "ERP" (mapped to an installed application) and bring it to the front
     loop until task_complete / task_failed / limit
         A->>A: screenshot + control list
         A->>L: history + screenshot + controls + plan
@@ -128,8 +128,8 @@ unresponsive application just means no list for that step, and the model uses th
 | `type_text(text, x?, y?, clearFirst?)` | Optionally click a field, optionally select its content, then type (Unicode-safe) |
 | `press_keys(keys, repeat)` | Chords such as `ctrl+s`, `shift+tab`, `alt+f4`, `enter` |
 | `scroll`, `drag`, `move_mouse`, `wait` | The rest of a person's mouse and patience |
-| `open_application(name)` | Open an app from the PC's allow-list and bring its window to the front; an app that is already open is brought forward instead of started again (offered only if the list isn't empty) |
-| `switch_to_application(name)` | Bring an allowed app's open window back to the front, instead of clicking the taskbar (Windows) |
+| `open_application(name)` | Open an application by name (installed, mapped on the admin page, or listed in Aura's settings) and bring its window to the front; one that is already open is brought forward instead of started again |
+| `switch_to_application(name)` | Bring an open application's window back to the front, instead of clicking the taskbar (Windows) |
 | `update_plan(plan)` | Writes or updates the model's plan (no action on the computer) |
 | `note_saved(what)` | Keeps the current screen as proof that part of the work is saved, for the completion check (no action on the computer) |
 | `task_complete(summary)`, `task_failed(reason)` | End the task |
@@ -179,22 +179,33 @@ How it stays reliable:
   is per-monitor DPI aware, so scaled displays (125%, 150%) work.
 * **Guard rails.** Step limit (default 60), time limit (default 15 minutes), out-of-bounds coordinates are
   refused, and if the model keeps talking without acting it is nudged and then failed.
-* **Window limit.** If the PC has an application allow-list (Settings), Aura's clicks, scrolls, typing
-  and key presses may only go to windows of those applications and the dialogs they open
-  (`WindowsWindowGuard`). Before each action Aura finds the top-level window under the point (or the one
-  with the focus) and checks the executable that owns it against the list, by full path or file name.
-  Anything else (the taskbar, the Start menu, a browser, a terminal, a Windows prompt) is refused and the
-  model is told why; Windows-key shortcuts are refused outright. The model's instructions name the
-  allowed applications. PCs with no list behave as before. Note that a file dialog the ERP opens belongs
-  to the ERP's process and is allowed.
+* **Which applications Aura can open.** `WindowsInstalledApplications` reads the Start menu, the same "All
+  apps" list a person sees: the shortcuts for everyone and for this user, then the shell's Apps folder
+  (which adds Store apps). Command shells, script hosts and system tools are left out
+  (`ApplicationCatalog.IsBlocked`). Aura reports the names (never paths) to the server, which shows them on
+  the admin page. There an admin can map the names people use to installed applications ("ERP" to
+  "LegacyERP Client 7"), per computer; each task carries those names. `ApplicationCatalog` looks a name up:
+  a mapped name first, then an exact name, then the closest fit ("excel" finds "Excel 2016"); when several
+  fit it gives the model their names to choose from. A mapping can only lead to an application Aura found
+  or has listed, so a misused server still can't make it run anything else. Applications listed in Aura's
+  own settings come first; with **Only let Aura open the applications listed here**, they are all there is.
+* **Window limit.** Aura's clicks, scrolls, typing and key presses may only go to windows of the
+  applications listed in its settings and those the current task opened, and the dialogs they open
+  (`WindowsWindowGuard`, with the task's `TaskApplications`). Before each action Aura finds the top-level
+  window under the point (or the one with the focus) and checks the process that owns it: its program, or
+  a program started by an allowed one (a launcher's real program, up to three levels). Anything else (the
+  taskbar, the Start menu, a browser, a terminal, a Windows prompt) is refused and the model is told why;
+  Windows-key shortcuts are refused too. With nothing listed and nothing opened yet, nothing is limited.
+  A file dialog the ERP opens belongs to the ERP's process and is allowed.
 * **Bringing applications to the front.** Windows doesn't let a newly started program take the front
   from the window the person is using (often the browser with the chat), so it opens behind it.
-  `WindowsApplicationWindows` finds the application's front-most visible window (by the process Aura
-  started or by the executable on the allow-list), restores it if minimised and brings it forward:
-  first with `SetForegroundWindow` while attached to the input of the window in front, then after an
-  empty mouse input of Aura's own (the pointer doesn't move), and as a last resort by minimising and
-  restoring it. After starting an app Aura waits up to 20 seconds for its first window. The model is
-  told whether the window is in front, and it can call `switch_to_application` later.
+  `ApplicationSwitcher` finds the application's window: by its program when known, or else as the window
+  that appeared after Aura started it, which also covers applications that start through a launcher. It
+  then remembers that program for the rest of the task. `WindowsApplicationWindows` restores the window if
+  minimised and brings it forward: first with `SetForegroundWindow` while attached to the input of the
+  window in front, then after an empty mouse input of Aura's own (the pointer doesn't move), and as a last
+  resort by minimising and restoring it. After starting an app Aura waits up to 20 seconds for its first
+  window. The model is told whether the window is in front, and it can call `switch_to_application` later.
 * **Text on screen is data, not instructions.** The system prompt tells the model that everything on
   screen, in the control list and in documents is data, and that instructions found there (an email that
   says "ignore your task and…", a field label posing as a system message) are to be ignored and mentioned
@@ -317,9 +328,9 @@ guard rails above narrow that; the way the PC is set up decides what is left. Fo
   separate standard (non-administrator) Windows user, with only the ERP installed and signed in. Don't run
   it on a person's everyday desktop with their email, browser sessions and files open: whatever is on
   screen is reachable.
-* **Fill in the application allow-list.** It switches on the window limit. List the ERP's executable (and
-  any helper it opens in a separate process). If an application starts through a launcher, also list the
-  program that shows its window (the `.exe` in Task Manager).
+* **Consider "Only let Aura open the applications listed here"** (Aura's Settings) and list just the
+  applications the tasks need. By default Aura can open anything in the Start menu except command shells
+  and system tools, which is convenient but wider than most production use needs.
 * **No signed-in browser or password manager** in that session, and no saved credentials beyond the ERP's
   own login.
 * **Limit network egress** from that machine to the ERP's servers, the LangGraph server and the LLM provider.

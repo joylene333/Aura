@@ -171,7 +171,11 @@ public sealed class ComputerUseAgent(
                 };
             }
 
-            var apps = new ApplicationSwitcher(launcher, applicationWindows, _options, _logger);
+            // The applications this task opens: the window limit follows them.
+            var opened = new TaskApplications();
+            windowGuard?.BeginTask(opened);
+            var catalog = new ApplicationCatalog(launcher, request.ApplicationNames);
+            var apps = new ApplicationSwitcher(catalog, launcher, applicationWindows, _options, opened, _logger);
             var tools = new ComputerTools(_computer, scaler, launcher, _options, (kind, message) => Report(kind, message), ask, _logger,
                 _options.UseControlList ? uiAutomation : null, windowGuard, apps, CaptureScreen);
 
@@ -181,7 +185,7 @@ public sealed class ComputerUseAgent(
                 Description = "Operates the desktop to complete data-entry tasks.",
                 ChatOptions = new ChatOptions
                 {
-                    Instructions = SystemPrompt.Build(scaler.Scaled, launcher.Applications, canAsk, canAsk && request.RequireApproval,
+                    Instructions = SystemPrompt.Build(scaler.Scaled, catalog, canAsk, canAsk && request.RequireApproval,
                         controlTools: _options.UseControlList && uiAutomation is not null,
                         windowLimit: windowGuard?.AllowedNames,
                         canSwitch: applicationWindows is not null,
