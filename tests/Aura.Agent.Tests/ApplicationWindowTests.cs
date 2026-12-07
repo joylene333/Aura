@@ -113,6 +113,32 @@ public class ApplicationCatalogTests
         Assert.Equal(expected, Catalog().Find(query).Match?.Name);
     }
 
+    [Theory]
+    [InlineData("notepad++", "Notepad++")]
+    [InlineData("Notepad++", "Notepad++")]
+    [InlineData("NOTEPAD ++", "Notepad++")]
+    [InlineData("notepad", "Notepad")]
+    [InlineData("c#", "C# Studio")]
+    public void Plus_and_hash_signs_are_part_of_a_name(string query, string expected)
+    {
+        var catalog = Catalog(setUp: l =>
+        {
+            l.InstalledApps.Add(FakeLauncher.Installed("Notepad++", @"C:\Program Files\Notepad++\notepad++.exe"));
+            l.InstalledApps.Add(FakeLauncher.Installed("C# Studio", null));
+        });
+        Assert.Equal(expected, catalog.Find(query).Match?.Name);
+    }
+
+    [Theory]
+    [InlineData("Notepad++", "notepad++")]
+    [InlineData("C# / .NET", "c# net")]
+    [InlineData("Outlook (classic)", "outlook classic")]
+    [InlineData("+ Add-in", "add in")]
+    public void Normalize_keeps_plus_and_hash_after_a_name(string name, string expected)
+    {
+        Assert.Equal(expected, ApplicationCatalog.Normalize(name));
+    }
+
     [Fact]
     public void Several_fitting_applications_are_a_question_and_unknown_names_find_nothing()
     {

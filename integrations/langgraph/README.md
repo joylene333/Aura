@@ -151,7 +151,9 @@ The example agent (`examples/deep_agent.py`) uses an OpenAI-compatible server wh
 * **One task per PC at a time.** A second request gets "busy". The agent can pick another PC with
   `computer`.
 * **If Aura drops off the network,** it reconnects and carries on, and its questions are re-sent. The tool
-  gives up after 10 minutes without the PC. Cancelling the run in the chat stops Aura too.
+  gives up after 10 minutes without the PC. If Aura comes back without the task (it was restarted, or
+  closed mid-task), the tool ends the run within about half a minute and says so, instead of waiting.
+  Cancelling the run in the chat stops Aura too.
 * **The person at the PC can always take over:** moving the mouse stops Aura. If they answer the chat on
   that same PC, Aura brings the application back to the front first.
 * **Agent Chat UI's repository is archived.** It still works (the screenshots above use it), and the

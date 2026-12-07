@@ -22,6 +22,7 @@ import binascii
 import hmac
 import json
 import logging
+import time
 import uuid
 from pathlib import Path
 
@@ -106,6 +107,10 @@ async def handle_device_message(device: Device, machine: str, message: dict) -> 
         status = dict(message.get("status") or {})
         status.update({"deviceId": device.id, "name": device.name, "owner": device.owner})
         status.setdefault("machineName", machine)
+        # When this connection began, by the server's clock: Aura says hello on every (re)connect. A task sent
+        # before then that Aura no longer reports as current was lost (Aura restarted, or never got it).
+        previous = None if kind == p.HELLO else (await broker.list_statuses()).get(device.id)
+        status["connectedAt"] = (previous or {}).get("connectedAt") or time.time()
         await broker.set_status(device.id, status)
         return
 

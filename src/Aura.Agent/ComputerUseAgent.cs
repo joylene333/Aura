@@ -62,6 +62,8 @@ public sealed class ComputerUseAgent(
         void Report(ProgressKind kind, string message, string? screenshot = null)
         {
             if (kind != ProgressKind.Screenshot) recording.Event(step, kind.ToString().ToLowerInvariant(), message);
+            // Each action in the normal log, so a task that stops moving shows where it stopped.
+            if (kind == ProgressKind.Action) _logger.LogInformation("Step {Step}: {Action}", step, Sensitive.Text(message));
             // The frame on the screen tells the person what Aura is doing right now.
             if (kind == ProgressKind.Action) _overlay.Show(OverlayState.Working(message));
             progress?.Report(new TaskProgress
@@ -246,7 +248,7 @@ public sealed class ComputerUseAgent(
                 var response = await RunModelAsync(agent, history, (kind, message) => Report(kind, message), ct);
                 history.AddRange(response.Messages);
                 CountUsage(response.Usage);
-                _logger.LogDebug("Step {Step}: the model answered in {Seconds:0.0}s ({InputTokens} input, {OutputTokens} output tokens, finish reason {FinishReason})",
+                _logger.LogInformation("Step {Step}: the model answered in {Seconds:0.0}s ({InputTokens} input, {OutputTokens} output tokens, finish reason {FinishReason})",
                     step, thinking.Elapsed.TotalSeconds, response.Usage?.InputTokenCount, response.Usage?.OutputTokenCount, response.FinishReason?.Value ?? "none");
 
                 foreach (var text in response.Messages
