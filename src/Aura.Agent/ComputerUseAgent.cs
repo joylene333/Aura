@@ -262,7 +262,7 @@ public sealed class ComputerUseAgent(
                     {
                         // Evaluator: a separate look at the screen, without the agent's history, decides whether it is really done.
                         var summary = tools.OutcomeMessage ?? "Done.";
-                        var check = await CheckCompletionAsync(request, summary, tools.Plan, scaler, recording, step, CountUsage,
+                        var check = await CheckCompletionAsync(request, summary, tools.Plan, tools.Apps.Status(), scaler, recording, step, CountUsage,
                             (kind, message) => Report(kind, message), ct);
                         if (check.Confirmed)
                             return Result(TaskOutcome.Succeeded, summary);
@@ -373,6 +373,8 @@ public sealed class ComputerUseAgent(
             }
         }
 
+        if (tools.Apps.Status() is { } status)
+            contents.Add(new TextContent(status));
         if (tools.Plan is { } plan)
             contents.Add(new TextContent($"{PlanHeading}\n{plan}"));
         return contents;
@@ -407,6 +409,10 @@ public sealed class ComputerUseAgent(
         Answer on the first line with exactly CONFIRMED, or NOT CONFIRMED: followed by one short sentence
         saying what is missing or wrong. Answer CONFIRMED when the screen is consistent with the work being
         done, even if not every value is visible.
+        If the task ends by logging out of or closing the application, the earlier work can no longer be seen:
+        then the application being signed out or closed (see what Aura reports about open applications) is the
+        expected end. Answer CONFIRMED unless something shows it went wrong, such as an error, an unsaved form,
+        or the application still open when the task said to close it.
         """;
 
     /// <summary>
@@ -414,7 +420,7 @@ public sealed class ComputerUseAgent(
     /// screenshot and says whether the task is done. A failed or unclear check does not hold the task up.
     /// </summary>
     private async Task<(bool Confirmed, string Reason)> CheckCompletionAsync(ComputerUseTaskRequest request, string summary, string? plan,
-        ScreenScaler scaler, ISessionRecording recording, int step, Action<UsageDetails?> countUsage,
+        string? applications, ScreenScaler scaler, ISessionRecording recording, int step, Action<UsageDetails?> countUsage,
         Action<ProgressKind, string> report, CancellationToken ct)
     {
         try
@@ -432,7 +438,9 @@ public sealed class ComputerUseAgent(
             [
                 new TextContent(
                     $"Task\n{request.Instructions.Trim()}\n\nData (JSON)\n{data}\n\n{planText}" +
-                    $"The agent reports: {summary}\n\nThe screen now:"),
+                    $"The agent reports: {summary}\n\n" +
+                    (applications is null ? "" : $"Aura sees (from Windows, not the screenshot): {applications}\n\n") +
+                    "The screen now:"),
                 new DataContent(ImageEncoder.ToPng(shot, scaler.Scaled), "image/png"),
             ]);
 
@@ -536,6 +544,8 @@ public sealed class ComputerUseAgent(
                     message.Contents[i] = new TextContent(UiControlList.RemovedNote);
                 else if (message.Contents[i] is TextContent { Text: var planText } && planText.StartsWith(PlanHeading, StringComparison.Ordinal))
                     message.Contents[i] = new TextContent("[Earlier copy of your plan removed.]");
+                else if (message.Contents[i] is TextContent { Text: var status } && status.StartsWith(ApplicationSwitcher.StatusHeading, StringComparison.Ordinal))
+                    message.Contents[i] = new TextContent("[Earlier application status removed.]");
             }
         }
 

@@ -155,6 +155,11 @@ the application itself, so every change goes through the same screens and valida
   (`MaxRejectedCompletions`) the task ends anyway, with the check's doubt added to the summary for the
   requester. If the check itself fails (network, odd answer), the agent's word is taken. Turn it off with
   `ComputerUseOptions.VerifyCompletion = false`.
+* **Tasks that end by closing the application.** Once the ERP is logged out or closed, the screen no
+  longer shows the work. On Windows, Aura tells the model with every screenshot, and the check with its
+  screenshot, which allowed applications still have a window open ("ERP closed (no window)"). Both are
+  told that a closed application is the expected end of such a task, so the agent saves and checks the
+  work before closing, and the task isn't failed just because the ERP is gone.
 * **Retries.** Rate limits, overloaded or failing provider servers (408, 409, 425, 429, 5xx, 529),
   dropped connections and timeouts are retried up to 3 times, waiting 2, 4, then 8 seconds (with a little
   jitter); the chat sees a short warning. Errors that won't fix themselves, such as a wrong key (401),

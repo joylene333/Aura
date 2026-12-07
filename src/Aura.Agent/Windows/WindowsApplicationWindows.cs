@@ -33,6 +33,9 @@ public sealed class WindowsApplicationWindows(ILogger<WindowsApplicationWindows>
         return BringToFront(window) ? WindowActivation.Activated : WindowActivation.NotInFront;
     }
 
+    public bool HasWindow(AllowedApplication application) =>
+        FindWindow(new AllowedExecutables([application]), processId: null) != IntPtr.Zero;
+
     /// <summary>The front-most usable window of the application, or of the process started for it.</summary>
     private static IntPtr FindWindow(AllowedExecutables allowed, int? processId)
     {

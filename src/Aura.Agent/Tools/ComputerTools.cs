@@ -30,6 +30,9 @@ internal sealed class ComputerTools(
     private readonly ILogger _log = logger ?? NullLogger.Instance;
     private ScreenPoint? _lastCursor;
 
+    /// <summary>Opens and switches between the allowed applications.</summary>
+    public ApplicationSwitcher Apps => _apps;
+
     public ToolOutcome Outcome { get; private set; }
     public string? OutcomeMessage { get; private set; }
 

@@ -28,6 +28,9 @@ internal sealed class ErpLauncher : IApplicationLauncher
 internal sealed class FakeApplicationWindows(params WindowActivation[] answers) : IApplicationWindows
 {
     public List<(string Name, int? ProcessId)> Calls { get; } = [];
+    public bool Open { get; set; } = true;
+
+    public bool HasWindow(AllowedApplication application) => Open;
 
     public WindowActivation Activate(AllowedApplication application, int? processId = null)
     {
@@ -174,5 +177,40 @@ public class ApplicationWindowTests
         Assert.Equal(1, launcher.Starts);
         Assert.Equal(2, windows.Calls.Count);
         Assert.Contains(progress, p => p.Kind == ProgressKind.Info && p.Message.Contains("Started ERP. Its window is in front"));
+    }
+
+    [Fact]
+    public async Task A_task_that_closes_the_application_can_still_be_confirmed()
+    {
+        var model = new ScriptedChatClient(
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "alt+f4" }),
+            ScriptedChatClient.Call("task_complete", new() { ["summary"] = "Saved the three users, logged out and closed the ERP." }));
+        var checker = new ScriptedChatClient(ScriptedChatClient.Say("CONFIRMED"));
+        var windows = new FakeApplicationWindows(WindowActivation.Activated);
+        var factory = new FakeAgentFactory(model, checker);
+        var options = Fast();
+        options.VerifyCompletion = true;
+        var agent = new ComputerUseAgent(new FakeComputer(), factory, new ErpLauncher(), options, applicationWindows: windows);
+
+        // The ERP's window disappears after Alt+F4.
+        var progress = new List<TaskProgress>();
+        var result = await agent.RunAsync(Request(), new SyncProgress<TaskProgress>(p =>
+        {
+            if (p.Kind == ProgressKind.Action) windows.Open = false;
+        }));
+
+        Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
+        var instructions = factory.Options!.ChatOptions!.Instructions!;
+        Assert.Contains("log out or close the application", instructions);
+        Assert.Contains("which allowed applications have a window open", instructions);
+
+        // The model is told the ERP is closed after Alt+F4; the earlier status ("open") is trimmed.
+        var texts = model.Requests[^1].SelectMany(m => m.Contents.OfType<TextContent>()).Select(t => t.Text).ToList();
+        Assert.Contains("Allowed applications right now: ERP closed (no window).", texts);
+        Assert.Contains("[Earlier application status removed.]", texts);
+
+        // The check is told the same, since the screenshot alone cannot show the ERP is gone.
+        var checkText = string.Join("\n", checker.Requests[0].SelectMany(m => m.Contents.OfType<TextContent>()).Select(t => t.Text));
+        Assert.Contains("Aura sees (from Windows, not the screenshot): Allowed applications right now: ERP closed (no window).", checkText);
     }
 }

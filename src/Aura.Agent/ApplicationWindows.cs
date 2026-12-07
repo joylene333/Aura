@@ -23,6 +23,9 @@ public interface IApplicationWindows
     /// <paramref name="processId"/> started for it) to the front and gives it the keyboard focus.
     /// </summary>
     WindowActivation Activate(AllowedApplication application, int? processId = null);
+
+    /// <summary>Does the application have a visible window (minimised counts) right now?</summary>
+    bool HasWindow(AllowedApplication application);
 }
 
 /// <summary>
@@ -38,6 +41,27 @@ internal sealed class ApplicationSwitcher(IApplicationLauncher launcher, IApplic
     private readonly ILogger _log = logger ?? NullLogger.Instance;
 
     public bool CanSwitch => windows is not null;
+
+    public const string StatusHeading = "Allowed applications right now:";
+
+    /// <summary>
+    /// Which allowed applications have a window open, for the model and the completion check: once
+    /// the task has closed the application, the screen alone cannot show that it is gone.
+    /// </summary>
+    public string? Status()
+    {
+        if (windows is null || launcher.Applications.Count == 0) return null;
+        try
+        {
+            var states = launcher.Applications.Select(a => $"{a.Name} {(windows.HasWindow(a) ? "open" : "closed (no window)")}");
+            return $"{StatusHeading} {string.Join(", ", states)}.";
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "Could not list the allowed applications' windows");
+            return null;
+        }
+    }
 
     /// <summary>
     /// Brings the application to the front, starting it first when it has no window open. Returns
