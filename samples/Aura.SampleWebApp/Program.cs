@@ -17,6 +17,7 @@ builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Ad
 builder.Services.AddSingleton<DeviceStore>();
 builder.Services.AddSingleton<DeviceRegistry>();
 builder.Services.AddSingleton<TaskStore>();
+builder.Services.AddSingleton<LlmSettingsStore>();
 builder.Services.AddSingleton<ComputerUseDispatcher>();
 
 var app = builder.Build();
@@ -72,6 +73,44 @@ api.MapDelete("/pairing/devices/{deviceId}", (string deviceId, HttpContext http,
         return Results.NotFound();
 
     online.Disconnect(deviceId); // the token no longer works, so a reconnect is refused
+    return Results.NoContent();
+});
+
+// ---- The model Aura uses: entered on the test console, kept in memory, never sent back ----
+
+api.MapGet("/llm", (HttpContext http, LlmSettingsStore store, IOptionsMonitor<AuraServerOptions> options) =>
+{
+    var configured = options.CurrentValue.Llm;
+    var mine = store.Get(CurrentUser.Get(http));
+    return Results.Ok(new
+    {
+        Providers = LlmSettingsStore.Providers,
+        Custom = mine is null ? null : new { mine.Provider, mine.Endpoint, mine.Model, HasKey = mine.ApiKey.Length > 0, mine.UpdatedAt },
+        // What tasks use when nothing is entered here. Never the key itself.
+        Server = new
+        {
+            configured.Provider,
+            configured.Model,
+            configured.Endpoint,
+            HasKey = !string.IsNullOrWhiteSpace(configured.ApiKey),
+        },
+    });
+});
+
+api.MapPut("/llm", (LlmSettingsBody body, HttpContext http, LlmSettingsStore store, ILogger<LlmSettingsStore> log) =>
+{
+    var user = CurrentUser.Get(http);
+    var (settings, error) = LlmSettingsStore.Validate(body, store.Get(user));
+    if (settings is null) return Results.BadRequest(new { error });
+
+    store.Set(user, settings);
+    log.LogInformation("Model settings changed to {Settings} (key {Key})", settings, settings.ApiKey.Length > 0 ? "set" : "none");
+    return Results.Ok(new { settings.Provider, settings.Endpoint, settings.Model, HasKey = settings.ApiKey.Length > 0, settings.UpdatedAt });
+});
+
+api.MapDelete("/llm", (HttpContext http, LlmSettingsStore store) =>
+{
+    store.Remove(CurrentUser.Get(http));
     return Results.NoContent();
 });
 

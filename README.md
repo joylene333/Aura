@@ -56,6 +56,14 @@ Prerequisites: Windows 10 or 11 and the [.NET 10 SDK](https://dotnet.microsoft.c
    `Aura:Llm:Provider` (`openai` or `azure-openai`), `Aura:Llm:Model` (for Azure, the deployment name)
    and, for Azure, `Aura:Llm:Endpoint` (`https://<resource>.openai.azure.com`).
 
+   **Or enter a model on the page instead.** Skip the `user-secrets` line, and once the app runs, fill in
+   **Model** at the top of the Test console: an OpenAI-compatible server's base URL (OpenAI, OpenRouter,
+   vLLM, Ollama, LM Studio, LiteLLM, ...), the model name and the API key, then **Save**. Your tasks use it
+   instead of the server's configuration. The server keeps it in memory for your account only. It is
+   never written to disk or shown again, and a restart forgets it. Plain `http` is accepted only for
+   localhost and the local network, and `localhost` means the PC running Aura, since that is what calls
+   the model. The model must accept images and tool calls.
+
 2. **Pair your computer.** Open <http://localhost:5180/pair.html>, name the computer and click
    **Create pairing key**. Copy the key (it starts with `aura1.` and is shown only once).
 

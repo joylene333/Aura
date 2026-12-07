@@ -98,6 +98,57 @@ public class EndToEndTests : IClassFixture<EndToEndTests.App>
     }
 
     [Fact]
+    public async Task A_model_entered_on_the_page_is_used_for_the_users_tasks_and_never_sent_back()
+    {
+        var model = new ScriptedChatClient(ScriptedChatClient.Call("task_complete", new() { ["summary"] = "ok" }));
+        var factory = new FakeAgentFactory(model);
+        await using var host = CreateHost(factory);
+        var http = _app.CreateClient();
+        await host.StartAsync();
+        await WaitUntil(async () => (await http.GetFromJsonAsync<List<DeviceInfo>>("/api/devices", Json))!.Any(d => d.DeviceId == "pc-1"));
+
+        try
+        {
+            var bad = await http.PutAsJsonAsync("/api/llm", new { provider = "openai-compatible", endpoint = "http://api.example.com/v1", model = "m", apiKey = "k" });
+            Assert.Equal(System.Net.HttpStatusCode.BadRequest, bad.StatusCode);
+
+            var put = await http.PutAsJsonAsync("/api/llm", new
+            {
+                provider = "openai-compatible",
+                endpoint = "https://llm.example.com/v1/",
+                model = "vision-model",
+                apiKey = "page-entered-key-123",
+            });
+            put.EnsureSuccessStatusCode();
+            Assert.DoesNotContain("page-entered-key-123", await put.Content.ReadAsStringAsync());
+
+            var shown = await http.GetStringAsync("/api/llm");
+            Assert.DoesNotContain("page-entered-key-123", shown);
+            Assert.DoesNotContain("server-side-key", shown);
+            var parsed = JsonDocument.Parse(shown).RootElement;
+            Assert.Equal("vision-model", parsed.GetProperty("custom").GetProperty("model").GetString());
+            Assert.True(parsed.GetProperty("custom").GetProperty("hasKey").GetBoolean());
+
+            var start = await http.PostAsJsonAsync("/api/computer-use/tasks", new { deviceId = "pc-1", instructions = "Do it." });
+            Assert.Equal(System.Net.HttpStatusCode.Accepted, start.StatusCode);
+            await WaitUntil(() => Task.FromResult(factory.Llm is not null));
+
+            Assert.Equal(LlmProviders.OpenAICompatible, factory.Llm!.Provider);
+            Assert.Equal("https://llm.example.com/v1", factory.Llm.Endpoint);
+            Assert.Equal("vision-model", factory.Llm.Model);
+            Assert.Equal("page-entered-key-123", factory.Llm.ApiKey);
+        }
+        finally
+        {
+            (await http.DeleteAsync("/api/llm")).EnsureSuccessStatusCode();
+        }
+
+        var after = JsonDocument.Parse(await http.GetStringAsync("/api/llm")).RootElement;
+        Assert.Equal(JsonValueKind.Null, after.GetProperty("custom").ValueKind);
+        Assert.Equal("openai", after.GetProperty("server").GetProperty("provider").GetString());
+    }
+
+    [Fact]
     public async Task Web_app_can_cancel_a_running_task()
     {
         var model = new ScriptedChatClient(Enumerable.Range(0, 50)

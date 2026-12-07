@@ -86,7 +86,7 @@ and the model were test fakes, so the "ERP" is a drawn form.*
 
    | Variable | What it is |
    |---|---|
-   | `AURA_LLM_PROVIDER`, `AURA_LLM_MODEL`, `AURA_LLM_API_KEY`, `AURA_LLM_ENDPOINT` | The model Aura drives the PC with: `anthropic` / `openai` / `azure-openai`. Default `anthropic`, `claude-opus-5-5`. |
+   | `AURA_LLM_PROVIDER`, `AURA_LLM_MODEL`, `AURA_LLM_API_KEY`, `AURA_LLM_ENDPOINT` | The model Aura drives the PC with: `anthropic` / `openai` / `azure-openai` / `openai-compatible` (any OpenAI-compatible server; set `AURA_LLM_ENDPOINT` to its base URL, and the key may be empty for a local server). Default `anthropic`, `claude-opus-5-5`. |
    | `AURA_PUBLIC_URL` | The LangGraph URL **as the browser reaches it**, the same as Agent Chat UI's apiUrl. With the Next.js API passthrough this is e.g. `https://chat.example.com/api`. Screenshots and the card's script load from here. |
    | `AURA_DEVICE_URL` | Where Aura connects, if different from `AURA_PUBLIC_URL` (the passthrough can't carry WebSockets), e.g. `https://agents.example.com`. |
    | `AURA_SIGNING_KEY` | A long random string that signs screenshot links. Required with more than one server process. |

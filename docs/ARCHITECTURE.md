@@ -315,6 +315,17 @@ The LLM key travels with each task, over TLS, and Aura keeps it in memory for th
 written to disk, progress messages or the window, and the log masks it (see above). The sample web app
 does not store it with the task record. Use a narrowly scoped key, rotate it, and set a spending limit with the provider.
 
+The sample's Test console can also take a model from the user (**Model** panel, `GET/PUT/DELETE /api/llm`):
+for now an OpenAI-compatible server's base URL, model name and key (`LlmProviders.OpenAICompatible`).
+`LlmSettingsStore` keeps it in memory, per user, and `ComputerUseDispatcher` uses the device owner's
+entry before the server's `Aura:Llm` configuration. The key is never returned to the browser, which only
+learns whether one is set; a blank key on save keeps the saved one. Because the key and every screenshot
+go to that address, plain `http` is accepted only for loopback, private-network and single-label or
+`.local` host names. For OpenAI-compatible servers Aura accepts an empty key (local servers often need
+none) and leaves the output-token limit to the server unless the task sets `maxOutputTokens`, since
+self-hosted models often have small context windows. In your own app, store user-entered keys in a
+secret store such as Key Vault, encrypted per user, if they must survive restarts.
+
 If you would rather the key never leave your server, put a small LLM proxy endpoint in the web app and send
 its URL as `llm.endpoint` with a short-lived per-task token as `llm.apiKey`. Aura needs no change.
 

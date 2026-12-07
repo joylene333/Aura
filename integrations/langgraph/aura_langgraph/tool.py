@@ -255,7 +255,9 @@ def create_run_on_desktop_tool(
                     "metadata": {"threadId": str(thread_id), "toolCallId": runtime.tool_call_id},
                 }
                 request = {k: v for k, v in request.items() if v is not None}
-                if not request["llm"].get("apiKey"):
+                llm_settings = request["llm"]
+                key_optional = llm_settings.get("provider") == "openai-compatible" and llm_settings.get("endpoint")
+                if not llm_settings.get("apiKey") and not key_optional:
                     await broker.append_event(task_id, {"type": "error", "message": "No API key is configured for Aura's model (AURA_LLM_API_KEY)."})
                 elif not await broker.send_to_device(device_id, {"type": p.START, "task": request}):
                     await broker.append_event(task_id, {"type": "error", "message": "The computer went offline before the task could start."})

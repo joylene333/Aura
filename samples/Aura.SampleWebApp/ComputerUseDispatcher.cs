@@ -16,7 +16,9 @@ public sealed class ComputerUseDispatcher(
     IHubContext<AgentHub, IAuraAgentClient> hub,
     DeviceRegistry devices,
     TaskStore tasks,
-    IOptionsMonitor<AuraServerOptions> options)
+    IOptionsMonitor<AuraServerOptions> options,
+    DeviceStore deviceStore,
+    LlmSettingsStore llmSettings)
 {
     public async Task<DispatchResult> DispatchAsync(
         string deviceId,
@@ -30,9 +32,9 @@ public sealed class ComputerUseDispatcher(
         if (connectionId is null)
             return new DispatchResult(false, null, $"Device '{deviceId}' is not connected. Is Aura running on that computer?");
 
-        var llm = options.CurrentValue.Llm;
-        if (string.IsNullOrWhiteSpace(llm.ApiKey))
-            return new DispatchResult(false, null, "No LLM API key is configured on the server (Aura:Llm:ApiKey).");
+        if (ResolveLlm(deviceId) is not { } llm)
+            return new DispatchResult(false, null,
+                "No model is set up. Enter one under Model on the test console, or configure Aura:Llm on the server.");
 
         var request = new ComputerUseTaskRequest
         {
@@ -40,7 +42,7 @@ public sealed class ComputerUseDispatcher(
             Instructions = instructions,
             Data = data,
             Application = application,
-            Llm = llm.ToSettings(),
+            Llm = llm,
             MaxSteps = maxSteps,
             Metadata = metadata,
         };
@@ -48,6 +50,21 @@ public sealed class ComputerUseDispatcher(
         tasks.Add(request.TaskId, deviceId, instructions);
         await hub.Clients.Client(connectionId).StartTask(request);
         return new DispatchResult(true, request.TaskId, null);
+    }
+
+    /// <summary>
+    /// The model for a task: the one the computer's owner entered on the web page, otherwise the
+    /// server's configuration. Null when neither is usable.
+    /// </summary>
+    private LlmSettings? ResolveLlm(string deviceId)
+    {
+        if (deviceStore.Get(deviceId)?.Owner is { } owner && llmSettings.Get(owner) is { } mine)
+            return mine.ToSettings();
+
+        var configured = options.CurrentValue.Llm;
+        var keyOptional = configured.Provider.Trim().Equals(LlmProviders.OpenAICompatible, StringComparison.OrdinalIgnoreCase)
+                          && !string.IsNullOrWhiteSpace(configured.Endpoint);
+        return string.IsNullOrWhiteSpace(configured.ApiKey) && !keyOptional ? null : configured.ToSettings();
     }
 
     public async Task<bool> CancelAsync(string taskId)

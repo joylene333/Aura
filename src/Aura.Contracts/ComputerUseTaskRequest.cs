@@ -63,12 +63,16 @@ public sealed class LlmSettings
     /// <summary>Model id, or the deployment name for Azure OpenAI.</summary>
     public required string Model { get; init; }
 
-    /// <summary>API key. Prefer a short-lived or narrowly scoped key per task.</summary>
+    /// <summary>
+    /// API key. Prefer a short-lived or narrowly scoped key per task. May be empty for an
+    /// OpenAI-compatible server that needs none (for example a local model server).
+    /// </summary>
     public required string ApiKey { get; init; }
 
     /// <summary>
-    /// Endpoint. Required for Azure OpenAI (<c>https://{resource}.openai.azure.com</c>);
-    /// optional for the others (a gateway or proxy URL).
+    /// Endpoint. Required for Azure OpenAI (<c>https://{resource}.openai.azure.com</c>) and for an
+    /// OpenAI-compatible server (its base URL, such as <c>https://openrouter.ai/api/v1</c> or
+    /// <c>http://localhost:11434/v1</c>); optional for the others (a gateway or proxy URL).
     /// </summary>
     public string? Endpoint { get; init; }
 
@@ -85,5 +89,11 @@ public static class LlmProviders
     public const string OpenAI = "openai";
     public const string AzureOpenAI = "azure-openai";
 
-    public static readonly IReadOnlyList<string> All = [Anthropic, OpenAI, AzureOpenAI];
+    /// <summary>
+    /// Any server that implements OpenAI's chat completions API at its own base URL: OpenRouter,
+    /// vLLM, Ollama, LM Studio, LiteLLM and similar. The model must accept images and tool calls.
+    /// </summary>
+    public const string OpenAICompatible = "openai-compatible";
+
+    public static readonly IReadOnlyList<string> All = [Anthropic, OpenAI, AzureOpenAI, OpenAICompatible];
 }

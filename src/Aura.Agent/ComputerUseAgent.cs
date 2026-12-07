@@ -187,7 +187,10 @@ public sealed class ComputerUseAgent(
                     // One action per turn: the model must see the result before acting again.
                     AllowMultipleToolCalls = false,
                     ToolMode = ChatToolMode.Auto,
-                    MaxOutputTokens = request.Llm.MaxOutputTokens ?? 16_000,
+                    // Self-hosted servers often have small context windows and reject a large output
+                    // budget, so for them the server's own default applies unless the task sets one.
+                    MaxOutputTokens = request.Llm.MaxOutputTokens ??
+                                      (request.Llm.Provider.Trim().Equals(LlmProviders.OpenAICompatible, StringComparison.OrdinalIgnoreCase) ? null : 16_000),
                 },
             });
 

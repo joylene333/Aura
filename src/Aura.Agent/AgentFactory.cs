@@ -18,14 +18,19 @@ public sealed class AgentFactory : IAgentFactory
     public AIAgent Create(LlmSettings llm, ChatClientAgentOptions options)
     {
         ArgumentNullException.ThrowIfNull(llm);
-        if (string.IsNullOrWhiteSpace(llm.ApiKey)) throw new ArgumentException("The task did not include an API key.");
+        var provider = llm.Provider.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(llm.ApiKey) && provider != LlmProviders.OpenAICompatible)
+            throw new ArgumentException("The task did not include an API key.");
         if (string.IsNullOrWhiteSpace(llm.Model)) throw new ArgumentException("The task did not include a model.");
 
         options.ChatOptions ??= new();
         options.ChatOptions.ModelId = llm.Model;
 
-        return llm.Provider.Trim().ToLowerInvariant() switch
+        return provider switch
         {
+            LlmProviders.OpenAICompatible => CreateOpenAIClient(
+                    string.IsNullOrWhiteSpace(llm.ApiKey) ? NoKey : llm.ApiKey, ToCompatibleEndpoint(llm.Endpoint))
+                .GetChatClient(llm.Model).AsAIAgent(options),
             LlmProviders.Anthropic => CreateAnthropicClient(llm).AsAIAgent(options),
             LlmProviders.OpenAI => CreateOpenAIClient(llm.ApiKey, llm.Endpoint).GetChatClient(llm.Model).AsAIAgent(options),
             LlmProviders.AzureOpenAI => CreateOpenAIClient(llm.ApiKey, ToAzureV1Endpoint(llm.Endpoint)).GetChatClient(llm.Model).AsAIAgent(options),
@@ -49,6 +54,25 @@ public sealed class AgentFactory : IAgentFactory
         if (!string.IsNullOrWhiteSpace(endpoint))
             clientOptions.Endpoint = new Uri(endpoint);
         return new OpenAIClient(new ApiKeyCredential(apiKey), clientOptions);
+    }
+
+    /// <summary>Sent when an OpenAI-compatible server needs no key; the client library requires one.</summary>
+    private const string NoKey = "no-key";
+
+    /// <summary>
+    /// The base URL of an OpenAI-compatible server, to which the client adds <c>/chat/completions</c>.
+    /// A pasted full URL (ending in <c>/chat/completions</c>) is accepted too.
+    /// </summary>
+    internal static string ToCompatibleEndpoint(string? endpoint)
+    {
+        if (string.IsNullOrWhiteSpace(endpoint) ||
+            !Uri.TryCreate(endpoint.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+            throw new ArgumentException("An OpenAI-compatible server needs its base URL, such as https://openrouter.ai/api/v1 or http://localhost:11434/v1.");
+
+        var trimmed = uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
+        if (trimmed.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
+            trimmed = trimmed[..^"/chat/completions".Length];
+        return trimmed + "/";
     }
 
     /// <summary>
