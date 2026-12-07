@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
+using Aura.Agent.Logging;
 using Aura.Contracts;
 using Microsoft.AspNetCore.Http.Connections.Client;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -50,6 +51,7 @@ public sealed class AuraAgentHost : IAgentHost
     private Task? _currentRun;
     private RunningTask? _current;
     private CancellationTokenSource? _currentCts;
+    private readonly IDisposable _tokenSecret;
 
     public AuraAgentHost(AgentHostOptions options, ComputerUseAgent agent, IApplicationLauncher launcher, ILogger<AuraAgentHost>? logger = null)
     {
@@ -57,6 +59,7 @@ public sealed class AuraAgentHost : IAgentHost
         _agent = agent;
         _launcher = launcher;
         _logger = logger ?? NullLogger<AuraAgentHost>.Instance;
+        _tokenSecret = LogSecrets.Register(options.DeviceToken); // never written to the log, even inside error messages
 
         var hubUrl = new Uri(new Uri(options.ServerUrl.TrimEnd('/') + "/"), options.HubPath.TrimStart('/'));
         var query = $"?{AgentHubProtocol.MachineNameQueryKey}={Uri.EscapeDataString(options.MachineName)}";
@@ -166,6 +169,7 @@ public sealed class AuraAgentHost : IAgentHost
         {
             if (_current is not null)
             {
+                _logger.LogWarning("Rejected task {TaskId}: busy with task {CurrentTaskId}", request.TaskId, _current.TaskId);
                 Enqueue(() => _connection.InvokeAsync(AgentHubProtocol.ServerMethods.ReportResult, new TaskResult
                 {
                     TaskId = request.TaskId,
@@ -176,6 +180,7 @@ public sealed class AuraAgentHost : IAgentHost
                 return;
             }
 
+            _logger.LogInformation("Received task {TaskId} ({Provider} {Model})", request.TaskId, request.Llm.Provider, request.Llm.Model);
             _current = new RunningTask(request.TaskId, request.Instructions, request.Application, request.Llm.Model, DateTimeOffset.Now);
             _currentCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             _currentRun = Task.Run(() => RunTaskAsync(request, _current, _currentCts.Token));
@@ -186,7 +191,15 @@ public sealed class AuraAgentHost : IAgentHost
     {
         lock (_gate)
         {
-            if (_current?.TaskId == taskId) _currentCts?.Cancel();
+            if (_current?.TaskId == taskId)
+            {
+                _logger.LogInformation("The server cancelled task {TaskId}", taskId);
+                _currentCts?.Cancel();
+            }
+            else
+            {
+                _logger.LogDebug("Ignoring a cancel for task {TaskId}, which is not running", taskId);
+            }
         }
     }
 
@@ -208,6 +221,7 @@ public sealed class AuraAgentHost : IAgentHost
         }
         catch (Exception ex)
         {
+            _logger.LogError(ex, "Task {TaskId} stopped with an unexpected error", request.TaskId);
             result = new TaskResult { TaskId = request.TaskId, Outcome = TaskOutcome.Failed, Summary = ex.Message, Metadata = request.Metadata };
         }
 
@@ -270,6 +284,9 @@ public sealed class AuraAgentHost : IAgentHost
 
     private void SetState(ConnectionState state, string? message)
     {
+        if (state != State || message != StateMessage)
+            _logger.Log(state == ConnectionState.Disconnected ? LogLevel.Warning : LogLevel.Information,
+                "Connection {State}: {Message}", state, message ?? "");
         State = state;
         StateMessage = message;
         ConnectionStateChanged?.Invoke(state, message);
@@ -288,6 +305,8 @@ public sealed class AuraAgentHost : IAgentHost
         _lifetime.Cancel();
         await _connection.DisposeAsync();
         _lifetime.Dispose();
+        _logger.LogInformation("Stopped the connection to {Server}", _options.ServerUrl);
+        _tokenSecret.Dispose();
     }
 
     internal static bool IsUnauthorized(Exception? ex) =>

@@ -89,6 +89,25 @@ two lines to `langgraph.json`. Its README covers the setup, pairing and deployme
 
 ![Aura's live card in Agent Chat UI](docs/images/langgraph-live-card.png)
 
+## Logs
+
+Aura writes a log to `%LocalAppData%\Aura\logs`, one file per day (`aura-20261207.log`), kept for 14 days.
+**Settings → Open log folder** takes you there. It records startup, settings changes, the connection,
+every task step by step (each click, key press and question, the model's messages, timings and token
+use), the screen frame, and every error with its details, including crashes.
+
+What is left out:
+
+* **API keys and pairing tokens never reach the file.** The exact values in use are masked wherever they
+  appear, even inside error messages from other libraries, as is anything shaped like a credential.
+* **Customer data is redacted by default.** The text Aura types, answers from the chat, and the task's
+  instructions and data appear as their length only, for example `Type [12 characters] at (400, 200)`.
+  In the model's own messages and questions, the task's values are removed wherever they appear, along
+  with quoted text, email addresses and long numbers. A detail the model reads off the screen and
+  repeats in its own words can still show up.
+* **Detailed logging** (Settings) writes customer data in full and adds timings for each step, for
+  troubleshooting. Secrets are still masked. Turn it off again when you're done.
+
 ## Building and testing
 
 ```bash

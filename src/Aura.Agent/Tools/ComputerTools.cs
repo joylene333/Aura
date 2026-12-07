@@ -1,6 +1,9 @@
 using System.ComponentModel;
+using Aura.Agent.Logging;
 using Aura.Contracts;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Aura.Agent.Tools;
 
@@ -17,8 +20,10 @@ internal sealed class ComputerTools(
     IApplicationLauncher launcher,
     ComputerUseOptions options,
     Action<ProgressKind, string> report,
-    Func<UserInputKind, string, CancellationToken, Task<UserInputReply>>? ask = null)
+    Func<UserInputKind, string, CancellationToken, Task<UserInputReply>>? ask = null,
+    ILogger? logger = null)
 {
+    private readonly ILogger _log = logger ?? NullLogger.Instance;
     private ScreenPoint? _lastCursor;
 
     public ToolOutcome Outcome { get; private set; }
@@ -67,10 +72,11 @@ internal sealed class ComputerTools(
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
-        if (!TryMap(x, y, out var point, out var error)) return error;
-        if (!TryParseButton(button, out var mouseButton)) return $"Unknown button '{button}'. Use left, right or middle.";
+        if (!TryMap(x, y, out var point, out var error)) return Refuse("click", error);
+        if (!TryParseButton(button, out var mouseButton)) return Refuse("click", $"Unknown button '{button}'. Use left, right or middle.");
 
         clicks = Math.Clamp(clicks, 1, 3);
+        _log.LogInformation("Click {Button} x{Clicks} at ({X}, {Y}), screen pixel ({PhysicalX}, {PhysicalY})", mouseButton, clicks, x, y, point.X, point.Y);
         computer.Click(point, mouseButton, clicks);
         return await End($"{(clicks == 2 ? "Double-clicked" : clicks == 3 ? "Triple-clicked" : "Clicked")} {mouseButton.ToString().ToLowerInvariant()} at ({x}, {y})", cancellationToken);
     }
@@ -79,8 +85,9 @@ internal sealed class ComputerTools(
     private async Task<string> MoveMouse(int x, int y, CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
-        if (!TryMap(x, y, out var point, out var error)) return error;
+        if (!TryMap(x, y, out var point, out var error)) return Refuse("move_mouse", error);
 
+        _log.LogInformation("Move the mouse to ({X}, {Y})", x, y);
         computer.MoveMouse(point);
         return await End($"Moved the mouse to ({x}, {y})", cancellationToken);
     }
@@ -89,8 +96,9 @@ internal sealed class ComputerTools(
     private async Task<string> Drag(int fromX, int fromY, int toX, int toY, CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
-        if (!TryMap(fromX, fromY, out var from, out var error) || !TryMap(toX, toY, out var to, out error)) return error;
+        if (!TryMap(fromX, fromY, out var from, out var error) || !TryMap(toX, toY, out var to, out error)) return Refuse("drag", error);
 
+        _log.LogInformation("Drag from ({FromX}, {FromY}) to ({ToX}, {ToY})", fromX, fromY, toX, toY);
         computer.Drag(from, to);
         return await End($"Dragged from ({fromX}, {fromY}) to ({toX}, {toY})", cancellationToken);
     }
@@ -103,7 +111,7 @@ internal sealed class ComputerTools(
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
-        if (!TryMap(x, y, out var point, out var error)) return error;
+        if (!TryMap(x, y, out var point, out var error)) return Refuse("scroll", error);
 
         amount = Math.Clamp(amount, 1, 20);
         var (vertical, horizontal) = direction.Trim().ToLowerInvariant() switch
@@ -114,8 +122,9 @@ internal sealed class ComputerTools(
             "right" => (0, amount),
             _ => (0, 0),
         };
-        if (vertical == 0 && horizontal == 0) return $"Unknown direction '{direction}'. Use up, down, left or right.";
+        if (vertical == 0 && horizontal == 0) return Refuse("scroll", $"Unknown direction '{direction}'. Use up, down, left or right.");
 
+        _log.LogInformation("Scroll {Direction} {Amount} at ({X}, {Y})", direction, amount, x, y);
         computer.Scroll(point, vertical, horizontal);
         return await End($"Scrolled {direction} {amount} at ({x}, {y})", cancellationToken);
     }
@@ -131,9 +140,13 @@ internal sealed class ComputerTools(
     {
         if (!Begin(out var stop)) return stop;
 
+        LogData.Add(text);
+        _log.LogInformation("Type {Text}{Where}{Clear}", Sensitive.Data(text),
+            x is not null && y is not null ? $" at ({x}, {y})" : "", clearFirst ? ", replacing the field's content" : "");
+
         if (x is not null && y is not null)
         {
-            if (!TryMap(x.Value, y.Value, out var point, out var error)) return error;
+            if (!TryMap(x.Value, y.Value, out var point, out var error)) return Refuse("type_text", error);
             computer.Click(point, MouseButton.Left, 1);
             await Task.Delay(150, cancellationToken);
         }
@@ -157,9 +170,10 @@ internal sealed class ComputerTools(
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
-        if (!KeyChordParser.TryParse(keys, out var chord, out var error)) return error!;
+        if (!KeyChordParser.TryParse(keys, out var chord, out var error)) return Refuse("press_keys", error!);
 
         repeat = Math.Clamp(repeat, 1, 30);
+        _log.LogInformation("Press {Keys} x{Repeat}", string.Join("+", chord), repeat);
         for (var i = 0; i < repeat; i++)
         {
             computer.PressKeys(chord);
@@ -175,6 +189,7 @@ internal sealed class ComputerTools(
     {
         if (!Begin(out var stop)) return stop;
         seconds = Math.Clamp(seconds, 1, 30);
+        _log.LogInformation("Wait {Seconds}s", seconds);
         await Task.Delay(TimeSpan.FromSeconds(seconds), cancellationToken);
         return await End($"Waited {seconds}s", cancellationToken, countsAsAction: false);
     }
@@ -186,9 +201,11 @@ internal sealed class ComputerTools(
         if (!Begin(out var stop)) return stop;
         if (!launcher.TryLaunch(name, out var message))
         {
+            _log.LogWarning("open_application refused: {Message}", message);
             report(ProgressKind.Warning, message);
             return message;
         }
+        _log.LogInformation("{Message}", message);
 
         await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
         return await End(message, cancellationToken);
@@ -265,6 +282,7 @@ internal sealed class ComputerTools(
     [Description("Call when every part of the task is done AND you have checked on screen that it worked (for example the record shows as saved).")]
     private string TaskComplete([Description("What you did, including anything the requester should know.")] string summary)
     {
+        _log.LogInformation("The model called task_complete");
         Outcome = ToolOutcome.Completed;
         OutcomeMessage = summary;
         EndTurn();
@@ -274,6 +292,7 @@ internal sealed class ComputerTools(
     [Description("Call when the task cannot be finished: required data is missing, the app shows an error you cannot fix, or the screen does not match the instructions.")]
     private string TaskFailed([Description("What went wrong and what you had already done.")] string reason)
     {
+        _log.LogWarning("The model called task_failed");
         Outcome = ToolOutcome.Failed;
         OutcomeMessage = reason;
         EndTurn();
@@ -286,6 +305,7 @@ internal sealed class ComputerTools(
         stopMessage = "";
         if (Outcome != ToolOutcome.None)
         {
+            _log.LogDebug("Ignored a tool call after the task ended ({Outcome})", Outcome);
             stopMessage = "The task is already over. Do not take further actions.";
             EndTurn();
             return false;
@@ -298,6 +318,8 @@ internal sealed class ComputerTools(
             var dy = now.Y - last.Y;
             if (dx * dx + dy * dy > options.UserTakeoverThresholdPixels * options.UserTakeoverThresholdPixels)
             {
+                _log.LogInformation("The mouse moved {Distance:0} px since Aura's last action, so the person has taken over",
+                    Math.Sqrt(dx * dx + dy * dy));
                 Outcome = ToolOutcome.UserTookOver;
                 OutcomeMessage = "The person at this computer moved the mouse, so Aura stopped and handed back control.";
                 stopMessage = "Stopped: the user took control of the computer.";
@@ -341,6 +363,13 @@ internal sealed class ComputerTools(
         point = scaler.ToPhysical(x, y);
         error = "";
         return true;
+    }
+
+    /// <summary>The model asked for something impossible: tell it why, and keep a record.</summary>
+    private string Refuse(string tool, string reason)
+    {
+        _log.LogWarning("Refused {Tool}: {Reason}", tool, Sensitive.Text(reason));
+        return reason;
     }
 
     private static bool TryParseButton(string button, out MouseButton result) =>

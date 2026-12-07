@@ -170,11 +170,38 @@ sequenceDiagram
     G-->>U: final card + agent's reply
 ```
 
+## Logging
+
+Every part of Aura logs through `Microsoft.Extensions.Logging`. The app (`AppLogging`) sends everything to
+`FileLoggerProvider`, which writes `%LocalAppData%\Aura\logs\aura-yyyyMMdd.log`. Logging never blocks
+the agent: lines are queued and written by a background task. A new file starts each day, and after
+10 MB. Files older than 14 days are deleted. Crashes are recorded too: unhandled exceptions on any
+thread, unobserved task errors, errors in the window, and the UI framework's own warnings.
+
+```
+2026-12-07 10:42:13.512 +01:00 [INF] SocketAgentHost: Received task 7f3a… (anthropic claude-opus-5-5)
+2026-12-07 10:42:13.530 +01:00 [INF] ComputerUseAgent (task 7f3a…): Task started: anthropic model claude-opus-5-5, … Instructions [212 characters]. Data [96 characters]
+2026-12-07 10:42:21.104 +01:00 [INF] ComputerUseAgent (task 7f3a…): Type [12 characters] at (412, 236)
+2026-12-07 10:42:24.880 +01:00 [INF] ComputerUseAgent (task 7f3a…): Asking in the chat (Approval): Save customer [12 characters]?
+```
+
+Redaction happens as each line is written, in three layers:
+
+| What | How | Detailed logging |
+|---|---|---|
+| Secrets | `LogSecrets` holds the exact pairing token (registered by the host) and the running task's API key (registered by `ComputerUseAgent` and forgotten when the task ends). `LogRedactor` replaces them, and anything shaped like a credential (provider keys, bearer tokens, `password=`, JWTs, long opaque tokens), in every line, scope and exception. | Still masked |
+| Values from the task or the person | Logged as `Sensitive.Data(...)`: typed text, chat answers, instructions, task data. Written as `[n characters]`. | Written in full |
+| The model's prose | Logged as `Sensitive.Text(...)`: thoughts, questions, summaries. `LogData` remembers the task's values (its data, typed text, answers) and removes them wherever they appear. Quoted text, emails and numbers of 5+ digits are masked too. | Written in full |
+
+The level is Information normally and Debug with detailed logging (step timings, screenshot sizes,
+protocol message types). Message text is written on one line; continuation lines are indented and
+control characters dropped, so nothing in a message can pass for a line of its own.
+
 ## Credentials
 
 The LLM key travels with each task, over TLS, and Aura keeps it in memory for that task only. It is never
-written to disk, logs, progress messages or the window, and the sample web app does not store it with the
-task record. Use a narrowly scoped key, rotate it, and set a spending limit with the provider.
+written to disk, progress messages or the window, and the log masks it (see above). The sample web app
+does not store it with the task record. Use a narrowly scoped key, rotate it, and set a spending limit with the provider.
 
 If you would rather the key never leave your server, put a small LLM proxy endpoint in the web app and send
 its URL as `llm.endpoint` with a short-lived per-task token as `llm.apiKey`. Aura needs no change.

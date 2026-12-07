@@ -6,6 +6,7 @@ using Aura.Services;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Extensions.Logging;
 
 namespace Aura.ViewModels;
 
@@ -19,6 +20,7 @@ public partial class MainWindowViewModel : ViewModelBase
     private const int MaxActivityItems = 500;
     private readonly AgentRuntime _runtime;
     private readonly SettingsStore _store;
+    private readonly ILogger _log = AppLogging.For<MainWindowViewModel>();
 
     public MainWindowViewModel(AgentRuntime runtime, SettingsStore store, AuraSettings settings)
     {
@@ -70,7 +72,10 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private bool _startWithWindows = true;
     [ObservableProperty] private bool _showOverlay = true;
     [ObservableProperty] private bool _overlayBlue;
+    [ObservableProperty] private bool _detailedLogging;
     [ObservableProperty] private string? _settingsMessage;
+
+    public string LogFolder => AppLogging.Directory;
 
     public string Version => $"v{AuraAgentHost.AgentVersion.Split('+')[0]}";
 
@@ -79,6 +84,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(IsBusy))]
     private void Stop()
     {
+        _log.LogInformation("Stop requested from the window");
         _runtime.CancelCurrentTask();
         AddActivity("Info", "Stop requested.");
     }
@@ -124,15 +130,18 @@ public partial class MainWindowViewModel : ViewModelBase
             StartWithWindows = StartWithWindows,
             ShowOverlay = ShowOverlay,
             OverlayColor = OverlayBlue ? OverlayColor.Blue : OverlayColor.Green,
+            DetailedLogging = DetailedLogging,
         };
 
         try
         {
             _store.Save(settings);
             WindowsStartup.Apply(settings.StartWithWindows);
+            AppLogging.Apply(settings);
         }
         catch (Exception ex)
         {
+            _log.LogError(ex, "Could not save the settings");
             SettingsMessage = $"Could not save: {ex.Message}";
             return;
         }
@@ -147,6 +156,26 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private void ClearActivity() => Activity.Clear();
 
+    [RelayCommand]
+    private void OpenLogFolder()
+    {
+        try
+        {
+            AppLogging.OpenFolder();
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Could not open the log folder");
+            SettingsMessage = $"Could not open {AppLogging.Directory}: {ex.Message}";
+        }
+    }
+
+    /// <summary>Every message the Settings page shows (validation errors included) also goes to the log.</summary>
+    partial void OnSettingsMessageChanged(string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value)) _log.LogInformation("Settings: {Message}", value);
+    }
+
     private void LoadSettingsIntoForm(AuraSettings settings)
     {
         ServerUrl = settings.ServerUrl;
@@ -155,6 +184,7 @@ public partial class MainWindowViewModel : ViewModelBase
         StartWithWindows = settings.StartWithWindows;
         ShowOverlay = settings.ShowOverlay;
         OverlayBlue = settings.OverlayColor == OverlayColor.Blue;
+        DetailedLogging = settings.DetailedLogging;
         ApplicationsText = string.Join(Environment.NewLine, settings.Applications.Select(a =>
             string.IsNullOrWhiteSpace(a.Arguments) ? $"{a.Name} = {a.Path}" : $"{a.Name} = {a.Path} | {a.Arguments}"));
     }

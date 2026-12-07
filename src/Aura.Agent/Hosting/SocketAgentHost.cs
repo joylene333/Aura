@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading.Channels;
+using Aura.Agent.Logging;
 using Aura.Contracts;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -55,6 +56,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
     private RunningTask? _current;
     private CancellationTokenSource? _currentCts;
     private ClientWebSocket? _socket;
+    private readonly IDisposable _tokenSecret;
 
     public SocketAgentHost(SocketAgentHostOptions options, ComputerUseAgent agent, IApplicationLauncher launcher, ILogger<SocketAgentHost>? logger = null)
     {
@@ -63,6 +65,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
         _launcher = launcher;
         _logger = logger ?? NullLogger<SocketAgentHost>.Instance;
         _uri = BuildUri(options.ServerUrl, options.MachineName);
+        _tokenSecret = LogSecrets.Register(options.DeviceToken); // never written to the log, even inside error messages
     }
 
     public ConnectionState State { get; private set; } = ConnectionState.Disconnected;
@@ -174,6 +177,10 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
                 _socket = null;
             }
 
+            if (closeStatus is not null)
+                _logger.LogInformation("The server closed the connection ({CloseStatus}: {Description})",
+                    (int)closeStatus.Value, socket.CloseStatusDescription ?? "");
+
             if ((int?)closeStatus == UnauthorizedCloseCode)
             {
                 StopUnauthorized(null);
@@ -225,7 +232,11 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
                 try
                 {
                     var frame = JsonSerializer.Deserialize<SocketMessage>(message.GetBuffer().AsSpan(0, (int)message.Length), AgentSocketProtocol.JsonOptions);
-                    if (frame is not null) Dispatch(frame);
+                    if (frame is not null)
+                    {
+                        _logger.LogDebug("Received {Type}", frame.Type);
+                        Dispatch(frame);
+                    }
                 }
                 catch (JsonException ex)
                 {
@@ -248,12 +259,28 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
             case AgentSocketProtocol.MessageTypes.Cancel when frame.TaskId is not null:
                 lock (_gate)
                 {
-                    if (_current?.TaskId == frame.TaskId) _currentCts?.Cancel();
+                    if (_current?.TaskId == frame.TaskId)
+                    {
+                        _logger.LogInformation("The server cancelled task {TaskId}", frame.TaskId);
+                        _currentCts?.Cancel();
+                    }
+                    else
+                    {
+                        _logger.LogDebug("Ignoring a cancel for task {TaskId}, which is not running", frame.TaskId);
+                    }
                 }
                 break;
             case AgentSocketProtocol.MessageTypes.Reply when frame.Reply is not null:
                 if (_pending.TryGetValue(frame.Reply.RequestId, out var pending) && pending.Request.TaskId == frame.Reply.TaskId)
+                {
+                    _logger.LogInformation("Received the reply to question {RequestId} of task {TaskId}: {Reply}",
+                        frame.Reply.RequestId, frame.Reply.TaskId, frame.Reply.Kind);
                     pending.Completion.TrySetResult(frame.Reply);
+                }
+                else
+                {
+                    _logger.LogWarning("Ignoring a reply to question {RequestId}, which is not waiting for one", frame.Reply.RequestId);
+                }
                 break;
             default:
                 _logger.LogDebug("Ignoring message of type {Type}", frame.Type);
@@ -271,6 +298,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
                 _carry = next;
                 await SendAsync(socket, next, ct);
                 _carry = null;
+                _logger.LogDebug("Sent {Type}", next.Type);
             }
         }
         catch (OperationCanceledException) { /* connection closing */ }
@@ -308,10 +336,15 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
         lock (_gate)
         {
             // The server may repeat a start after a reconnect: the task is already running.
-            if (_current?.TaskId == request.TaskId) return;
+            if (_current?.TaskId == request.TaskId)
+            {
+                _logger.LogDebug("Ignoring a repeated start for task {TaskId}, which is already running", request.TaskId);
+                return;
+            }
 
             if (_current is not null)
             {
+                _logger.LogWarning("Rejected task {TaskId}: busy with task {CurrentTaskId}", request.TaskId, _current.TaskId);
                 Enqueue(new SocketMessage
                 {
                     Type = AgentSocketProtocol.MessageTypes.Result,
@@ -326,6 +359,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
                 return;
             }
 
+            _logger.LogInformation("Received task {TaskId} ({Provider} {Model})", request.TaskId, request.Llm.Provider, request.Llm.Model);
             _current = new RunningTask(request.TaskId, request.Instructions, request.Application, request.Llm.Model, DateTimeOffset.Now);
             _currentCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             var running = _current;
@@ -354,6 +388,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
         }
         catch (Exception ex)
         {
+            _logger.LogError(ex, "Task {TaskId} stopped with an unexpected error", request.TaskId);
             result = new TaskResult { TaskId = request.TaskId, Outcome = TaskOutcome.Failed, Summary = ex.Message, Metadata = request.Metadata };
         }
 
@@ -377,6 +412,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
         try
         {
             Enqueue(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.InputRequest, Request = request });
+            _logger.LogInformation("Sent question {RequestId} of task {TaskId} to the chat; waiting for a reply", request.RequestId, request.TaskId);
             // Continue on the thread pool: a cancel arrives on the receive loop, which must not run the agent.
             return await pending.Completion.Task.WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         }
@@ -404,6 +440,9 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
 
     private void SetState(ConnectionState state, string? message)
     {
+        if (state != State || message != StateMessage)
+            _logger.Log(state == ConnectionState.Disconnected ? LogLevel.Warning : LogLevel.Information,
+                "Connection {State}: {Message}", state, message ?? "");
         State = state;
         StateMessage = message;
         ConnectionStateChanged?.Invoke(state, message);
@@ -419,11 +458,15 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
         while ((_outbox.Reader.Count > 0 || _carry is not null) && _socket is not null && DateTime.UtcNow < deadline)
             await Task.Delay(50);
 
+        if (_outbox.Reader.Count > 0 || _carry is not null)
+            _logger.LogWarning("Stopping with {Count} messages the server has not received", _outbox.Reader.Count + (_carry is null ? 0 : 1));
         _outbox.Writer.TryComplete();
         _lifetime.Cancel();
         if (_runLoop is not null)
             await Task.WhenAny(_runLoop, Task.Delay(TimeSpan.FromSeconds(3)));
         _lifetime.Dispose();
+        _logger.LogInformation("Stopped the connection to {Server}", _options.ServerUrl);
+        _tokenSecret.Dispose();
     }
 
     private sealed class PendingQuestion(UserInputRequest request)

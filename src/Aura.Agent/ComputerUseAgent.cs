@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Aura.Agent.Logging;
 using Aura.Agent.Tools;
 using Aura.Contracts;
 using Microsoft.Agents.AI;
@@ -23,7 +24,8 @@ public sealed class ComputerUseAgent(
 {
     private readonly ComputerUseOptions _options = options ?? new ComputerUseOptions();
     private readonly IScreenOverlay _overlay = overlay ?? NullScreenOverlay.Instance;
-    private readonly ILogger _logger = logger ?? NullLogger<ComputerUseAgent>.Instance;
+    private readonly ILogger _logger = (ILogger?)logger ?? NullLogger<ComputerUseAgent>.Instance;
+    private readonly IComputer _computer = new LoggedComputer(computer, (ILogger?)logger ?? NullLogger<ComputerUseAgent>.Instance);
 
     private const string OldScreenshotNote = "[Earlier screenshot removed to save space.]";
 
@@ -63,20 +65,40 @@ public sealed class ComputerUseAgent(
         // Approval implies questions: the approval itself is a question to the requester.
         var canAsk = interaction is not null && (request.AllowUserInput || request.RequireApproval);
 
-        TaskResult Result(TaskOutcome outcome, string summary) => new()
+        TaskResult Result(TaskOutcome outcome, string summary)
         {
-            TaskId = request.TaskId,
-            Outcome = outcome,
-            Summary = summary,
-            StepsTaken = step,
-            Duration = stopwatch.Elapsed,
-            InputTokens = sawUsage ? inputTokens : null,
-            OutputTokens = sawUsage ? outputTokens : null,
-            Metadata = request.Metadata,
-        };
+            var result = new TaskResult
+            {
+                TaskId = request.TaskId,
+                Outcome = outcome,
+                Summary = summary,
+                StepsTaken = step,
+                Duration = stopwatch.Elapsed,
+                InputTokens = sawUsage ? inputTokens : null,
+                OutputTokens = sawUsage ? outputTokens : null,
+                Metadata = request.Metadata,
+            };
+            _logger.Log(outcome is TaskOutcome.Failed ? LogLevel.Warning : LogLevel.Information,
+                "Task finished: {Outcome} after {Steps} steps in {Duration:mm\\:ss}, {InputTokens} input and {OutputTokens} output tokens. {Summary}",
+                outcome, step, result.Duration, result.InputTokens?.ToString() ?? "unknown", result.OutputTokens?.ToString() ?? "unknown",
+                Sensitive.Text(summary));
+            return result;
+        }
 
         var maxSteps = Math.Clamp(request.MaxSteps ?? _options.DefaultMaxSteps, 1, 500);
         var timeout = request.TimeoutSeconds is > 0 ? TimeSpan.FromSeconds(request.TimeoutSeconds.Value) : _options.DefaultTimeout;
+
+        // The key is masked in the log for exactly as long as this task holds it.
+        using var apiKey = LogSecrets.Register(request.Llm.ApiKey);
+        using var logScope = _logger.BeginScope("task {TaskId}", request.TaskId);
+        using var taskData = LogData.BeginTask();
+        LogData.AddJson(request.Data);
+        _logger.LogInformation(
+            "Task started: {Provider} model {Model}{Endpoint}, application {Application}, up to {MaxSteps} steps and {Timeout:0.#} minutes, " +
+            "questions {CanAsk}, approval {Approval}. Instructions {Instructions}. Data {Data}",
+            request.Llm.Provider, request.Llm.Model, EndpointHost(request.Llm.Endpoint), request.Application ?? "(none)", maxSteps,
+            timeout.TotalMinutes, canAsk ? "on" : "off", request.RequireApproval ? "required" : "off",
+            Sensitive.Data(request.Instructions), Sensitive.Data(DescribeData(request.Data)));
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var clock = new PausableTimeout(timeoutCts, timeout);
@@ -85,12 +107,14 @@ public sealed class ComputerUseAgent(
         try
         {
             _overlay.Show(OverlayState.Working("Starting…"));
-            var scaler = new ScreenScaler(computer.GetScreenSize(), _options.MaxScreenshotWidth, _options.MaxScreenshotHeight);
+            var scaler = new ScreenScaler(_computer.GetScreenSize(), _options.MaxScreenshotWidth, _options.MaxScreenshotHeight);
             Func<UserInputKind, string, CancellationToken, Task<UserInputReply>>? ask = null;
             if (canAsk)
             {
                 ask = async (kind, prompt, token) =>
                 {
+                    _logger.LogInformation("Asking in the chat ({Kind}): {Question}", kind, Sensitive.Text(prompt));
+                    var asked = Stopwatch.StartNew();
                     var shot = CaptureScreen();
                     var askRequest = new UserInputRequest
                     {
@@ -112,10 +136,15 @@ public sealed class ComputerUseAgent(
                         waitCts.CancelAfter(_options.MaxUserWait);
                         try
                         {
-                            return await interaction!.AskAsync(askRequest, waitCts.Token);
+                            var reply = await interaction!.AskAsync(askRequest, waitCts.Token);
+                            LogData.Add(reply.Text);
+                            _logger.LogInformation("Reply from the chat after {Seconds:0}s: {Reply}, text {Text}",
+                                asked.Elapsed.TotalSeconds, reply.Kind, Sensitive.Data(reply.Text));
+                            return reply;
                         }
                         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                         {
+                            _logger.LogWarning("Nobody answered in the chat within {Minutes:0} minutes", _options.MaxUserWait.TotalMinutes);
                             throw new TimeoutException(
                                 $"Nobody answered in the chat within {_options.MaxUserWait.TotalMinutes:0} minutes.");
                         }
@@ -128,7 +157,7 @@ public sealed class ComputerUseAgent(
                 };
             }
 
-            var tools = new ComputerTools(computer, scaler, launcher, _options, (kind, message) => Report(kind, message), ask);
+            var tools = new ComputerTools(_computer, scaler, launcher, _options, (kind, message) => Report(kind, message), ask, _logger);
 
             var agent = agentFactory.Create(request.Llm, new ChatClientAgentOptions
             {
@@ -146,16 +175,20 @@ public sealed class ComputerUseAgent(
             });
 
             Report(ProgressKind.Info, $"Started with {request.Llm} on a {scaler.Physical.Width}x{scaler.Physical.Height} screen.");
+            _logger.LogInformation("Screen {Width}x{Height}, sent to the model as {ScaledWidth}x{ScaledHeight}",
+                scaler.Physical.Width, scaler.Physical.Height, scaler.Scaled.Width, scaler.Scaled.Height);
 
             if (!string.IsNullOrWhiteSpace(request.Application))
             {
                 if (launcher.TryLaunch(request.Application, out var launchMessage))
                 {
+                    _logger.LogInformation("{Message}", launchMessage);
                     Report(ProgressKind.Info, launchMessage);
                     await Task.Delay(TimeSpan.FromSeconds(3), ct);
                 }
                 else
                 {
+                    _logger.LogWarning("{Message}", launchMessage);
                     Report(ProgressKind.Warning, launchMessage);
                 }
             }
@@ -174,6 +207,7 @@ public sealed class ComputerUseAgent(
                     return Result(TaskOutcome.Failed, $"Stopped after reaching the limit of {maxSteps} steps.");
 
                 step++;
+                var thinking = Stopwatch.StartNew();
                 var response = await agent.RunAsync(history, session: null, options: null, ct);
                 history.AddRange(response.Messages);
 
@@ -183,12 +217,15 @@ public sealed class ComputerUseAgent(
                     inputTokens += usage.InputTokenCount ?? 0;
                     outputTokens += usage.OutputTokenCount ?? 0;
                 }
+                _logger.LogDebug("Step {Step}: the model answered in {Seconds:0.0}s ({InputTokens} input, {OutputTokens} output tokens, finish reason {FinishReason})",
+                    step, thinking.Elapsed.TotalSeconds, response.Usage?.InputTokenCount, response.Usage?.OutputTokenCount, response.FinishReason?.Value ?? "none");
 
                 foreach (var text in response.Messages
                              .Where(m => m.Role == ChatRole.Assistant)
                              .Select(m => m.Text)
                              .Where(t => !string.IsNullOrWhiteSpace(t)))
                 {
+                    _logger.LogInformation("Model: {Thought}", Sensitive.Text(text.Trim()));
                     Report(ProgressKind.Thought, text.Trim());
                 }
 
@@ -212,6 +249,7 @@ public sealed class ComputerUseAgent(
                 var actedThisTurn = response.Messages.Any(m => m.Contents.OfType<FunctionCallContent>().Any());
                 if (!actedThisTurn)
                 {
+                    _logger.LogInformation("The model replied without acting ({IdleTurns} in a row)", idleTurns + 1);
                     if (++idleTurns > _options.MaxIdleTurns)
                         return Result(TaskOutcome.Failed, "The model stopped acting without completing the task: " +
                                                           ComputerTools.Abbreviate(response.Text, 300));
@@ -241,6 +279,7 @@ public sealed class ComputerUseAgent(
         }
         catch (OperationCanceledException)
         {
+            _logger.LogWarning("The task ran out of time ({Minutes:0.#} minutes)", timeout.TotalMinutes);
             return Result(TaskOutcome.Failed, $"Timed out after {timeout.TotalMinutes:0.#} minutes of work.");
         }
         catch (Exception ex)
@@ -258,19 +297,32 @@ public sealed class ComputerUseAgent(
     private RawScreenshot CaptureScreen()
     {
         using (_overlay.ConcealForCapture())
-            return computer.CaptureScreen();
+            return _computer.CaptureScreen();
     }
 
     private DataContent Screenshot(ScreenScaler scaler, Action<ProgressKind, string, string?> report)
     {
+        var timer = Stopwatch.StartNew();
         var raw = CaptureScreen();
+        var captured = timer.Elapsed;
         if (_options.ReportScreenshots)
         {
             var jpeg = ImageEncoder.ToJpeg(raw, ReportedSize(raw.Size), _options.ReportedScreenshotJpegQuality);
             report(ProgressKind.Screenshot, "Screen", Convert.ToBase64String(jpeg));
+            _logger.LogDebug("Screenshot captured in {CaptureMs:0} ms, {Kilobytes:0} KB sent to the server", captured.TotalMilliseconds, jpeg.Length / 1024.0);
+        }
+        else
+        {
+            _logger.LogDebug("Screenshot captured in {CaptureMs:0} ms", captured.TotalMilliseconds);
         }
         return new DataContent(ImageEncoder.ToPng(raw, scaler.Scaled), "image/png");
     }
+
+    private static string EndpointHost(string? endpoint) =>
+        Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ? $" at {uri.Host}" : "";
+
+    private static string? DescribeData(JsonElement? data) =>
+        data is { ValueKind: not (JsonValueKind.Undefined or JsonValueKind.Null) } d ? d.GetRawText() : null;
 
     private ScreenSize ReportedSize(ScreenSize physical) =>
         new ScreenScaler(physical, _options.ReportedScreenshotMaxWidth, int.MaxValue).Scaled;

@@ -51,6 +51,7 @@ public sealed class WindowsScreenOverlay : IScreenOverlay, IDisposable
 
     public void Show(OverlayState state) => Post(() =>
     {
+        if (state.Mode != _state.Mode || !_visible) _logger.LogDebug("Screen frame: {Mode}", state.Mode);
         _state = state;
         Render();
         if (!_visible)
@@ -68,6 +69,7 @@ public sealed class WindowsScreenOverlay : IScreenOverlay, IDisposable
 
     public void Hide() => Post(() =>
     {
+        if (_visible) _logger.LogDebug("Screen frame hidden");
         Native.ShowWindow(_hwnd, Native.SW_HIDE);
         _visible = false;
     });
@@ -127,8 +129,10 @@ public sealed class WindowsScreenOverlay : IScreenOverlay, IDisposable
             }
 
             _excludedFromCapture = Native.SetWindowDisplayAffinity(_hwnd, Native.WDA_EXCLUDEFROMCAPTURE);
-            if (!_excludedFromCapture)
-                _logger.LogInformation("This Windows version cannot keep the overlay out of captures; it will hide during screenshots.");
+            if (_excludedFromCapture)
+                _logger.LogInformation("Created the screen frame ({Color}); Windows keeps it out of screen captures", _color);
+            else
+                _logger.LogInformation("Created the screen frame ({Color}). This Windows version cannot keep it out of captures; it will hide during screenshots.", _color);
         }
         finally
         {

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 
 namespace Aura.Services;
@@ -19,5 +20,7 @@ public static class WindowsStartup
             key.SetValue(ValueName, $"\"{exe}\" {BackgroundFlag}");
         else
             key.DeleteValue(ValueName, throwOnMissingValue: false);
+        AppLogging.For(nameof(WindowsStartup)).LogInformation(
+            enabled ? "Aura will start when this user signs in to Windows" : "Aura will not start at sign-in");
     }
 }
