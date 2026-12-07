@@ -7,11 +7,15 @@ internal static class SystemPrompt
     /// <param name="completionCheck">task_complete is checked against a fresh screenshot.</param>
     public static string Build(ScreenSize screenshotSize, IReadOnlyList<AllowedApplication> applications,
         bool canAskUser = false, bool approvalRequired = false,
-        bool controlTools = false, IReadOnlyList<string>? windowLimit = null, bool completionCheck = false)
+        bool controlTools = false, IReadOnlyList<string>? windowLimit = null, bool completionCheck = false, bool canSwitch = false)
     {
+        canSwitch &= applications.Count > 0;
         var apps = applications.Count == 0
             ? "No applications are pre-configured; reach programs through what is already on screen."
-            : $"Applications you may start with open_application: {string.Join(", ", applications.Select(a => a.Name))}.";
+            : $"Applications you may open with open_application: {string.Join(", ", applications.Select(a => a.Name))}." +
+              (canSwitch
+                  ? "\n  If one of them is hidden behind another window or minimised, bring it back with switch_to_application."
+                  : "");
 
         var acting = controlTools
             ? $"""
@@ -54,7 +58,8 @@ internal static class SystemPrompt
         var limit = windowLimit is { Count: > 0 }
             ? $"\n- You may act only inside these applications and the dialogs they open: {string.Join(", ", windowLimit)}. " +
               "Clicks, typing and key presses anywhere else (the taskbar, the desktop, other programs, Windows prompts) " +
-              "are refused, and Windows-key shortcuts are disabled. Switch to an allowed application with open_application."
+              "are refused, and Windows-key shortcuts are disabled. Switch to an allowed application with " +
+              (canSwitch ? "switch_to_application (or open_application if it is not open)." : "open_application.")
             : "";
 
         var finishing = completionCheck

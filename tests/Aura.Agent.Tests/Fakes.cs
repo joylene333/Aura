@@ -31,7 +31,7 @@ internal sealed class FakeComputer(int width = 2560, int height = 1600) : ICompu
 internal sealed class NoAppsLauncher : IApplicationLauncher
 {
     public IReadOnlyList<AllowedApplication> Applications { get; } = [];
-    public bool TryLaunch(string name, out string message) { message = "no"; return false; }
+    public bool TryLaunch(string name, out string message, out int? processId) { message = "no"; processId = null; return false; }
 }
 
 /// <summary>A model that replies with a fixed script, one response per call, and records what it was sent.</summary>

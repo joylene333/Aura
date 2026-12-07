@@ -69,4 +69,13 @@ public sealed class ComputerUseOptions
 
     /// <summary>The wait before the first retry; it doubles for each further retry.</summary>
     public TimeSpan ModelRetryDelay { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>After starting an application, how long Aura waits for its window to bring it to the front.</summary>
+    public TimeSpan ApplicationStartTimeout { get; set; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>How often Aura looks for the started application's window.</summary>
+    public TimeSpan ApplicationPollInterval { get; set; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>The pause after starting an application when Aura cannot see windows (not on Windows).</summary>
+    public TimeSpan ApplicationStartWait { get; set; } = TimeSpan.FromSeconds(3);
 }

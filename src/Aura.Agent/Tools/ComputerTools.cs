@@ -23,8 +23,10 @@ internal sealed class ComputerTools(
     Func<UserInputKind, string, CancellationToken, Task<UserInputReply>>? ask = null,
     ILogger? logger = null,
     IUiAutomation? ui = null,
-    IWindowGuard? guard = null)
+    IWindowGuard? guard = null,
+    ApplicationSwitcher? switcher = null)
 {
+    private readonly ApplicationSwitcher _apps = switcher ?? new ApplicationSwitcher(launcher, null, options, logger);
     private readonly ILogger _log = logger ?? NullLogger.Instance;
     private ScreenPoint? _lastCursor;
 
@@ -80,8 +82,13 @@ internal sealed class ComputerTools(
         {
             var names = string.Join(", ", launcher.Applications.Select(a => $"\"{a.Name}\""));
             tools.Add(AIFunctionFactory.Create(OpenApplication, "open_application",
-                $"Starts an application that is allowed on this machine. Allowed names: {names}. " +
+                $"Opens an application that is allowed on this machine and brings its window to the front; if it is " +
+                $"already open, it is brought to the front instead of being started again. Allowed names: {names}. " +
                 "Use this instead of hunting for the program in the Start menu."));
+            if (_apps.CanSwitch)
+                tools.Add(AIFunctionFactory.Create(SwitchToApplication, "switch_to_application",
+                    $"Brings an open application's window to the front, for example when it is hidden behind another " +
+                    $"window or minimised. Allowed names: {names}. Use this instead of clicking the taskbar."));
         }
 
         return tools;
@@ -233,16 +240,24 @@ internal sealed class ComputerTools(
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
-        if (!launcher.TryLaunch(name, out var message))
+        var (ok, message) = await _apps.OpenAsync(name, cancellationToken);
+        if (!ok)
         {
             _log.LogWarning("open_application refused: {Message}", message);
             report(ProgressKind.Warning, message);
             return message;
         }
-        _log.LogInformation("{Message}", message);
+        return await End(message.TrimEnd('.'), cancellationToken);
+    }
 
-        await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
-        return await End(message, cancellationToken);
+    private async Task<string> SwitchToApplication(
+        [Description("One of the allowed application names.")] string name,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Begin(out var stop)) return stop;
+        var (ok, message) = _apps.SwitchTo(name);
+        if (!ok) return Refuse("switch_to_application", message);
+        return await End(message.TrimEnd('.'), cancellationToken);
     }
 
     [Description("Asks the person who requested this task, in their chat, and waits for the reply. Use kind \"approval\" " +
@@ -296,11 +311,11 @@ internal sealed class ComputerTools(
             case UserReplyKind.Approved:
                 report(ProgressKind.Info, "Approved in the chat." + (text is null ? "" : $" Note: {text}"));
                 return "The user approved." + (text is null ? "" : $" They added: {text}") +
-                       " Go ahead. A new screenshot follows; if the user replied on this computer, bring the application back to the front first.";
+                       " Go ahead. A new screenshot follows; if the user replied on this computer, " + BackToFront;
             case UserReplyKind.Answered:
                 report(ProgressKind.Info, $"Answer from the chat: {text ?? "(empty)"}");
                 return $"The user answered: {text ?? "(empty answer)"}. A new screenshot follows; if the user replied on this " +
-                       "computer, bring the application back to the front first.";
+                       "computer, " + BackToFront;
             case UserReplyKind.Rejected:
                 report(ProgressKind.Info, "Not approved in the chat." + (text is null ? "" : $" Reason: {text}"));
                 return "The user did NOT approve, so do not do that step." + (text is null ? "" : $" They said: {text}.") +
@@ -312,6 +327,10 @@ internal sealed class ComputerTools(
                 return "The user dismissed the question and stopped the task. Do not take further actions.";
         }
     }
+
+    private string BackToFront => _apps.CanSwitch && launcher.Applications.Count > 0
+        ? "bring the application back to the front first with switch_to_application."
+        : "bring the application back to the front first.";
 
     // ---- structured control tools (Windows UI Automation) --------------------------------------
 
