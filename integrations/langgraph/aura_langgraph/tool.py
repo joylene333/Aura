@@ -211,6 +211,21 @@ async def _pick_device(broker: Broker, computer: str | None, user: str | None) -
     return device_id, status
 
 
+POLL_SECONDS = 5.0
+"""How long the tool waits for news from Aura before it checks that the computer is still on the task."""
+
+LOST_TASK_GRACE_SECONDS = 20.0
+"""How long Aura may be connected without the task before the tool gives up on it."""
+
+
+def _lost_task(status: dict | None, task_id: str, dispatched_at: float | None) -> bool:
+    """Aura (re)connected after the task was sent and is not working on it."""
+    if not status or not dispatched_at:
+        return False
+    connected_at = status.get("connectedAt")
+    return bool(connected_at and connected_at > dispatched_at and status.get("currentTaskId") != task_id)
+
+
 def create_run_on_desktop_tool(
     *,
     llm: LlmProvider | None = None,
@@ -251,7 +266,7 @@ def create_run_on_desktop_tool(
             task_id = await broker.claim_session(key, uuid.uuid4().hex)
             if await broker.get_task_device(task_id) is None:
                 await broker.set_task_device(task_id, device_id)
-                await broker.append_event(task_id, {"type": "dispatched", "computer": status.get("name") or device_id})
+                await broker.append_event(task_id, {"type": "dispatched", "computer": status.get("name") or device_id, "at": time.time()})
                 request = {
                     "taskId": task_id,
                     "instructions": instructions,
@@ -276,7 +291,8 @@ def create_run_on_desktop_tool(
 
         device_id = await broker.get_task_device(task_id)
         events = await broker.read_events(task_id, 0)
-        computer_name = next((e.get("computer") for e in events if e.get("type") == "dispatched"), device_id or "computer")
+        dispatched = next((e for e in events if e.get("type") == "dispatched"), {})
+        computer_name = dispatched.get("computer") or device_id or "computer"
         card = Card(task_id=task_id, computer=computer_name, instructions=instructions, config=config)
 
         def stream(final: bool = False) -> None:
@@ -289,16 +305,26 @@ def create_run_on_desktop_tool(
 
         cursor = 0
         offline_since: float | None = None
+        lost_since: float | None = None
         last_push = 0.0
         try:
             while True:
-                new = await broker.wait_events(task_id, cursor, timeout=5.0)
+                new = await broker.wait_events(task_id, cursor, timeout=POLL_SECONDS)
                 if not new:
                     # Aura reconnects by itself after a network blip; give up only after a long outage.
-                    online = device_id in await broker.list_statuses()
-                    offline_since = None if online else (offline_since or time.monotonic())
+                    status = (await broker.list_statuses()).get(device_id)
+                    offline_since = None if status else (offline_since or time.monotonic())
                     if offline_since and time.monotonic() - offline_since > offline_grace_seconds:
                         card.apply({"type": "error", "message": f"Lost contact with {computer_name} for over {offline_grace_seconds // 60} minutes."})
+                        stream(final=True)
+                        return _result_text(card)
+                    # Online but no longer working on this task: Aura restarted, or reconnected without it. Wait a
+                    # little first, as a result Aura still had to send arrives just after it reconnects.
+                    lost_since = (lost_since or time.monotonic()) if _lost_task(status, task_id, dispatched.get("at")) else None
+                    if lost_since and time.monotonic() - lost_since > LOST_TASK_GRACE_SECONDS:
+                        card.apply({"type": "error", "message":
+                            f"Aura on {computer_name} restarted or reconnected without this task, so it stopped. "
+                            "Check the screen before running it again: some steps may already be done."})
                         stream(final=True)
                         return _result_text(card)
                     continue

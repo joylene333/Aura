@@ -110,7 +110,10 @@ public sealed class ApplicationCatalog
         return cut >= 0 ? path[(cut + 1)..] : path;
     }
 
-    /// <summary>Lower case, letters and digits only, single spaces: "Outlook (classic)" becomes "outlook classic".</summary>
+    /// <summary>
+    /// Lower case, letters and digits only, single spaces: "Outlook (classic)" becomes "outlook classic". A + or #
+    /// after a word is part of it, so "Notepad++" and "C#" stay different from "Notepad" and "C".
+    /// </summary>
     public static string Normalize(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return "";
@@ -121,6 +124,12 @@ public sealed class ApplicationCatalog
             if (char.IsLetterOrDigit(c))
             {
                 if (space && sb.Length > 0) sb.Append(' ');
+                sb.Append(c);
+                space = false;
+            }
+            else if (c is '+' or '#' && sb.Length > 0)
+            {
+                // "Notepad ++" is written "Notepad++" too.
                 sb.Append(c);
                 space = false;
             }
