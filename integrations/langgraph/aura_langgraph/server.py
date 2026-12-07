@@ -5,11 +5,13 @@
 or, if you already have a custom app, add them to it with `include_aura_routes(app)`.
 
 Routes
+- GET  /aura/                         The admin page: pair computers, set Aura's model.
 - WS   /aura/ws                       Aura connects here with its device token.
 - GET  /aura/screenshots/{id}         Signed screenshot links used in the chat.
 - GET  /aura/devices                  Paired computers and who is online   (admin token)
 - POST /aura/devices {name, owner}    Pair a computer, returns its key     (admin token)
 - DELETE /aura/devices/{id}           Unpair a computer                    (admin token)
+- GET/PUT/DELETE /aura/llm            The model Aura uses, never the key   (admin token)
 """
 
 from __future__ import annotations
@@ -20,11 +22,12 @@ import hmac
 import json
 import logging
 import uuid
+from pathlib import Path
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
@@ -32,6 +35,7 @@ from . import protocol as p
 from .broker import get_broker
 from .config import get_config
 from .devices import Device, DeviceStore, pairing_key
+from . import settings as llm_settings
 
 logger = logging.getLogger("aura_langgraph")
 
@@ -200,7 +204,80 @@ async def revoke_device(request: Request) -> Response:
     return Response(status_code=204)
 
 
+# ---- Aura's model (admin) -------------------------------------------------------------------
+
+
+async def get_llm(request: Request) -> Response:
+    if (denied := _admin(request)) is not None:
+        return denied
+    config = get_config()
+    entered = llm_settings.get_llm_settings()
+    return JSONResponse({
+        "providers": list(llm_settings.PROVIDERS),
+        "entered": entered.public() if entered else None,
+        # What tasks use when nothing is entered on the page. Never the key itself.
+        "environment": {"provider": config.llm_provider, "model": config.llm_model,
+                        "endpoint": config.llm_endpoint or None, "hasKey": bool(config.llm_api_key)},
+        # With Redis, several processes share the work, but an entry here lives in one process only.
+        "sharedAcrossProcesses": not config.redis_url,
+    }, headers={"Cache-Control": "no-store"})
+
+
+async def put_llm(request: Request) -> Response:
+    if (denied := _admin(request)) is not None:
+        return denied
+    try:
+        body = await request.json()
+    except json.JSONDecodeError:
+        body = None
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "Send a JSON object."}, 400)
+    saved, error = llm_settings.validate(body, llm_settings.get_llm_settings())
+    if saved is None:
+        return JSONResponse({"error": error}, 400)
+    llm_settings.set_llm_settings(saved)
+    logger.info("Aura's model set on the admin page: %s (key %s)", saved, "set" if saved.api_key else "none")
+    return JSONResponse(saved.public(), headers={"Cache-Control": "no-store"})
+
+
+async def delete_llm(request: Request) -> Response:
+    if (denied := _admin(request)) is not None:
+        return denied
+    llm_settings.set_llm_settings(None)
+    logger.info("Aura's model entered on the admin page was removed; using the environment's")
+    return Response(status_code=204)
+
+
+# ---- the admin page ------------------------------------------------------------------------
+
+_STATIC = Path(__file__).parent / "static"
+_PAGE_HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; "
+                               "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+
+
+async def admin_page(request: Request) -> Response:
+    if not request.url.path.endswith("/"):
+        # Relative, so it also works behind a proxy that adds a path prefix (…/api/aura → …/api/aura/).
+        return RedirectResponse("aura/", status_code=307)
+    return Response((_STATIC / "admin.html").read_bytes(), media_type="text/html; charset=utf-8", headers=_PAGE_HEADERS)
+
+
+async def admin_script(request: Request) -> Response:
+    return Response((_STATIC / "admin.js").read_bytes(), media_type="text/javascript; charset=utf-8", headers=_PAGE_HEADERS)
+
+
 routes = [
+    Route("/aura", admin_page, methods=["GET"]),
+    Route("/aura/", admin_page, methods=["GET"]),
+    Route("/aura/admin.js", admin_script, methods=["GET"]),
+    Route("/aura/llm", get_llm, methods=["GET"]),
+    Route("/aura/llm", put_llm, methods=["PUT"]),
+    Route("/aura/llm", delete_llm, methods=["DELETE"]),
     WebSocketRoute("/aura/ws", device_socket),
     Route("/aura/screenshots/{blob_id:str}", screenshot, methods=["GET"]),
     Route("/aura/devices", list_devices, methods=["GET"]),

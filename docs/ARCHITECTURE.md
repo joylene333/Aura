@@ -1,82 +1,85 @@
 # How Aura works
 
-Aura is the desktop half of a two-part system. Your web app keeps doing what it already does well
-(chat, scraping, deciding what to do). When a request needs a desktop application that has no API,
-such as a legacy ERP, the web app hands the job to Aura on the user's own Windows computer.
+Aura is the desktop half of a two-part system. A LangGraph agent, used from Agent Chat UI, does the
+chatting, the data gathering and the deciding. When a request needs a desktop application that has no
+API, such as a legacy ERP, the agent hands the job to Aura on the user's own Windows computer, and the
+chat shows Aura's work live.
 
 ## The pieces
 
 ```mermaid
 flowchart LR
-    subgraph Web["Your ASP.NET Core web app"]
-        Chat["AI chatbot"] -->|"decides: needs computer use"| Tool["run_on_desktop tool"]
-        Scraper["Scraper"] --> Chat
-        Tool --> Dispatcher["ComputerUseDispatcher"]
-        Dispatcher --> Hub["AgentHub (SignalR)"]
+    subgraph Server["LangGraph server (integrations/langgraph)"]
+        Chat["Your agent<br/>(e.g. a deep agent)"] -->|"needs the desktop"| Tool["run_on_desktop tool"]
+        Tool --> Socket["/aura/ws<br/>(WebSocket)"]
+        Admin["/aura/ admin page<br/>pairing + Aura's model"]
     end
 
+    UI["Agent Chat UI"] <-->|"HTTP / SSE"| Chat
+
     subgraph PC["User's Windows PC"]
-        Host["AuraAgentHost<br/>(SignalR client)"] --> Agent["ComputerUseAgent<br/>(Microsoft Agent Framework)"]
-        Agent --> Computer["WindowsComputer<br/>screenshots + mouse/keyboard"]
+        Host["SocketAgentHost"] --> Agent["ComputerUseAgent<br/>(Microsoft Agent Framework)"]
+        Agent --> Computer["UI Automation + screenshots<br/>+ mouse/keyboard"]
         Computer --> ERP["Legacy ERP"]
         Tray["Tray icon + small window"] --- Host
     end
 
-    Hub <-->|"wss:// opened by Aura"| Host
-    Agent <-->|"HTTPS"| LLM["LLM provider<br/>(Anthropic / OpenAI / Azure OpenAI)"]
+    Socket <-->|"wss:// opened by Aura"| Host
+    Agent <-->|"HTTPS"| LLM["LLM<br/>(OpenAI-compatible, Anthropic,<br/>OpenAI, Azure OpenAI)"]
 ```
 
 | Project | What it is |
 |---|---|
-| `src/Aura.Contracts` | The messages both sides exchange. Reference it from your web app (targets .NET 8 and 10). |
-| `src/Aura.Agent` | The agent: the screenshot/act loop, the tools the model can call, the Windows input layer, and the two connection hosts (SignalR and plain WebSocket). |
+| `integrations/langgraph` | The server side, a Python package for LangGraph servers: the WebSocket endpoint Aura connects to, the `run_on_desktop` tool with a live chat card, approvals as LangGraph interrupts, and the admin page. Includes an example deep agent. |
+| `src/Aura.Contracts` | The messages exchanged with Aura (task, progress, questions, result) and the pairing key format. |
+| `src/Aura.Agent` | The agent: the observe/act loop, the tools the model can call, UI Automation and the Windows input layer, the WebSocket host. |
 | `src/Aura` | The Avalonia tray app: pairing settings, a status window, Stop. |
-| `samples/Aura.SampleWebApp` | A minimal web app with the hub, device authentication, dispatcher and a chatbot tool, plus a test page. Copy what you need into your app. |
-| `integrations/langgraph` | A Python package for LangGraph servers: the WebSocket endpoint, the `run_on_desktop` tool with a live chat card, and approvals as LangGraph interrupts. |
-| `tests/Aura.Agent.Tests` | Unit tests for the agent loop, plus end-to-end tests that run the sample web app in memory with a real SignalR connection. |
+| `tests/Aura.Agent.Tests` | Tests for the agent loop, tools, logging and the WebSocket host (against an in-process server). |
 
-## Why Aura dials out to the web app
+## Why Aura dials out to the server
 
-The web app cannot reach into a user's PC: it sits behind NAT, a firewall and often a proxy. So Aura
-opens a SignalR connection **out** to the web app (`wss://your-app/hubs/aura-agent`) and keeps it open
-with automatic reconnects. Tasks travel down that connection, and progress and results travel back up.
+The server cannot reach into a user's PC: it sits behind NAT, a firewall and often a proxy. So Aura opens
+a WebSocket **out** to the LangGraph server (`wss://your-server/aura/ws`) and keeps it open, reconnecting
+by itself. Tasks travel down that connection, and progress, questions and results travel back up.
 Nothing listens on the PC, and no ports need to be opened.
 
 Each PC authenticates with a **pairing token**:
 
-1. On the web app's **Pair a computer** page, the user names the computer. The server generates a
-   256-bit random token, stores only its SHA-256 hash with the user's id, and returns a **pairing key**
+1. On the server's admin page (`/aura/`), or with `python -m aura_langgraph pair`, you name the
+   computer. The server generates a random token, stores only its SHA-256 hash, and shows a **pairing key**
    once: `aura1.<base64url(server address)>.<token>`.
-2. The user pastes that key into Aura's Settings. Aura reads the address and the token from it, keeps
-   the token encrypted with DPAPI, and connects with it as a bearer token.
-3. **Remove** on the pairing page deletes the hash and drops the live connection. Aura is told the pairing
-   is no longer accepted and stops until it is given a new key.
+2. You paste that key into Aura's Settings. Aura reads the address and the token from it, keeps the token
+   encrypted with DPAPI, and connects with it as a bearer token.
+3. **Unpair** deletes the hash and drops the live connection. Aura is told the pairing is no longer
+   accepted and stops until it is given a new key.
 
-Users can only see, send work to, and remove their own computers, and the hub only accepts progress and
-results from the device a task was sent to. (A plain SHA-256 is the right hash here: unlike passwords,
-random 256-bit tokens can't be guessed, so slow password hashing would only add cost to every connection.)
+A PC paired with an owner is only used for that LangGraph user's runs, and the server only accepts
+progress and results from the PC a task was sent to. (A plain SHA-256 is the right hash here: unlike
+passwords, random tokens can't be guessed, so slow password hashing would only add cost to every
+connection.)
 
 ## One task, end to end
 
 ```mermaid
 sequenceDiagram
-    participant U as User (chat)
-    participant W as Web app
+    participant U as Person (Agent Chat UI)
+    participant G as LangGraph server (run_on_desktop)
     participant A as Aura (PC)
     participant L as LLM
-    U->>W: "Scrape users from www.xxx.com and enter them in my ERP"
-    W->>W: scrape, then the chatbot calls run_on_desktop(instructions, data)
-    W->>A: StartTask {taskId, instructions, data, application, llm}
-    A->>A: hide window, open "ERP" from the local allow-list
+    U->>G: "Enter these customers in my ERP"
+    G->>G: the agent gathers the data, then calls run_on_desktop(instructions, data)
+    G->>A: task.start {taskId, instructions, data, application, llm}
+    A->>A: open "ERP" from the local allow-list
     loop until task_complete / task_failed / limit
-        A->>A: screenshot (scaled to fit 1280x800)
-        A->>L: history + screenshot
-        L-->>A: one tool call, e.g. type_text("Ada", x, y)
-        A->>A: perform it with SendInput
-        A-->>W: ReportProgress {step, "Typed "Ada" at (412, 230)"}
+        A->>A: screenshot + control list
+        A->>L: history + screenshot + controls + plan
+        L-->>A: one tool call, e.g. set_field(3, "Ada")
+        A->>A: perform it (UI Automation, or SendInput)
+        A->>G: task.progress {step, action, screenshot}
+        G-->>U: live card update
     end
-    A-->>W: ReportResult {Succeeded, summary, steps, tokens}
-    W-->>U: "Done: entered 12 customers into the ERP"
+    A->>G: task.result {Succeeded, summary, steps, tokens}
+    G-->>U: "Done: entered 12 customers into the ERP"
 ```
 
 ## The agent loop
@@ -180,7 +183,7 @@ How it stays reliable:
   in the summary. The window limit is the backstop if it is fooled anyway.
 * **The person stays in charge.** If the mouse moves between Aura's own actions, someone has taken over:
   Aura stops at once and reports `InterruptedByUser`. There is also a Stop button in the window and the
-  tray menu, and the web app can cancel.
+  tray menu, and cancelling the run in the chat stops Aura too.
 
 ### The frame around the screen
 
@@ -211,13 +214,11 @@ The frame is hidden when the task ends, whether it finished, failed or was cance
 |---|---|
 | ![Working](images/overlay-working-blue.png) | ![Waiting](images/overlay-waiting.png) |
 
-## Two ways to connect
+## Talking to the server
 
-The pairing key decides the transport. An `https://` address means SignalR, for ASP.NET Core web apps
-(`AuraAgentHost`). A `wss://` address means the plain WebSocket protocol in `AgentSocketProtocol`
-(`SocketAgentHost`), for servers that can't host SignalR, such as a Python LangGraph server. Both
-carry the same task, progress and result messages. The WebSocket protocol adds two things the LangGraph
-chat uses:
+Aura and the server exchange JSON messages over the WebSocket (`AgentSocketProtocol`): `task.start`,
+`task.cancel` and `task.reply` from the server; `hello`/`status`, `task.progress`, `task.input_request`
+and `task.result` from Aura. Two things make the chat experience:
 
 * **Screenshots in the progress stream.** With each step Aura sends a reduced JPEG of the screen
   (`ProgressKind.Screenshot`), so people can watch.
@@ -302,21 +303,41 @@ guard rails above narrow that; the way the PC is set up decides what is left. Fo
   any helper it opens in a separate process).
 * **No signed-in browser or password manager** in that session, and no saved credentials beyond the ERP's
   own login.
-* **Limit network egress** from that machine to the ERP's servers, the web app and the LLM provider.
+* **Limit network egress** from that machine to the ERP's servers, the LangGraph server and the LLM provider.
 * **Use an ERP account with only the rights the tasks need**, not an administrator account.
 * **Scoped, rotated LLM keys with a spending limit**, or the proxy described under Credentials.
-* **Require approval for changes that matter.** Send tasks with `requireApproval` so the chat asks a person
-  before Aura saves, submits or deletes, and `allowUserInput` so it asks rather than guesses.
+* **Require approval for changes that matter.** Keep `AuraDesktopMiddleware(require_approval=True)` (the
+  default) so the chat asks a person before Aura saves, submits or deletes, and leave questions on so it
+  asks rather than guesses.
 * **Turn on recordings** where an audit trail is needed, and keep the step and time limits low.
 
 ## Credentials
 
-The LLM key travels with each task, over TLS, and Aura keeps it in memory for that task only. It is never
-written to disk, progress messages or the window, and the log masks it (see above). The sample web app
-does not store it with the task record. Use a narrowly scoped key, rotate it, and set a spending limit with the provider.
+There are two models. The **agent's own model** is configured in the LangGraph server like any LangChain
+model (the example agent reads `AGENT_BASE_URL`, `AGENT_MODEL` and `AGENT_API_KEY` for an OpenAI-compatible
+server, or `ANTHROPIC_API_KEY`). **Aura's model**, the one that looks at the screen, travels to the PC
+with each task, over the authenticated WebSocket. Aura keeps it in memory for that task only: it is never
+written to disk, progress messages or the window, and the log masks it (see above). The server never puts
+it in graph state, interrupts or the chat card.
 
-If you would rather the key never leave your server, put a small LLM proxy endpoint in the web app and send
-its URL as `llm.endpoint` with a short-lived per-task token as `llm.apiKey`. Aura needs no change.
+Aura's model comes from one of two places:
+
+* **The admin page** (`/aura/`, signed in with `AURA_ADMIN_TOKEN`). For now it takes an OpenAI-compatible
+  server's base URL, model name and key (`openai-compatible`: OpenAI, OpenRouter, vLLM, Ollama, LM Studio,
+  LiteLLM, ...). The server keeps it in memory and uses it for every task until it is removed or the server
+  restarts. The key is never sent back to the browser, which only learns whether one is set; a blank key on
+  save keeps the saved one. Because the key and every screenshot go to that address, plain `http` is
+  accepted only for loopback, private-network and single-label or `.local` host names. With several
+  server processes or replicas (Redis), each process would keep its own entry, so use the environment there.
+* **The environment** (`AURA_LLM_PROVIDER`, `AURA_LLM_MODEL`, `AURA_LLM_ENDPOINT`, `AURA_LLM_API_KEY`),
+  used when nothing is entered on the page. Any of `openai-compatible`, `openai`, `azure-openai` or
+  `anthropic`.
+
+For OpenAI-compatible servers Aura accepts an empty key (local servers often need none) and leaves the
+output-token limit to the server unless the task sets `maxOutputTokens`, since self-hosted models often
+have small context windows. The model must accept images and tool calls. Use a narrowly scoped key,
+rotate it, and set a spending limit with the provider. For per-user keys, give `AuraDesktopMiddleware` an
+`llm=` function that returns the settings for the run's user.
 
 ## Things to know before you deploy
 

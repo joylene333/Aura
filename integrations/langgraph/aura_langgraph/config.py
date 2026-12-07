@@ -45,21 +45,21 @@ class AuraConfig:
 
     @staticmethod
     def from_env() -> "AuraConfig":
-        provider = os.getenv("AURA_LLM_PROVIDER", "anthropic").strip().lower()
+        provider = (os.getenv("AURA_LLM_PROVIDER") or "anthropic").strip().lower()
         signing = os.getenv("AURA_SIGNING_KEY", "")
         if not signing:
             logger.warning(
                 "AURA_SIGNING_KEY is not set: using a random key, so screenshot links only work in this process."
             )
         return AuraConfig(
-            public_url=os.getenv("AURA_PUBLIC_URL", "http://localhost:2024").rstrip("/"),
+            public_url=(os.getenv("AURA_PUBLIC_URL") or "http://localhost:2024").rstrip("/"),
             device_url=os.getenv("AURA_DEVICE_URL", "").rstrip("/"),
             signing_key=signing.encode() if signing else secrets.token_bytes(32),
-            device_store_path=os.getenv("AURA_DEVICE_STORE", ".aura/devices.json"),
+            device_store_path=os.getenv("AURA_DEVICE_STORE") or ".aura/devices.json",
             admin_token=os.getenv("AURA_ADMIN_TOKEN", ""),
             redis_url=_redis_url(),
             llm_provider=provider,
-            llm_model=os.getenv("AURA_LLM_MODEL", "claude-opus-5-5"),
+            llm_model=(os.getenv("AURA_LLM_MODEL") or "claude-opus-5-5").strip(),
             llm_api_key=os.getenv("AURA_LLM_API_KEY", "") or os.getenv(_API_KEY_FALLBACKS.get(provider, ""), ""),
             llm_endpoint=os.getenv("AURA_LLM_ENDPOINT", ""),
         )

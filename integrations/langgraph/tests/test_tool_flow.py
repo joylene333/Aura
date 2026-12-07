@@ -118,6 +118,23 @@ async def test_ignore_stops_the_task(store, broker):
     assert "Aura stopped before finishing" in tool_message(state).content
 
 
+async def test_uses_the_model_entered_on_the_admin_page_even_without_a_key(store, broker):
+    from aura_langgraph import settings
+
+    device, _ = store.pair("Front desk")
+    aura = FakeAura(broker, device)
+    await aura.connect()
+    settings.set_llm_settings(settings.LlmSettings(provider="openai-compatible", endpoint="http://localhost:11434/v1", model="qwen2.5-vl"))
+    try:
+        agent = make_agent(call_run_on_desktop())
+        await asyncio.wait_for(run(agent, {"messages": [("user", "Enter Ada")]}, {"configurable": {"thread_id": "t-llm"}}), 10)
+    finally:
+        settings.set_llm_settings(None)
+
+    llm = aura.received[0]["task"]["llm"]
+    assert llm == {"provider": "openai-compatible", "model": "qwen2.5-vl", "apiKey": "", "endpoint": "http://localhost:11434/v1"}
+
+
 async def test_reports_when_no_computer_is_online(store, broker):
     agent = make_agent(call_run_on_desktop())
     config = {"configurable": {"thread_id": "thread-4"}}

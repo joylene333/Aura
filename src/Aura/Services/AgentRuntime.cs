@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Aura.Services;
 
 /// <summary>
-/// Owns the <see cref="AuraAgentHost"/> for the current settings and rebuilds it when the
+/// Owns the <see cref="SocketAgentHost"/> for the current settings and rebuilds it when the
 /// settings change. Its events fire on background threads.
 /// </summary>
 public sealed class AgentRuntime : IAsyncDisposable
@@ -78,32 +78,18 @@ public sealed class AgentRuntime : IAsyncDisposable
             recorder is null ? "off" : "on");
         var overlay = CreateOverlay(settings);
 
-        if (PairingKey.IsWebSocketUrl(settings.ServerUrl))
+        // The LangGraph server shows the run in its chat, so send it what the screen looks like at each step.
+        var serverUrl = PairingKey.ToWebSocketUrl(settings.ServerUrl);
+        _log.LogInformation("Connecting to {Server}", serverUrl);
+        var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher,
+            new ComputerUseOptions { ReportScreenshots = true }, agentLogger, overlay, _uiAutomation, guard, recorder);
+        var socketHost = new SocketAgentHost(new SocketAgentHostOptions
         {
-            // Plain WebSocket servers (such as the LangGraph integration) show the run in their chat,
-            // so send them what the screen looks like at each step.
-            _log.LogInformation("Connecting to {Server} over a plain WebSocket", settings.ServerUrl);
-            var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher,
-                new ComputerUseOptions { ReportScreenshots = true }, agentLogger, overlay, _uiAutomation, guard, recorder);
-            var socketHost = new SocketAgentHost(new SocketAgentHostOptions
-            {
-                ServerUrl = settings.ServerUrl,
-                DeviceToken = settings.DeviceToken,
-            }, agent, launcher, _loggers.CreateLogger<SocketAgentHost>());
-            socketHost.WaitingForUser += r => WaitingForUser?.Invoke(r);
-            _host = socketHost;
-        }
-        else
-        {
-            _log.LogInformation("Connecting to {Server} over SignalR", settings.ServerUrl);
-            var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher, logger: agentLogger, overlay: overlay,
-                uiAutomation: _uiAutomation, windowGuard: guard, recorder: recorder);
-            _host = new AuraAgentHost(new AgentHostOptions
-            {
-                ServerUrl = settings.ServerUrl,
-                DeviceToken = settings.DeviceToken,
-            }, agent, launcher, _loggers.CreateLogger<AuraAgentHost>());
-        }
+            ServerUrl = serverUrl,
+            DeviceToken = settings.DeviceToken,
+        }, agent, launcher, _loggers.CreateLogger<SocketAgentHost>());
+        socketHost.WaitingForUser += r => WaitingForUser?.Invoke(r);
+        _host = socketHost;
 
         _host.ConnectionStateChanged += (s, m) => ConnectionStateChanged?.Invoke(s, m);
         _host.TaskStarted += t => TaskStarted?.Invoke(t);

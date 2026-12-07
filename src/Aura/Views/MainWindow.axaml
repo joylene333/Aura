@@ -91,14 +91,14 @@
       <TabItem Header="Settings">
         <ScrollViewer>
           <StackPanel Margin="0,4,8,16">
-            <TextBlock Classes="label" Text="Pairing key (from the web app's 'Pair a computer' page)" />
+            <TextBlock Classes="label" Text="Pairing key (from the Aura admin page of your LangGraph server, /aura/)" />
             <TextBox Text="{Binding PairingKeyInput}" PasswordChar="●" PlaceholderText="aura1.…" />
             <TextBlock Text="{Binding PairedWith}" FontSize="12" Opacity="0.7" Margin="0,6,0,0" />
 
             <Expander Header="Advanced: enter the address and token separately" Margin="0,12,0,0"
                       HorizontalAlignment="Stretch">
               <StackPanel>
-                <TextBlock Classes="label" Text="Web app address" Margin="0,0,0,4" />
+                <TextBlock Classes="label" Text="Server address" Margin="0,0,0,4" />
                 <TextBox Text="{Binding ServerUrl}" PlaceholderText="https://app.example.com" />
                 <TextBlock Classes="label" Text="Device token" />
                 <TextBox Text="{Binding DeviceToken}" PasswordChar="●" />
@@ -137,7 +137,7 @@
             </StackPanel>
 
             <TextBlock Margin="0,20,0,0" TextWrapping="Wrap" FontSize="12" Opacity="0.7"
-                       Text="LLM credentials are not stored here: the web app sends them with each task, and Aura keeps them in memory only for that task." />
+                       Text="LLM credentials are not stored here: the server sends them with each task, and Aura keeps them in memory only for that task." />
           </StackPanel>
         </ScrollViewer>
       </TabItem>

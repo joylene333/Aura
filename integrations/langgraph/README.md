@@ -36,8 +36,9 @@ and the model were test fakes, so the "ERP" is a drawn form.*
   links (`/aura/screenshots/...`).
 * When Aura calls its `ask_user` tool, the graph pauses with a LangGraph `interrupt` in the Agent Inbox
   format, which Agent Chat UI renders as an approval panel. On resume, the answer is forwarded to Aura.
-* The key for Aura's model (`AURA_LLM_API_KEY`) goes to Aura with each task over the authenticated socket.
-  It is never put in graph state, interrupts or the card.
+* Aura's model (entered on the admin page, or `AURA_LLM_*`) goes to Aura with each task over the
+  authenticated socket. Its key is never put in graph state, interrupts or the card.
+* The admin page at `/aura/` pairs computers and sets Aura's model, signed in with `AURA_ADMIN_TOKEN`.
 
 ## Add it to your LangGraph server
 
@@ -86,15 +87,23 @@ and the model were test fakes, so the "ERP" is a drawn form.*
 
    | Variable | What it is |
    |---|---|
-   | `AURA_LLM_PROVIDER`, `AURA_LLM_MODEL`, `AURA_LLM_API_KEY`, `AURA_LLM_ENDPOINT` | The model Aura drives the PC with: `anthropic` / `openai` / `azure-openai`. Default `anthropic`, `claude-opus-5-5`. |
+   | `AURA_ADMIN_TOKEN` | Your password for the admin page (`/aura/`) and the `/aura/devices` and `/aura/llm` APIs. Empty turns them off. |
+   | `AURA_LLM_PROVIDER`, `AURA_LLM_MODEL`, `AURA_LLM_API_KEY`, `AURA_LLM_ENDPOINT` | Optional when you enter the model on the admin page, which takes precedence. The model Aura drives the PC with: `anthropic` / `openai` / `azure-openai` / `openai-compatible` (any OpenAI-compatible server; set `AURA_LLM_ENDPOINT` to its base URL, and the key may be empty for a local server). Default `anthropic`, `claude-opus-5-5`. |
    | `AURA_PUBLIC_URL` | The LangGraph URL **as the browser reaches it**, the same as Agent Chat UI's apiUrl. With the Next.js API passthrough this is e.g. `https://chat.example.com/api`. Screenshots and the card's script load from here. |
    | `AURA_DEVICE_URL` | Where Aura connects, if different from `AURA_PUBLIC_URL` (the passthrough can't carry WebSockets), e.g. `https://agents.example.com`. |
    | `AURA_SIGNING_KEY` | A long random string that signs screenshot links. Required with more than one server process. |
    | `AURA_DEVICE_STORE` | JSON file of paired PCs (token hashes only). Default `.aura/devices.json`; put it on a volume. |
-   | `AURA_ADMIN_TOKEN` | Turns on the `/aura/devices` pairing API. |
    | `REDIS_URI` / `AURA_REDIS_URL` | Used automatically when it is a real Redis URL (self-hosted LangGraph has one). It shares connections, task events and screenshots between processes and replicas. |
 
-5. **Pair each PC.** Generate a key and paste it into Aura (tray icon, then Settings, then Pairing key):
+5. **Pair each PC and set Aura's model** on the admin page: open `<server>/aura/`, sign in with
+   `AURA_ADMIN_TOKEN`, enter the model under **Model Aura uses**, and click **Create pairing key** under
+   **Computers**. Paste the key into Aura (tray icon, then Settings, then Pairing key).
+
+   The model entered there is kept in the server's memory and used for every task until you remove it or
+   the server restarts. The key is never shown again. With several server processes or replicas, each
+   keeps its own, so set `AURA_LLM_*` instead.
+
+   Pairing also works from the command line:
 
    ```bash
    python -m aura_langgraph pair "Front desk PC" --owner <langgraph user id>   # --owner is optional
@@ -104,25 +113,31 @@ and the model were test fakes, so the "ERP" is a drawn form.*
 
    Or use the API: `POST /aura/devices {"name": "...", "owner": "..."}` with
    `Authorization: Bearer $AURA_ADMIN_TOKEN` returns `pairingKey`; `GET` lists PCs and who is online;
-   `DELETE /aura/devices/{id}` unpairs and disconnects. The key carries a `wss://` address, which tells
-   Aura to use this WebSocket protocol instead of SignalR.
+   `DELETE /aura/devices/{id}` unpairs and disconnects. `GET`, `PUT` and `DELETE /aura/llm` read, set and
+   remove the model entered on the admin page (never returning the key).
 
    With LangGraph custom auth, a PC that has an `owner` is only used for runs by that user
    (`langgraph_auth_user_id`). PCs without an owner are shared.
 
 ## Try it locally
 
+The repository's main [README](../../README.md#run-it) walks through running the server, Agent Chat UI and
+Aura step by step. In short:
+
 ```bash
 cd integrations/langgraph
-cp .env.example .env            # fill in ANTHROPIC_API_KEY and AURA_LLM_API_KEY
+cp .env.example .env            # set AGENT_BASE_URL / AGENT_MODEL / AGENT_API_KEY and AURA_ADMIN_TOKEN
 pip install -e ".[example]" "langgraph-cli[inmem]"
-langgraph dev                   # prints the API address
-python -m aura_langgraph pair "My PC" --server http://<that address>
+langgraph dev                   # http://localhost:2024
 ```
 
-Paste the key into Aura on a Windows PC that can reach the server. Then point Agent Chat UI at the API
-address with assistant id `agent` and ask it to enter something into a desktop app. Node.js is needed:
-LangGraph bundles the card with `npx`.
+Open `http://localhost:2024/aura/` to enter Aura's model and pair the PC, start Aura with the key, then
+point Agent Chat UI at `http://localhost:2024` with assistant id `agent`. Node.js is needed: LangGraph
+bundles the card with `npx`.
+
+The example agent (`examples/deep_agent.py`) uses an OpenAI-compatible server when `AGENT_BASE_URL` is set
+(with `AGENT_MODEL` and `AGENT_API_KEY`), and otherwise `AGENT_MODEL` as a LangChain model id, by default
+`anthropic:claude-opus-5-5` with `ANTHROPIC_API_KEY`.
 
 ## Good to know
 
@@ -148,7 +163,7 @@ pip install -e ".[test,example]"
 pytest
 ```
 
-They cover the WebSocket route and pairing, and a full agent run (plain and inside `create_deep_agent`)
+They cover the WebSocket route and pairing, the admin page and model settings, and a full agent run (plain and inside `create_deep_agent`)
 against a simulated Aura: interrupts, answers, ignore, ownership, choosing a PC, and graphs running on
 another event loop. The Redis broker is tested against a real `redis-server` when one is installed. In
 the .NET tests, `LiveLangGraphTests` runs the real Aura host against a running server when

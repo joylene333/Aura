@@ -75,7 +75,7 @@ public sealed class AgentStatus
     public required AgentState State { get; init; }
     public string? CurrentTaskId { get; init; }
     public string AgentVersion { get; init; } = "";
-    public int ProtocolVersion { get; init; } = AgentHubProtocol.Version;
+    public int ProtocolVersion { get; init; } = AgentSocketProtocol.Version;
 
     /// <summary>Application names the agent is allowed to launch, so the web app can offer them.</summary>
     public IReadOnlyList<string> Applications { get; init; } = [];

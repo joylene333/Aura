@@ -53,7 +53,7 @@ public static class AppLogging
             log.LogError(e.Exception, "A background operation failed and nothing handled the error");
 
         log.LogInformation("Aura {Version} starting on {OS} ({Architecture}), .NET {Runtime}, process {ProcessId}{Elevated}",
-            Agent.Hosting.AuraAgentHost.AgentVersion, RuntimeInformation.OSDescription, RuntimeInformation.OSArchitecture,
+            Agent.Hosting.AgentInfo.Version, RuntimeInformation.OSDescription, RuntimeInformation.OSArchitecture,
             Environment.Version, Environment.ProcessId, Environment.IsPrivilegedProcess ? ", running as administrator" : "");
     }
 

@@ -1,11 +1,23 @@
+using System.Reflection;
 using Aura.Contracts;
 
 namespace Aura.Agent.Hosting;
 
+public enum ConnectionState { Disconnected, Connecting, Connected, Reconnecting }
+
+/// <summary>A task as shown in the UI: the request without its credentials.</summary>
+public sealed record RunningTask(string TaskId, string Instructions, string? Application, string Model, DateTimeOffset StartedAt);
+
+public static class AgentInfo
+{
+    /// <summary>Aura's version, as reported to the server and shown in the window.</summary>
+    public static string Version { get; } =
+        typeof(AgentInfo).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
+}
+
 /// <summary>
-/// A connection from this computer to a web app that hands Aura tasks. Two transports exist:
-/// <see cref="AuraAgentHost"/> (SignalR, for ASP.NET Core web apps) and
-/// <see cref="SocketAgentHost"/> (plain WebSocket, for any server, such as a LangGraph server).
+/// The connection from this computer to the server that hands Aura tasks (the LangGraph server):
+/// <see cref="SocketAgentHost"/>, over a WebSocket.
 /// </summary>
 public interface IAgentHost : IAsyncDisposable
 {
