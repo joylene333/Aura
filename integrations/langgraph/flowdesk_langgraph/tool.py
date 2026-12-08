@@ -58,7 +58,9 @@ installed on that computer by name (as the user calls them, or as the Start menu
 folder or a Linux applications menu shows them).
 
 Give step-by-step instructions (which application, which screen, which fields, how to save) and pass
-the values to enter as `data`. The user watches the run live in the chat and is asked there when
+the values to enter as `data`. For a spreadsheet, say which cell each value goes in (for example B3), and
+give calculated cells as formulas (=SUM(B2:B10)) rather than numbers you worked out, so the spreadsheet does
+the arithmetic. The user watches the run live in the chat and is asked there when
 FlowDesk needs approval or a missing value. Returns how the task ended and FlowDesk's summary.
 Run one desktop task at a time."""
 

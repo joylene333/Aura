@@ -151,8 +151,14 @@ the application itself, so every change goes through the same screens and valida
   older screenshots have been trimmed. Planning doesn't end the turn or count as an action.
 * **Completion check (evaluator).** When the model calls `task_complete`, FlowDesk takes a fresh screenshot
   and asks the model, in a separate call with no tools and none of the agent's history, whether the
-  screen shows the task done and saved. The answer starts with `CONFIRMED` or `NOT CONFIRMED: reason`. If
-  it isn't confirmed, the agent is told why and keeps working. After two rejections
+  screen shows the task done and saved. The check is strict: every value the task asks for must be on a
+  proof screen or the screen now, exactly as given and in the right place (the right field, or the right
+  cell by row number and column letter). A value in the wrong place, a changed value (lost leading zeros, a
+  date instead of a number) or a value it cannot find is not confirmed. It sees the screens first and the
+  agent's plan, notes and report only after them, so the agent's account does not colour what it sees. The
+  answer starts with `CONFIRMED` or `NOT CONFIRMED: reason`. If it isn't confirmed, the agent is told why and
+  keeps working: it corrects the value (clearing the wrong cell or field), or brings values that are off
+  screen into view. After two rejections
   (`MaxRejectedCompletions`) the task ends anyway, with the check's doubt added to the summary for the
   requester. If the check itself fails (network, odd answer), the agent's word is taken. Turn it off with
   `ComputerUseOptions.VerifyCompletion = false`.
@@ -164,6 +170,13 @@ the application itself, so every change goes through the same screens and valida
   applications still have a window open (for example "Notepad closed (no window)"). The model is told
   that a sign-in screen, the desktop or another program after logging out or closing is the expected
   end, and never to sign in again or repeat work to check it, since that would create duplicates.
+* **Spreadsheets and calculated values.** On every platform the instructions tell the model to reach a cell
+  by its address (the Name Box or the application's Go To command, then Tab, Enter and the arrow keys) rather
+  than by clicking a row a few pixels tall, and to check the address before and the value after typing. Values
+  a spreadsheet would change as they are typed (leading zeros, numbers over 15 digits, values that look like
+  dates, text starting with =, + or -) are typed after an apostrophe. The model never works out a number to
+  enter: in a spreadsheet a calculated value goes in as a formula, elsewhere it asks for the value (or fails
+  the task). The server's `run_on_desktop` description asks the chat agent for cell addresses and formulas too.
 * **Retries.** Rate limits, overloaded or failing provider servers (408, 409, 425, 429, 5xx, 529),
   dropped connections and timeouts are retried up to 3 times, waiting 2, 4, then 8 seconds (with a little
   jitter); the chat sees a short warning. Errors that won't fix themselves, such as a wrong key (401),
