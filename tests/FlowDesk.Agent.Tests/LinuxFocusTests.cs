@@ -1,6 +1,8 @@
 using System.Runtime.Versioning;
 using FlowDesk.Agent.Linux;
+using FlowDesk.Contracts;
 using static FlowDesk.Agent.Tests.LinuxDesktopTests;
+using static FlowDesk.Agent.Tests.LinuxWindowTests;
 
 namespace FlowDesk.Agent.Tests;
 
@@ -130,6 +132,73 @@ public class LinuxFocusTests
             foreach (var p in System.Diagnostics.Process.GetProcessesByName("soffice.bin"))
                 try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
             try { Directory.Delete(profile, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [LinuxAccessibilityFact(NeedsLibreOfficeGtk = true)]
+    public async Task Type_rows_fills_a_block_from_the_current_cell_checked_row_by_row()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"flowdesk-rows-{Guid.NewGuid():N}.ods");
+        var model = new ScriptedChatClient(
+            ScriptedChatClient.Call("open_application", new() { ["name"] = "LibreOffice Calc" }),
+            ScriptedChatClient.Call("wait", new() { ["seconds"] = 3 }),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "ctrl+home" }),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "right" }),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "down", ["repeat"] = 2 }),
+            ScriptedChatClient.Call("type_rows", new()
+            {
+                ["rows"] = new[]
+                {
+                    new[] { "Name", "Code", "Qty" },
+                    new[] { "Apple", "'00123", "5" },
+                    new[] { "Pear", "'00456", "=2+5" },
+                },
+            }),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "ctrl+s" }),
+            ScriptedChatClient.Call("wait", new() { ["seconds"] = 3 }),
+            ScriptedChatClient.Call("type_text", new() { ["text"] = file, ["clearFirst"] = true }),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "enter" }),
+            ScriptedChatClient.Call("wait", new() { ["seconds"] = 3 }),
+            ScriptedChatClient.Call("task_complete", new() { ["summary"] = "Entered the block and saved." }));
+        var options = Options;
+        options.SettleDelay = TimeSpan.FromMilliseconds(400);
+        options.TypingDelay = TimeSpan.FromMilliseconds(5);
+        var launcher = new ApplicationLauncher([Calc], new LinuxInstalledApplications());
+        var agent = new ComputerUseAgent(new LinuxComputer(), new FakeAgentFactory(model), launcher, options,
+            windowGuard: new LinuxWindowGuard([Calc]), applicationWindows: new LinuxApplicationWindows(), focusReader: LinuxFocusReader.Create());
+        try
+        {
+            var result = await agent.RunAsync(new ComputerUseTaskRequest
+            {
+                TaskId = "linux-rows",
+                Instructions = "From B3, enter the table Name/Code/Qty with Apple 00123 5 and Pear 00456 =2+5, then save.",
+                Llm = new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "test-model", ApiKey = "" },
+            });
+            Assert.True(result.Outcome == TaskOutcome.Succeeded, $"{result.Outcome}: {result.Summary}");
+
+            var answer = model.Requests[^1].SelectMany(m => m.Contents.OfType<Microsoft.Extensions.AI.FunctionResultContent>())
+                .Select(c => c.Result?.ToString() ?? "").Single(t => t.StartsWith("Typed ") && t.Contains(" of 3 rows"));
+            Assert.StartsWith("Typed 3 of 3 rows (9 cells).", answer);
+
+            WaitFor(() => File.Exists(file) ? ReadContent(file) : "", c => c.Contains("Pear"), seconds: 20);
+            var cells = ReadCells(file);
+            Assert.Equal("Name", cells.GetValueOrDefault("B3").Text);
+            Assert.Equal("Qty", cells.GetValueOrDefault("D3").Text);
+            Assert.Equal("Apple", cells.GetValueOrDefault("B4").Text);
+            Assert.Equal("00123", cells.GetValueOrDefault("C4").Text);
+            Assert.Equal("5", cells.GetValueOrDefault("D4").Text);
+            Assert.Equal("Pear", cells.GetValueOrDefault("B5").Text);
+            Assert.Equal("00456", cells.GetValueOrDefault("C5").Text);
+            Assert.Equal("7", cells.GetValueOrDefault("D5").Text);
+            Assert.Equal("of:=2+5", cells.GetValueOrDefault("D5").Formula);
+            Assert.Equal(9, cells.Count);
+        }
+        finally
+        {
+            foreach (var w in SafeList()) if (Path.GetFileName(w.ExecutablePath)?.StartsWith("soffice") == true) KillProcess(w.ProcessId);
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName("soffice.bin"))
+                try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            File.Delete(file);
         }
     }
 }

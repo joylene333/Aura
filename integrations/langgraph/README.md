@@ -68,8 +68,10 @@ and the model were test fakes, so the "ERP" is a drawn form.*
    )
    ```
 
-   This adds `run_on_desktop(instructions, data, application?, computer?)` and `list_desktop_computers`.
-   Options: `require_approval` (FlowDesk asks before anything that saves, submits or deletes; default on),
+   This adds `run_on_desktop(instructions, data, application?, computer?)`, `list_desktop_computers` and
+   `calculate(expression)`, which works out arithmetic exactly in decimal so values the agent passes to FlowDesk are
+   never mental arithmetic (it only evaluates numbers, operators and `round`, `abs`, `min`, `max`, `sum`, `sqrt`;
+   nothing is run as code). Options: `calculator` (default on), `require_approval` (FlowDesk asks before anything that saves, submits or deletes; default on),
    `allow_questions`, `max_steps`, `timeout_seconds`, and `llm=` (a function of the run config that
    returns `{provider, model, apiKey, endpoint?}`, for per-user keys). Put the middleware on the main
    agent, not on a subagent, so the card reaches the chat.

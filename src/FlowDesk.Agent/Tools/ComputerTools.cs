@@ -25,7 +25,8 @@ internal sealed class ComputerTools(
     IUiAutomation? ui = null,
     IWindowGuard? guard = null,
     ApplicationSwitcher? switcher = null,
-    Func<RawScreenshot>? captureScreen = null)
+    Func<RawScreenshot>? captureScreen = null,
+    IFocusReader? focus = null)
 {
     /// <summary>Screens kept as proof that the work was saved, newest last.</summary>
     private readonly List<SavedProof> _proofs = [];
@@ -73,6 +74,7 @@ internal sealed class ComputerTools(
             AIFunctionFactory.Create(Drag, "drag"),
             AIFunctionFactory.Create(Scroll, "scroll"),
             AIFunctionFactory.Create(TypeText, "type_text"),
+            AIFunctionFactory.Create(TypeRows, "type_rows"),
             AIFunctionFactory.Create(PressKeys, "press_keys"),
             AIFunctionFactory.Create(Wait, "wait"),
             AIFunctionFactory.Create(Zoom, "zoom"),
@@ -248,6 +250,118 @@ internal sealed class ComputerTools(
         var where = x is not null && y is not null ? $" at ({x}, {y})" : "";
         return await End($"Typed \"{Abbreviate(text)}\"{where}", cancellationToken);
     }
+
+    /// <summary>The most rows and cells type_rows takes in one call.</summary>
+    public const int MaxRows = 50, MaxCells = 500;
+
+    [Description("Types a block of values into a spreadsheet or grid, starting at the current cell: the cells of each row with Tab " +
+                 "between them and Enter after the row, which in spreadsheets moves to the first cell of the next row. Use it only " +
+                 "after checking that the current cell is the block's top-left cell. Values are typed exactly as given, so start a " +
+                 "value with an apostrophe where the spreadsheet would change it. When FlowDesk can read the current cell, it checks " +
+                 "after each row that the next one starts in the right place, and stops if not; otherwise it types the first row " +
+                 "only, and you check the screenshot and call it again with the rest.")]
+    private async Task<string> TypeRows(
+        [Description("The rows, top to bottom; each row is a list of its cell values, left to right. An empty value leaves that cell as it is.")]
+        string[][] rows,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Begin(out var stop)) return stop;
+        if (rows is null || rows.Length == 0 || rows.Any(r => r is null || r.Length == 0))
+            return Refuse("type_rows", "Give at least one row, and at least one value in each row. Nothing was typed.");
+        if (rows.Length > MaxRows || rows.Sum(r => r.Length) > MaxCells)
+            return Refuse("type_rows", $"That is more than {MaxRows} rows or {MaxCells} cells: split it into several calls. Nothing was typed.");
+        if (rows.SelectMany(r => r).Any(v => v is not null && v.IndexOfAny(['\t', '\r', '\n']) >= 0))
+            return Refuse("type_rows", "A value contains a tab or a line break, which would move to another cell. Type that cell with " +
+                                       "type_text instead. Nothing was typed.");
+        if (guard?.CheckForeground() is { } elsewhere) return Refuse("type_rows", elsewhere);
+
+        foreach (var value in rows.SelectMany(r => r)) LogData.Add(value ?? "");
+        _log.LogInformation("Type {Rows} rows, {Cells} cells", rows.Length, rows.Sum(r => r.Length));
+
+        var start = ReadCell();
+        var typed = 0;
+        string? stopped = null;
+        for (var i = 0; i < rows.Length; i++)
+        {
+            if (i > 0)
+            {
+                // Each row after the first starts where the spreadsheet put the cursor: check it is the right cell.
+                if (start is null)
+                {
+                    stopped = "FlowDesk cannot read the current cell here, so it typed the first row only. Check on the screenshot " +
+                              "that the cursor is at the start of the next row, then call type_rows again with the rest.";
+                    break;
+                }
+                var expected = (Row: start.Value.Row + i, start.Value.Column);
+                var at = await WaitForCell(expected.Row, cancellationToken);
+                if (at != expected)
+                {
+                    stopped = $"After row {i} the cursor went to {Describe(at)}, not to row {expected.Row + 1}, column " +
+                              $"{expected.Column + 1}, where row {i + 1} starts. Check the screenshot, go to the right cell, and call " +
+                              "type_rows again with the rows not typed yet.";
+                    break;
+                }
+                if (UserTookOver())
+                {
+                    EndTurn();
+                    return $"Stopped after {i} of {rows.Length} rows: the user took control of the computer.";
+                }
+                if (guard?.CheckForeground() is { } moved)
+                {
+                    stopped = moved;
+                    break;
+                }
+            }
+
+            var row = rows[i];
+            for (var j = 0; j < row.Length; j++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!string.IsNullOrEmpty(row[j])) computer.TypeText(row[j], options.TypingDelay);
+                computer.PressKeys(j < row.Length - 1 ? [VirtualKey.Tab] : [VirtualKey.Enter]);
+                await Task.Delay(30, cancellationToken);
+            }
+            typed++;
+        }
+
+        if (stopped is not null)
+        {
+            _log.LogInformation("type_rows stopped after {Typed} of {Rows} rows", typed, rows.Length);
+            report(ProgressKind.Warning, stopped);
+        }
+        var done = $"Typed {typed} of {rows.Length} row{(rows.Length == 1 ? "" : "s")} ({rows.Take(typed).Sum(r => r.Length)} cells)";
+        return await End(stopped is null ? done : $"{done}. {stopped.TrimEnd('.')}", cancellationToken);
+    }
+
+    /// <summary>The current cell's row and column (from 0), when the focus reader can tell; else null.</summary>
+    private (int Row, int Column)? ReadCell()
+    {
+        try
+        {
+            return focus?.Read(options.FocusReadTimeout) is { Row: { } row, Column: { } column } ? (row, column) : null;
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "Could not read the current cell");
+            return null;
+        }
+    }
+
+    /// <summary>The current cell once it is on the given row, or wherever it is after a moment (the application may be slow to move).</summary>
+    private async Task<(int Row, int Column)?> WaitForCell(int row, CancellationToken cancellationToken)
+    {
+        (int Row, int Column)? at = null;
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            await Task.Delay(attempt == 0 ? 50 : 150, cancellationToken);
+            at = ReadCell();
+            if (at?.Row == row) return at;
+        }
+        return at;
+    }
+
+    private static string Describe((int Row, int Column)? cell) =>
+        cell is { } c ? $"row {c.Row + 1}, column {c.Column + 1}" : "a place FlowDesk cannot read (not a cell)";
 
     [Description("Presses a key or key chord, for example \"enter\", \"tab\", \"shift+tab\", \"ctrl+s\", \"alt+f4\", \"f2\", \"down\". " +
                  "Use repeat to press it several times, for example tab 3 times.")]
@@ -627,23 +741,28 @@ internal sealed class ComputerTools(
             return false;
         }
 
-        if (_lastCursor is { } last)
+        if (UserTookOver())
         {
-            var now = computer.GetCursorPosition();
-            var dx = now.X - last.X;
-            var dy = now.Y - last.Y;
-            if (dx * dx + dy * dy > options.UserTakeoverThresholdPixels * options.UserTakeoverThresholdPixels)
-            {
-                _log.LogInformation("The mouse moved {Distance:0} px since FlowDesk's last action, so the person has taken over",
-                    Math.Sqrt(dx * dx + dy * dy));
-                Outcome = ToolOutcome.UserTookOver;
-                OutcomeMessage = "The person at this computer moved the mouse, so FlowDesk stopped and handed back control.";
-                stopMessage = "Stopped: the user took control of the computer.";
-                EndTurn();
-                return false;
-            }
+            stopMessage = "Stopped: the user took control of the computer.";
+            EndTurn();
+            return false;
         }
 
+        return true;
+    }
+
+    /// <summary>The mouse moved since FlowDesk's last action: the person has taken over, and the task stops.</summary>
+    private bool UserTookOver()
+    {
+        if (_lastCursor is not { } last) return false;
+        var now = computer.GetCursorPosition();
+        var dx = now.X - last.X;
+        var dy = now.Y - last.Y;
+        if (dx * dx + dy * dy <= options.UserTakeoverThresholdPixels * options.UserTakeoverThresholdPixels) return false;
+        _log.LogInformation("The mouse moved {Distance:0} px since FlowDesk's last action, so the person has taken over",
+            Math.Sqrt(dx * dx + dy * dy));
+        Outcome = ToolOutcome.UserTookOver;
+        OutcomeMessage = "The person at this computer moved the mouse, so FlowDesk stopped and handed back control.";
         return true;
     }
 

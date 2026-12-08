@@ -27,6 +27,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -94,6 +96,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -162,6 +166,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -236,6 +242,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -309,6 +317,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -383,6 +393,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -451,6 +463,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -525,6 +539,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -600,6 +616,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -681,6 +699,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -761,6 +781,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -842,6 +864,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -915,6 +939,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -980,6 +1006,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -1046,6 +1074,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -1118,6 +1148,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -1189,6 +1221,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -1261,6 +1295,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -1327,6 +1363,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -1399,6 +1437,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -1472,6 +1512,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -1551,6 +1593,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -1629,6 +1673,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -1708,6 +1754,8 @@ Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other ap
   formula bar), type the address, for example B3, and press Enter. Without such a box, use the
   application's Go To command, or start from the first cell and move with the arrow keys. Then move
   with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+- To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+  one type_rows call instead of cell by cell. Check the result on the next screenshot.
 - Before typing into a cell, check that the address box (or the highlighted row number and column
   letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
   right row and column, exactly as given.
@@ -1769,6 +1817,9 @@ Scrolls with the mouse wheel over a point.
 === tool: type_text
 Types text into the focused control. If x and y are given, clicks there first to focus the field. Set clearFirst to replace the field's current content (Ctrl+A, then type).
 {"type":"object","properties":{"text":{"description":"The exact text to type.","type":"string"},"x":{"description":"Optional X of the field to click first.","type":["integer","null"],"default":null},"y":{"description":"Optional Y of the field to click first.","type":["integer","null"],"default":null},"clearFirst":{"description":"Select all existing text in the field before typing.","type":"boolean","default":false}},"required":["text"]}
+=== tool: type_rows
+Types a block of values into a spreadsheet or grid, starting at the current cell: the cells of each row with Tab between them and Enter after the row, which in spreadsheets moves to the first cell of the next row. Use it only after checking that the current cell is the block's top-left cell. Values are typed exactly as given, so start a value with an apostrophe where the spreadsheet would change it. When FlowDesk can read the current cell, it checks after each row that the next one starts in the right place, and stops if not; otherwise it types the first row only, and you check the screenshot and call it again with the rest.
+{"type":"object","properties":{"rows":{"description":"The rows, top to bottom; each row is a list of its cell values, left to right. An empty value leaves that cell as it is.","type":"array","items":{"type":"array","items":{"type":"string"}}}},"required":["rows"]}
 === tool: press_keys
 Presses a key or key chord, for example "enter", "tab", "shift+tab", "ctrl+s", "alt+f4", "f2", "down". Use repeat to press it several times, for example tab 3 times.
 {"type":"object","properties":{"keys":{"description":"Key names joined with \u0027\u002B\u0027.","type":"string"},"repeat":{"description":"How many times to press it, 1 to 30. Default 1.","type":"integer","default":1}},"required":["keys"]}
