@@ -557,8 +557,14 @@ public class SavedProofTests
         Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
         Assert.Contains(progress, p => p.Kind == ProgressKind.Info && p.Message == "Saved: Customer Acme saved, confirmation shown");
         var sent = checker.Requests[0].SelectMany(m => m.Contents).ToList();
-        Assert.Contains(sent.OfType<TextContent>(), t => t.Text == "Proof 1, noted as: Customer Acme saved, confirmation shown");
+        Assert.Contains(sent.OfType<TextContent>(), t => t.Text == "Proof 1");
         Assert.Equal(2, sent.OfType<DataContent>().Count()); // the proof and the screen now
+        // The screens come first; what the agent says about them (its notes and report) only after the last one.
+        var lastImage = sent.FindLastIndex(c => c is DataContent);
+        var claims = sent.FindIndex(c => c is TextContent t && t.Text.Contains("Proof 1: Customer Acme saved, confirmation shown"));
+        Assert.True(claims > lastImage, "the agent's notes must follow the screens");
+        Assert.Contains("The agent reports: Added Acme and logged out.", ((TextContent)sent[claims]).Text);
+        Assert.DoesNotContain(sent.Take(lastImage).OfType<TextContent>(), t => t.Text.Contains("Added Acme"));
         Assert.Contains("note_saved", factory.Options!.ChatOptions!.Instructions);
         Assert.Contains("Do not\n  sign in again or repeat any work", factory.Options.ChatOptions.Instructions);
     }
@@ -577,8 +583,9 @@ public class SavedProofTests
 
         await agent.RunAsync(Request());
 
-        var proofs = checker.Requests[0].SelectMany(m => m.Contents.OfType<TextContent>()).Where(t => t.Text.StartsWith("Proof ")).Select(t => t.Text).ToList();
-        Assert.Equal(["Proof 1, noted as: Row 2 saved", "Proof 2, noted as: Row 3 saved", "Proof 3, noted as: Row 4 saved"], proofs);
+        var texts = checker.Requests[0].SelectMany(m => m.Contents.OfType<TextContent>()).Select(t => t.Text).ToList();
+        Assert.Equal(["Proof 1", "Proof 2", "Proof 3"], texts.Where(t => t.StartsWith("Proof ")));
+        Assert.Contains("Proof 1: Row 2 saved\nProof 2: Row 3 saved\nProof 3: Row 4 saved\n", texts[^1]);
         var told = model.Requests[^1].SelectMany(m => m.Contents.OfType<TextContent>()).Select(t => t.Text)
             .First(t => t.StartsWith("You called task_complete"));
         Assert.Contains("Do not redo work you already saw saved", told);

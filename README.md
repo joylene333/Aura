@@ -18,7 +18,11 @@ FlowDesk works the application the way a person would, using a computer-use agen
   Only where an application doesn't expose a control does it fall back to clicking and typing on the
   screenshot, so small layout changes don't break a task.
 * **Plans, then checks its own work.** The agent keeps a short plan it sees at every step. When it says
-  it's done, a separate check of the screen must confirm the work is saved, or it goes back to work.
+  it's done, a separate check of the screen must find every value saved, exactly as given and in the right
+  field or cell, or it goes back to work.
+* **Careful with spreadsheets.** In Excel, LibreOffice Calc or Numbers it goes to cells by address instead of
+  clicking tiny rows, keeps values like `00123` or long ID numbers exactly as given, and enters calculated
+  values as formulas so the spreadsheet does the arithmetic.
   Temporary provider errors (rate limits, overload, dropped connections) are retried.
 * **Opens applications by name.** Ask for Excel, Outlook or Notepad and FlowDesk finds them in the PC's Start
   menu: there's nothing to set up per application. For in-house applications people call something else

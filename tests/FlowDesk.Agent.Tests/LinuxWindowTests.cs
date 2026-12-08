@@ -1,6 +1,8 @@
 using System.IO.Compression;
 using System.Runtime.Versioning;
 using System.Text.Json;
+using System.Xml.Linq;
+using Microsoft.Extensions.AI;
 using FlowDesk.Contracts;
 using FlowDesk.Agent.Linux;
 using static FlowDesk.Agent.Tests.LinuxDesktopTests;
@@ -166,6 +168,91 @@ public class LinuxWindowTests
             foreach (var w in SafeList()) if (Path.GetFileName(w.ExecutablePath)?.StartsWith("soffice") == true) KillProcess(w.ProcessId);
             File.Delete(file);
         }
+    }
+
+    [LinuxDesktopFact]
+    public async Task Following_the_spreadsheet_rules_puts_each_value_in_the_exact_cell_as_typed()
+    {
+        // What the instructions ask: go to a cell through the Name Box (at its place in a maximised Calc window),
+        // keep leading zeros with an apostrophe, and enter calculated values as formulas.
+        var file = Path.Combine(Path.GetTempPath(), $"flowdesk-cells-{Guid.NewGuid():N}.ods");
+        var nameBox = new Dictionary<string, object?> { ["x"] = 60, ["y"] = 111, ["clearFirst"] = true };
+        Func<ChatResponse> GoTo(string cell) => ScriptedChatClient.Call("type_text", new(nameBox) { ["text"] = cell });
+        var model = new ScriptedChatClient(
+            ScriptedChatClient.Call("open_application", new() { ["name"] = "LibreOffice Calc" }),
+            ScriptedChatClient.Call("wait", new() { ["seconds"] = 3 }),
+            GoTo("B3"),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "enter" }),
+            ScriptedChatClient.Call("type_text", new() { ["text"] = "Hello" }),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "tab" }),
+            ScriptedChatClient.Call("type_text", new() { ["text"] = "'00123" }),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "tab" }),
+            ScriptedChatClient.Call("type_text", new() { ["text"] = "'1234567890123456789" }),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "enter" }),
+            GoTo("A5"),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "enter" }),
+            ScriptedChatClient.Call("type_text", new() { ["text"] = "=10+20" }),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "enter" }),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "ctrl+s" }),
+            ScriptedChatClient.Call("wait", new() { ["seconds"] = 3 }),
+            ScriptedChatClient.Call("type_text", new() { ["text"] = file, ["clearFirst"] = true }),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "enter" }),
+            ScriptedChatClient.Call("wait", new() { ["seconds"] = 3 }),
+            ScriptedChatClient.Call("task_complete", new() { ["summary"] = "Entered the values and saved." }));
+        var options = Options;
+        options.SettleDelay = TimeSpan.FromMilliseconds(400);
+        options.TypingDelay = TimeSpan.FromMilliseconds(5);
+        var launcher = new ApplicationLauncher([Calc], new LinuxInstalledApplications());
+        var agent = new ComputerUseAgent(new LinuxComputer(), new FakeAgentFactory(model), launcher, options,
+            windowGuard: new LinuxWindowGuard([Calc]), applicationWindows: new LinuxApplicationWindows());
+        try
+        {
+            var result = await agent.RunAsync(new ComputerUseTaskRequest
+            {
+                TaskId = "linux-cells",
+                Instructions = "In a new sheet put Hello in B3, the code 00123 in C3, the ID 1234567890123456789 in D3 and 10+20 in A5, then save.",
+                Llm = new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "test-model", ApiKey = "" },
+            });
+            Assert.True(result.Outcome == TaskOutcome.Succeeded, $"{result.Outcome}: {result.Summary}");
+
+            WaitFor(() => File.Exists(file) ? ReadContent(file) : "", c => c.Contains("Hello"), seconds: 20);
+            var cells = ReadCells(file);
+            Assert.Equal("Hello", cells.GetValueOrDefault("B3").Text);
+            Assert.Equal("00123", cells.GetValueOrDefault("C3").Text);                // leading zeros kept
+            Assert.Equal("1234567890123456789", cells.GetValueOrDefault("D3").Text);  // all digits kept
+            Assert.Equal("30", cells.GetValueOrDefault("A5").Text);                   // calculated by the sheet...
+            Assert.Equal("of:=10+20", cells.GetValueOrDefault("A5").Formula);         // ...from a formula
+            Assert.Equal(4, cells.Count);                                             // and nothing anywhere else
+        }
+        finally
+        {
+            foreach (var w in SafeList()) if (Path.GetFileName(w.ExecutablePath)?.StartsWith("soffice") == true) KillProcess(w.ProcessId);
+            File.Delete(file);
+        }
+    }
+
+    /// <summary>The non-empty cells of an .ods file's first sheet, by address: their text and formula.</summary>
+    private static Dictionary<string, (string Text, string? Formula)> ReadCells(string ods)
+    {
+        XNamespace table = "urn:oasis:names:tc:opendocument:xmlns:table:1.0", text = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
+        var cells = new Dictionary<string, (string, string?)>();
+        var sheet = XDocument.Parse(ReadContent(ods)).Descendants(table + "table").First();
+        var row = 0;
+        foreach (var r in sheet.Descendants(table + "table-row"))
+        {
+            var rows = (int?)r.Attribute(table + "number-rows-repeated") ?? 1;
+            var column = 0;
+            foreach (var c in r.Elements().Where(e => e.Name == table + "table-cell" || e.Name == table + "covered-table-cell"))
+            {
+                var repeat = (int?)c.Attribute(table + "number-columns-repeated") ?? 1;
+                var value = string.Join("\n", c.Elements(text + "p").Select(p => p.Value));
+                if (value.Length > 0)
+                    cells[$"{(char)('A' + column)}{row + 1}"] = (value, (string?)c.Attribute(table + "formula"));
+                column += repeat;
+            }
+            row += rows;
+        }
+        return cells;
     }
 
     private static string ReadContent(string ods)

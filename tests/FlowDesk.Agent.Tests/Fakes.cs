@@ -79,6 +79,8 @@ internal sealed class ScriptedChatClient(params Func<ChatResponse>[] script) : I
 internal sealed class FakeAgentFactory(IChatClient client, IChatClient? checker = null) : IAgentFactory
 {
     public ChatClientAgentOptions? Options { get; private set; }
+    /// <summary>The options the completion check was created with.</summary>
+    public ChatClientAgentOptions? CheckerOptions { get; private set; }
     public LlmSettings? Llm { get; private set; }
     public IChatClient Checker { get; } = checker ?? new ScriptedChatClient(ScriptedChatClient.Say("CONFIRMED"), ScriptedChatClient.Say("CONFIRMED"),
         ScriptedChatClient.Say("CONFIRMED"), ScriptedChatClient.Say("CONFIRMED"));
@@ -87,7 +89,10 @@ internal sealed class FakeAgentFactory(IChatClient client, IChatClient? checker 
     {
         Llm = llm;
         if (options.ChatOptions?.Tools is null or { Count: 0 })
+        {
+            CheckerOptions = options;
             return new ChatClientAgent(Checker, options);
+        }
         Options = options;
         return new ChatClientAgent(client, options);
     }
