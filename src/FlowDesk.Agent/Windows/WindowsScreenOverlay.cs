@@ -161,7 +161,13 @@ public sealed class WindowsScreenOverlay : IScreenOverlay, IDisposable
                 return new IntPtr(Native.HTTRANSPARENT); // never take the mouse
             case Native.WM_DISPLAYCHANGE:
             case Native.WM_DPICHANGED:
-                if (_visible) Render(); // resolution or scaling changed: redraw at the new size
+                // Resolution or scaling changed: redraw at the new size. An error must not leave this
+                // window procedure: Windows would end the whole process.
+                if (_visible)
+                {
+                    try { Render(); }
+                    catch (Exception ex) { _logger.LogWarning(ex, "Could not redraw the screen frame after a display change"); }
+                }
                 return IntPtr.Zero;
             case Native.WM_DESTROY:
                 Native.PostQuitMessage(0);

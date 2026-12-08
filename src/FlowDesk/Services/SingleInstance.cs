@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+
 namespace FlowDesk.Services;
 
 /// <summary>
@@ -47,7 +49,11 @@ public sealed class SingleInstance : IDisposable
         {
             var handles = new WaitHandle[] { _showEvent, _cts.Token.WaitHandle };
             while (WaitHandle.WaitAny(handles) == 0)
-                onShowRequested();
+            {
+                // An error on this thread would end the app: a failed request to show the window must not.
+                try { onShowRequested(); }
+                catch (Exception ex) { AppLogging.For<SingleInstance>().LogWarning(ex, "Could not show the window for a second launch"); }
+            }
         }) { IsBackground = true, Name = "FlowDesk show-window listener" };
         thread.Start();
     }
