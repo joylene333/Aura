@@ -172,6 +172,28 @@ public class SocketAgentHostTests
     }
 
     [Fact]
+    public async Task A_window_handler_that_throws_does_not_stop_the_task_from_reporting_its_result()
+    {
+        await using var server = await FakeSocketServer.StartAsync();
+        var model = new ScriptedChatClient(
+            ScriptedChatClient.Call("click", new() { ["x"] = 5, ["y"] = 5 }),
+            ScriptedChatClient.Call("task_complete", new() { ["summary"] = "Done." }));
+        await using var host = Host(server, model);
+        host.TaskStarted += _ => throw new InvalidOperationException("window failed");
+        host.ProgressReported += _ => throw new InvalidOperationException("window failed");
+        host.TaskFinished += _ => throw new InvalidOperationException("window failed");
+        host.ConnectionStateChanged += (_, _) => throw new InvalidOperationException("window failed");
+        await host.StartAsync();
+        await server.NextAsync(AgentSocketProtocol.MessageTypes.Hello);
+
+        await server.SendAsync(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.Start, Task = Task() });
+
+        var result = await server.NextAsync(AgentSocketProtocol.MessageTypes.Result);
+        Assert.Equal(TaskOutcome.Succeeded, result.Result!.Outcome);
+        Assert.Null(host.CurrentTask); // not stuck as busy
+    }
+
+    [Fact]
     public async Task Progress_frames_carry_thoughts_actions_and_screenshots_in_order()
     {
         await using var server = await FakeSocketServer.StartAsync();

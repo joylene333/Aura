@@ -74,11 +74,7 @@ public partial class App : Application
             };
             // Log an error in the window and keep FlowDesk running: one failed update of the window must
             // not end the app (and with it a task the user is watching in the chat).
-            Dispatcher.UIThread.UnhandledException += (_, e) =>
-            {
-                _log.LogCritical(e.Exception, "Unhandled error in the window; FlowDesk keeps running");
-                e.Handled = true;
-            };
+            CrashGuard.AttachToWindow();
 
             _ = _runtime.ApplyAsync(settings);
         }

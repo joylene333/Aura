@@ -303,6 +303,16 @@ window, the screen frame, a menu or a settings command is logged and FlowDesk ke
 task ends only that task, which reports it to the chat as failed. If the log simply stops, the process was
 ended below .NET (Windows Event Viewer, Application log, has the details).
 
+All of this is set up in one place, `CrashGuard` (in the app), with `Guard` (in the agent library) for code that
+must not end the process: the frame's thread, and the handlers of the task and connection events, so a failing
+window update cannot stop a task from reporting its result. Some failures .NET lets no code survive: an exception
+that leaves a thread, an access violation, `ExecutionEngineException`, a stack overflow. For those FlowDesk starts
+again by itself, in the tray, with `--restarted-after-crash`: it starts a new copy when it sees the error, and
+Windows restarts it after a native crash (`RegisterApplicationRestart`, once FlowDesk has run for a minute). It
+gives up after 3 restarts in 10 minutes (`%LocalAppData%\FlowDesk\restarts.txt`), so a fault at start-up cannot
+loop, and it never restarts while a debugger is attached. A task that was running when FlowDesk crashed is lost;
+the chat shows it as failed when the computer drops off.
+
 ```
 2026-12-07 10:42:13.512 +01:00 [INF] SocketAgentHost: Received task 7f3a… (anthropic claude-opus-5-5)
 2026-12-07 10:42:13.530 +01:00 [INF] ComputerUseAgent (task 7f3a…): Task started: anthropic model claude-opus-5-5, … Instructions [212 characters]. Data [96 characters]

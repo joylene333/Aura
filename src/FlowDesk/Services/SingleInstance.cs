@@ -21,12 +21,19 @@ public sealed class SingleInstance : IDisposable
     }
 
     /// <summary>Returns null if another instance owns the session (and asks it to show itself).</summary>
-    public static SingleInstance? TryAcquire()
+    /// <param name="waitForPrevious">How long to wait for another instance to end first (after a crash it may
+    /// still be closing). Zero: do not wait.</param>
+    public static SingleInstance? TryAcquire(TimeSpan waitForPrevious = default)
     {
         if (!OperatingSystem.IsWindows())
             return new SingleInstance(null, null);
 
         var mutex = new Mutex(initiallyOwned: true, MutexName, out var createdNew);
+        if (!createdNew && waitForPrevious > TimeSpan.Zero)
+        {
+            try { createdNew = mutex.WaitOne(waitForPrevious); }
+            catch (AbandonedMutexException) { createdNew = true; } // the crashed instance ended without releasing it
+        }
         if (!createdNew)
         {
             mutex.Dispose();

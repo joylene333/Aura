@@ -370,12 +370,12 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
 
     private async Task RunTaskAsync(ComputerUseTaskRequest request, RunningTask running, CancellationToken ct)
     {
-        TaskStarted?.Invoke(running);
+        Guard.Raise(TaskStarted, running, _logger, "Showing that the task started");
         SendStatus();
 
         var progress = new InlineProgress<TaskProgress>(p =>
         {
-            ProgressReported?.Invoke(p);
+            Guard.Raise(ProgressReported, p, _logger, "Showing the task's progress");
             // Screenshots are only useful live; do not queue them up while offline.
             if (p.Kind == ProgressKind.Screenshot && State != ConnectionState.Connected) return;
             Enqueue(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.Progress, Progress = p });
@@ -399,7 +399,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
             _currentCts = null;
         }
 
-        TaskFinished?.Invoke(result);
+        Guard.Raise(TaskFinished, result, _logger, "Showing the task's result");
         Enqueue(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.Result, Result = result });
         SendStatus();
     }
@@ -408,7 +408,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
     {
         var pending = new PendingQuestion(request);
         _pending[request.RequestId] = pending;
-        WaitingForUser?.Invoke(request);
+        Guard.Raise(WaitingForUser, request, _logger, "Showing the question");
         try
         {
             Enqueue(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.InputRequest, Request = request });
@@ -419,7 +419,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
         finally
         {
             _pending.TryRemove(request.RequestId, out _);
-            WaitingForUser?.Invoke(null);
+            Guard.Raise(WaitingForUser, (UserInputRequest?)null, _logger, "Clearing the question");
         }
     }
 
@@ -449,7 +449,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
                 "Connection {State}: {Message}", state, message ?? "");
         State = state;
         StateMessage = message;
-        ConnectionStateChanged?.Invoke(state, message);
+        Guard.Raise(ConnectionStateChanged, state, message, _logger, "Showing the connection state");
     }
 
     public async ValueTask DisposeAsync()

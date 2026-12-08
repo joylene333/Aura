@@ -12,10 +12,13 @@ internal sealed class Program
     public static int Main(string[] args)
     {
         AppLogging.Start();
+        CrashGuard.Install(args);
         var log = AppLogging.For<Program>();
         try
         {
-            var instance = SingleInstance.TryAcquire();
+            // Started again after a crash: the crashed copy may still be closing, so wait for it.
+            var instance = SingleInstance.TryAcquire(
+                args.Contains(CrashGuard.RestartFlag) ? TimeSpan.FromSeconds(20) : TimeSpan.Zero);
             if (instance is null)
             {
                 log.LogInformation("FlowDesk is already running in this Windows session; asked it to show its window");
