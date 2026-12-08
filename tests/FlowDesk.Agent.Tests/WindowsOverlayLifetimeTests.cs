@@ -11,6 +11,7 @@ public sealed class WindowsDesktopFactAttribute : FactAttribute
     }
 }
 
+[System.Runtime.Versioning.SupportedOSPlatform("windows10.0")]
 public class WindowsOverlayLifetimeTests
 {
     /// <summary>
@@ -21,8 +22,6 @@ public class WindowsOverlayLifetimeTests
     [WindowsDesktopFact]
     public void A_frame_made_after_another_was_closed_shows_and_hides()
     {
-        if (!OperatingSystem.IsWindowsVersionAtLeast(10)) return;
-
         var first = new WindowsScreenOverlay(OverlayColor.Green);
         first.Show(OverlayState.Working());
         WaitUntil(() => first.IsShown);

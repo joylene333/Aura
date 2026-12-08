@@ -43,17 +43,8 @@ public static class AppLogging
             return;
         }
 
+        // Errors nothing else handled are logged (and FlowDesk restarted if it must end) by CrashGuard.
         var log = For("FlowDesk");
-        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-        {
-            log.LogCritical(e.ExceptionObject as Exception, "FlowDesk crashed");
-            _provider?.Flush(TimeSpan.FromSeconds(2));
-        };
-        TaskScheduler.UnobservedTaskException += (_, e) =>
-        {
-            log.LogError(e.Exception, "A background operation failed and nothing handled the error");
-            e.SetObserved();
-        };
 
         log.LogInformation("FlowDesk {Version} starting on {OS} ({Architecture}), .NET {Runtime}, process {ProcessId}{Elevated}",
             Agent.Hosting.AgentInfo.Version, RuntimeInformation.OSDescription, RuntimeInformation.OSArchitecture,
@@ -74,6 +65,9 @@ public static class AppLogging
     }
 
     /// <summary>Writes everything still queued and closes the file.</summary>
+    /// <summary>Writes what is queued to the file, waiting at most <paramref name="timeout"/>.</summary>
+    public static void Flush(TimeSpan timeout) => _provider?.Flush(timeout);
+
     public static void Stop()
     {
         For("FlowDesk").LogInformation("FlowDesk stopped");

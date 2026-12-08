@@ -49,8 +49,7 @@ public sealed class WindowsScreenOverlay : IScreenOverlay, IDisposable
     {
         _color = color;
         _logger = logger ?? NullLogger<WindowsScreenOverlay>.Instance;
-        _thread = new Thread(Run) { IsBackground = true, Name = "FlowDesk overlay" };
-        _thread.SetApartmentState(ApartmentState.STA);
+        _thread = Guard.CreateThread("FlowDesk overlay", Run, _logger, singleThreadedApartment: true);
         _thread.Start();
         _ready.Wait(TimeSpan.FromSeconds(5));
     }
