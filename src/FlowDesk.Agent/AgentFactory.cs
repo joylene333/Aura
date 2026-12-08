@@ -22,6 +22,7 @@ public sealed class AgentFactory : IAgentFactory
         if (string.IsNullOrWhiteSpace(llm.ApiKey) && provider != LlmProviders.OpenAICompatible)
             throw new ArgumentException("The task did not include an API key.");
         if (string.IsNullOrWhiteSpace(llm.Model)) throw new ArgumentException("The task did not include a model.");
+        if (ModelLooksLikeAddress(llm) is { } misplaced) throw new ArgumentException(misplaced);
 
         options.ChatOptions ??= new();
         options.ChatOptions.ModelId = llm.Model;
@@ -54,6 +55,23 @@ public sealed class AgentFactory : IAgentFactory
         if (!string.IsNullOrWhiteSpace(endpoint))
             clientOptions.Endpoint = new Uri(endpoint);
         return new OpenAIClient(new ApiKeyCredential(apiKey), clientOptions);
+    }
+
+    /// <summary>
+    /// A model name never contains a scheme, so "http://host:8013/v1" in it is the server's address put in the wrong
+    /// box: say so plainly instead of failing on the missing base URL.
+    /// </summary>
+    internal static string? ModelLooksLikeAddress(LlmSettings llm)
+    {
+        if (!llm.Model.Contains("://", StringComparison.Ordinal)) return null;
+        var shown = Uri.TryCreate(llm.Model.Trim(), UriKind.Absolute, out var uri)
+            ? $"{uri.Scheme}://{uri.Authority}{uri.AbsolutePath}".TrimEnd('/')
+            : "a web address";
+        return string.IsNullOrWhiteSpace(llm.Endpoint)
+            ? $"The model name is set to a web address ({shown}) and the base URL is empty. On the server, put the address in " +
+              "Base URL on the admin page (or FLOWDESK_LLM_ENDPOINT) and the model's name, as the server's /v1/models lists it, in Model (or FLOWDESK_LLM_MODEL)."
+            : $"The model name is set to a web address ({shown}). On the server, enter the model's name instead, as the server's " +
+              "/v1/models lists it, in Model on the admin page (or FLOWDESK_LLM_MODEL).";
     }
 
     /// <summary>Sent when an OpenAI-compatible server needs no key; the client library requires one.</summary>

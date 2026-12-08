@@ -57,6 +57,41 @@ def set_llm_settings(settings: LlmSettings | None) -> None:
         _current = settings
 
 
+def looks_like_url(value: str | None) -> bool:
+    """A model name never contains a scheme: a value like http://host:port/v1 is a server address."""
+    return "://" in (value or "")
+
+
+def _shown_address(value: str) -> str:
+    """The address without any user name, password, query or fragment, for messages."""
+    try:
+        parts = urlsplit(value.strip())
+        host = parts.hostname or ""
+        port = f":{parts.port}" if parts.port else ""
+        return f"{parts.scheme}://{host}{port}{parts.path}" if host else "a web address"
+    except ValueError:
+        return "a web address"
+
+
+def llm_settings_problem(llm: dict) -> str | None:
+    """What is wrong with FlowDesk's model settings before a task is sent, in words for the user; None if nothing."""
+    model = str(llm.get("model") or "")
+    endpoint = str(llm.get("endpoint") or "")
+    provider = str(llm.get("provider") or "")
+    if looks_like_url(model):
+        where = ("the Model box on the admin page (/flowdesk/), or FLOWDESK_LLM_MODEL in the server's environment")
+        if not endpoint:
+            return (f"FlowDesk's model name is set to a web address ({_shown_address(model)}) and its base URL is empty. "
+                    "Put the address in Base URL on the admin page (/flowdesk/), or in FLOWDESK_LLM_ENDPOINT, and the "
+                    f"model's name (for example qwen2.5-vl:7b, as the server's /v1/models lists it) in {where}.")
+        return (f"FlowDesk's model name is set to a web address ({_shown_address(model)}). Enter the model's name instead "
+                f"(for example qwen2.5-vl:7b, as the server's /v1/models lists it) in {where}.")
+    if provider == OPENAI_COMPATIBLE and not endpoint:
+        return ("FlowDesk's model is on an OpenAI-compatible server, but its base URL is empty. Enter it as Base URL on "
+                "the admin page (/flowdesk/), or set FLOWDESK_LLM_ENDPOINT, for example http://localhost:11434/v1.")
+    return None
+
+
 def current_llm_settings(config: FlowDeskConfig) -> dict:
     """The model for the next task: the one entered on the page, otherwise the environment's."""
     entered = _current
@@ -73,6 +108,9 @@ def validate(body: dict, current: LlmSettings | None) -> tuple[LlmSettings | Non
     model = str(body.get("model") or "").strip()
     if not model or len(model) > 200:
         return None, "Enter the model name, for example gpt-4.1 or qwen2.5-vl:7b."
+    if looks_like_url(model):
+        return None, ("The model name looks like a web address. Put the address in Base URL, and the model's name "
+                      "(for example qwen2.5-vl:7b, as the server's /v1/models lists it) in Model.")
 
     endpoint = str(body.get("endpoint") or "").strip()
     try:

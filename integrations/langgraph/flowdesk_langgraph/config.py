@@ -83,6 +83,15 @@ class FlowDeskConfig:
             logger.warning(
                 "FLOWDESK_SIGNING_KEY is not set: using a random key, so screenshot links only work in this process."
             )
+        model, endpoint = (env("LLM_MODEL") or "claude-opus-5-5").strip(), env("LLM_ENDPOINT")
+        if "://" in model:
+            logger.warning(
+                "FLOWDESK_LLM_MODEL is set to a web address%s. Put the server's address in FLOWDESK_LLM_ENDPOINT and the "
+                "model's name (as the server's /v1/models lists it) in FLOWDESK_LLM_MODEL; tasks will fail until then.",
+                "" if endpoint else " and FLOWDESK_LLM_ENDPOINT is empty")
+        elif provider == "openai-compatible" and not endpoint:
+            logger.warning("FLOWDESK_LLM_PROVIDER is openai-compatible but FLOWDESK_LLM_ENDPOINT is empty: set the server's "
+                           "base URL there, or enter FlowDesk's model on the admin page.")
         return FlowDeskConfig(
             public_url=(env("PUBLIC_URL") or "http://localhost:2024").rstrip("/"),
             device_url=env("DEVICE_URL").rstrip("/"),
@@ -91,9 +100,9 @@ class FlowDeskConfig:
             admin_token=env("ADMIN_TOKEN"),
             redis_url=_redis_url(),
             llm_provider=provider,
-            llm_model=(env("LLM_MODEL") or "claude-opus-5-5").strip(),
+            llm_model=model,
             llm_api_key=env("LLM_API_KEY") or os.getenv(_API_KEY_FALLBACKS.get(provider, ""), ""),
-            llm_endpoint=env("LLM_ENDPOINT"),
+            llm_endpoint=endpoint,
         )
 
     def socket_url(self) -> str:

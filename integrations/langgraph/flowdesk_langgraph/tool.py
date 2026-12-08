@@ -33,7 +33,7 @@ from .broker import Broker, get_broker
 from .card import COMPONENT_NAME, Card
 from .config import FlowDeskConfig, get_config
 from .screenshots import screenshot_url
-from .settings import current_llm_settings
+from .settings import current_llm_settings, llm_settings_problem
 from .watchdog import GONE, check_task, dispatched_event, is_waiting
 
 logger = logging.getLogger("flowdesk_langgraph")
@@ -326,7 +326,9 @@ def create_run_on_desktop_tool(
                 request = {k: v for k, v in request.items() if v is not None}
                 llm_settings = request["llm"]
                 key_optional = llm_settings.get("provider") == "openai-compatible" and llm_settings.get("endpoint")
-                if not llm_settings.get("apiKey") and not key_optional:
+                if problem := llm_settings_problem(llm_settings):
+                    await broker.append_event(task_id, {"type": "error", "message": problem})
+                elif not llm_settings.get("apiKey") and not key_optional:
                     await broker.append_event(task_id, {"type": "error", "message":
                         "No model is set up for FlowDesk. Enter one on this server's admin page (/flowdesk/), or set FLOWDESK_LLM_API_KEY."})
                 elif not await broker.send_to_device(device_id, {"type": p.START, "task": request}):
