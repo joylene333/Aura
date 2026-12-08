@@ -30,12 +30,14 @@ public sealed class ComputerUseAgent(
     IUiAutomation? uiAutomation = null,
     IWindowGuard? windowGuard = null,
     ISessionRecorder? recorder = null,
-    IApplicationWindows? applicationWindows = null)
+    IApplicationWindows? applicationWindows = null,
+    IFocusReader? focusReader = null)
 {
     private readonly ComputerUseOptions _options = options ?? new ComputerUseOptions();
     private readonly IScreenOverlay _overlay = overlay ?? NullScreenOverlay.Instance;
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger<ComputerUseAgent>.Instance;
     private readonly IComputer _computer = new LoggedComputer(computer, (ILogger?)logger ?? NullLogger<ComputerUseAgent>.Instance);
+    private readonly IFocusReader? _focus = (options ?? new ComputerUseOptions()).ReadFocus ? focusReader : null;
 
     private const string OldScreenshotNote = "[Earlier screenshot removed to save space.]";
     private const string PlanHeading = "Your plan so far:";
@@ -193,7 +195,8 @@ public sealed class ComputerUseAgent(
                         windowLimit: windowGuard?.AllowedNames,
                         canSwitch: applicationWindows is not null,
                         completionCheck: _options.VerifyCompletion,
-                        platform: _options.Platform),
+                        platform: _options.Platform,
+                        focusReadback: _focus is not null),
                     Tools = tools.Create(),
                     // One action per turn: the model must see the result before acting again.
                     AllowMultipleToolCalls = false,
@@ -378,6 +381,13 @@ public sealed class ComputerUseAgent(
     {
         var contents = new List<AIContent> { Screenshot(scaler, report, recording, step) };
 
+        if (tools.TakeCloseUp() is { } closeUp)
+        {
+            contents.Add(new TextContent(closeUp.Caption));
+            contents.Add(new DataContent(closeUp.Png, "image/png"));
+            recording.Event(step, "zoom", closeUp.Caption);
+        }
+
         tools.Controls = null;
         if (_options.UseControlList && uiAutomation is not null)
         {
@@ -393,11 +403,39 @@ public sealed class ComputerUseAgent(
             }
         }
 
+        if (FocusLine(scaler) is { } focus)
+        {
+            contents.Add(new TextContent(focus));
+            recording.Event(step, "focus", focus);
+        }
+
         if (tools.Apps.Status() is { } status)
             contents.Add(new TextContent(status));
         if (tools.Plan is { } plan)
             contents.Add(new TextContent($"{PlanHeading}\n{plan}"));
         return contents;
+    }
+
+    /// <summary>
+    /// Which control has the keyboard focus and its value, as the model reads it; null when there is no reader, the
+    /// focus is in FlowDesk itself, or it could not be read in time. Values are not written to the log.
+    /// </summary>
+    private string? FocusLine(ScreenScaler scaler)
+    {
+        if (_focus is null) return null;
+        try
+        {
+            var timer = Stopwatch.StartNew();
+            var focused = _focus.Read(_options.FocusReadTimeout);
+            if (focused is null || focused.ProcessId == Environment.ProcessId) return null;
+            _logger.LogDebug("Read the keyboard focus ({Role}) in {Ms:0} ms", focused.Role, timer.Elapsed.TotalMilliseconds);
+            return FocusDescription.Format(focused, scaler, _options.Platform);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not read the keyboard focus");
+            return null;
+        }
     }
 
     /// <summary>Asks the model, retrying when the provider has a temporary problem (rate limit, overload, network).</summary>
@@ -447,6 +485,14 @@ public sealed class ComputerUseAgent(
         the task said to close it.
         """;
 
+    /// <summary>Added to the check's instructions when FlowDesk can read the keyboard focus.</summary>
+    private const string FocusCheckInstructions = """
+
+        FlowDesk may also say which control has the keyboard focus now and its value (from Windows, not the
+        screenshot). That comes from the computer, not from the agent: use it like the screen, for example to read
+        a value or a cell address that is too small to make out.
+        """;
+
     /// <summary>
     /// The evaluator step: a separate model call, without tools or the agent's history, looks at a fresh
     /// screenshot and says whether the task is done. A failed or unclear check does not hold the task up.
@@ -459,10 +505,15 @@ public sealed class ComputerUseAgent(
         {
             var shot = CaptureScreen();
             recording.Screenshot(step, shot);
+            var focus = FocusLine(scaler);
             var checker = agentFactory.Create(request.Llm, new ChatClientAgentOptions
             {
                 Name = "FlowDeskCheck",
-                ChatOptions = new ChatOptions { Instructions = PlatformText.For(_options.Platform, CheckInstructions), MaxOutputTokens = 1_000 },
+                ChatOptions = new ChatOptions
+                {
+                    Instructions = PlatformText.For(_options.Platform, _focus is null ? CheckInstructions : CheckInstructions + FocusCheckInstructions),
+                    MaxOutputTokens = 1_000,
+                },
             });
             var data = DescribeData(request.Data) ?? "(none)";
             var planText = plan is null ? "" : "The agent's plan\n" + plan + "\n\n";
@@ -472,6 +523,7 @@ public sealed class ComputerUseAgent(
                 new TextContent(
                     $"Task\n{request.Instructions.Trim()}\n\nData (JSON)\n{data}\n\n" +
                     (applications is null ? "" : PlatformText.For(_options.Platform, "FlowDesk sees (from Windows, not the screenshot): ") + $"{applications}\n\n") +
+                    (focus is null ? "" : $"{focus}\n\n") +
                     (proofs.Count == 0 ? "The agent kept no proof screens." : "Proof screens the agent kept when it saw the work saved:")),
             };
             for (var i = 0; i < proofs.Count; i++)
@@ -596,6 +648,8 @@ public sealed class ComputerUseAgent(
                     message.Contents[i] = new TextContent("[Earlier copy of your plan removed.]");
                 else if (message.Contents[i] is TextContent { Text: var status } && status.StartsWith(ApplicationSwitcher.StatusHeading, StringComparison.Ordinal))
                     message.Contents[i] = new TextContent("[Earlier application status removed.]");
+                else if (message.Contents[i] is TextContent { Text: var focus } && focus.StartsWith(FocusDescription.Prefix, StringComparison.Ordinal))
+                    message.Contents[i] = new TextContent("[Earlier keyboard focus removed.]");
             }
         }
 

@@ -128,6 +128,7 @@ unresponsive application just means no list for that step, and the model uses th
 | `type_text(text, x?, y?, clearFirst?)` | Optionally click a field, optionally select its content, then type (Unicode-safe) |
 | `press_keys(keys, repeat)` | Chords such as `ctrl+s`, `shift+tab`, `alt+f4`, `enter` |
 | `scroll`, `drag`, `move_mouse`, `wait` | The rest of a person's mouse and patience |
+| `zoom(x, y, width, height)` | Shows a close-up of part of the screen at full resolution with the next screenshot, to read small text or digits (no action on the computer) |
 | `open_application(name)` | Open an application by name (installed, mapped on the admin page, or listed in FlowDesk's settings) and bring its window to the front; one that is already open is brought forward instead of started again |
 | `switch_to_application(name)` | Bring an open application's window back to the front, instead of clicking the taskbar (Windows) |
 | `update_plan(plan)` | Writes or updates the model's plan (no action on the computer) |
@@ -140,6 +141,46 @@ selects the content and types; for `select_option` it types the entry and presse
 told what happened so it can check the result on the next screenshot. Applications with no usable tree
 at all (some custom-drawn or Citrix-published ones) get no list, and the model works from the screenshot
 alone, as before.
+
+### The keyboard focus, read back
+
+After every step FlowDesk also asks the system which control has the keyboard focus and what it holds, and adds one
+line to the observation:
+
+```
+Keyboard focus (from Windows, not the screenshot): item "B3" (row 3, column 2, B in a spreadsheet), value "00123", at (140, 160)
+```
+
+The model is told to check, before typing, that the focus is in the field or cell it means and, after typing, that
+it holds the value exactly as given, and to trust this line over the screenshot where they disagree. It is how a
+value typed into the wrong cell, or changed by the application (lost leading zeros, a number turned into a date), is
+caught at the step it happens rather than at the end. The completion check gets the same line, read when it looks at
+the screen.
+
+The line comes from the system's accessibility interface, so it works the same in every application that supports
+accessibility, with nothing specific to one application: `IFocusReader`, with `WindowsFocusReader` (UI Automation:
+the focused element, its value or MSAA value, and the GridItem row and column of a cell), `MacFocusReader` (the
+Accessibility API: `AXFocusedUIElement`, its value, and the row and column index range of a cell, or the single
+selected cell of a focused table) and `LinuxFocusReader` (AT-SPI). Values are cut to 200 characters on one line,
+password fields are never read, nothing is said when the focus is in FlowDesk itself or cannot be read (an
+application without accessibility support, or one too slow: reading has a 500 ms limit), and older focus lines are
+removed from the history like older control lists. Values do not go to the log. `ComputerUseOptions.ReadFocus`
+turns it off.
+
+On Linux, libatspi is not thread-safe and delivers events through a GLib main loop, so `LinuxFocusReader` runs all
+of its calls on one thread of its own with its own GLib context. It listens for focus changes and for tables naming
+their current item, because a spreadsheet announces its current cell that way rather than in the tree (a sheet has
+millions of cells). When no event has named the focus, it searches the active window for the innermost focused
+control. Applications only describe themselves while the desktop's accessibility support is on, so it sets
+`org.a11y.Status.IsEnabled` at start, as screen readers do.
+
+### Close-ups
+
+Screenshots are scaled to about 1280x800, so on a large screen small text, digits and a cell's address can be hard
+to make out. The model is told never to guess at a value it cannot read, and to call `zoom` on that area: FlowDesk
+captures the screen at full resolution, crops the area and enlarges it (up to four times, and to no more than the
+size of a screenshot), and sends it with the next screenshot, saying that positions in it are not screenshot
+coordinates. It ends the turn like an action, so the close-up arrives at once, but does not count as one.
 
 FlowDesk deliberately has no "run a command" or browser tier: the PC's only route to the business system is
 the application itself, so every change goes through the same screens and validation a person uses.
@@ -424,6 +465,7 @@ same interfaces, chosen by `AgentRuntime` at start-up:
 | `IApplicationWindows` | Window enumeration, `SetForegroundWindow` | Window server list; the Accessibility API raises and un-minimises a window, `open` as fallback | The window manager's client list (EWMH); activation requested as a panel does, input focus as fallback |
 | `IWindowGuard` (window limit) | Window under the point, its process and parent processes | The same, with the application identified by its bundle so its helper programs count as part of it. The menu bar belongs to the frontmost application. | The topmost window under the point, through the window manager's frame to the application window; its process from the X server (XRes), which also gives the real process inside a sandbox. Parent processes up to five levels count, so a launcher script's or Flatpak's program belongs to the application it started. |
 | `IUiAutomation` (control list) | UI Automation | Not yet: the Mac works from screenshots | Not yet (AT-SPI would be the counterpart) |
+| `IFocusReader` (keyboard focus) | UI Automation | The Accessibility API | AT-SPI, on a thread with its own GLib main loop |
 | `IScreenOverlay` (frame) | Layered window | Not yet | Not yet |
 | Token storage, start at sign-in | DPAPI, the `Run` registry key | The login Keychain, a launch agent | The desktop's keyring (libsecret), else the owner-only settings file; an XDG autostart entry |
 

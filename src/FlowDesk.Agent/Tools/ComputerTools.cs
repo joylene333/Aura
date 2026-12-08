@@ -75,6 +75,7 @@ internal sealed class ComputerTools(
             AIFunctionFactory.Create(TypeText, "type_text"),
             AIFunctionFactory.Create(PressKeys, "press_keys"),
             AIFunctionFactory.Create(Wait, "wait"),
+            AIFunctionFactory.Create(Zoom, "zoom"),
             AIFunctionFactory.Create(TaskComplete, "task_complete"),
             AIFunctionFactory.Create(TaskFailed, "task_failed"),
             AIFunctionFactory.Create(UpdatePlan, "update_plan"),
@@ -281,6 +282,56 @@ internal sealed class ComputerTools(
         _log.LogInformation("Wait {Seconds}s", seconds);
         await Task.Delay(TimeSpan.FromSeconds(seconds), cancellationToken);
         return await End($"Waited {seconds}s", cancellationToken, countsAsAction: false);
+    }
+
+    /// <summary>The smallest area zoom accepts, in screenshot pixels: smaller ones show too little to read.</summary>
+    public const int MinZoomSize = 8;
+
+    /// <summary>A close-up is enlarged at most this much, and to no more than about the size of a screenshot.</summary>
+    public const double MaxZoomFactor = 4;
+
+    [Description("Shows a close-up of part of the screen at full resolution, enlarged, with the next screenshot. Use it when " +
+                 "text, digits, a cell address or a small control are too small to read for sure in the screenshot. Give the " +
+                 "area in screenshot pixels. It does not act on the computer.")]
+    private async Task<string> Zoom(
+        [Description("X of the area's top-left corner, in screenshot pixels.")] int x,
+        [Description("Y of the area's top-left corner, in screenshot pixels.")] int y,
+        [Description("Width of the area in screenshot pixels, at least 8. A small area gives the sharpest close-up.")] int width,
+        [Description("Height of the area in screenshot pixels, at least 8.")] int height,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Begin(out var stop)) return stop;
+        if (width < MinZoomSize || height < MinZoomSize)
+            return Refuse("zoom", $"The area is too small: give at least {MinZoomSize}x{MinZoomSize} screenshot pixels. Nothing was shown.");
+        if (!scaler.IsInScaledBounds(x, y) || scaler.ToPhysical(x, y, width, height) is not { } area)
+            return Refuse("zoom", $"({x}, {y}) is outside the screenshot ({scaler.Scaled.Width}x{scaler.Scaled.Height}). Nothing was shown.");
+
+        var shot = (captureScreen ?? computer.CaptureScreen)();
+        var part = ImageEncoder.Crop(shot, area);
+        var factor = Math.Min(MaxZoomFactor, Math.Min(scaler.Scaled.Width / (double)part.Size.Width, scaler.Scaled.Height / (double)part.Size.Height));
+        factor = Math.Max(factor, 1);
+        var size = new ScreenSize(Math.Max(1, (int)Math.Round(part.Size.Width * factor)), Math.Max(1, (int)Math.Round(part.Size.Height * factor)));
+        // The area as the model asked for it, clipped to the screenshot, and how much larger it now looks.
+        var w = Math.Min(width, scaler.Scaled.Width - x);
+        var h = Math.Min(height, scaler.Scaled.Height - y);
+        var shown = size.Width / (double)w;
+        CloseUp = new CloseUpImage(
+            $"Close-up of the area at ({x}, {y}), {w}x{h} screenshot pixels, enlarged about {shown:0.#} times. Positions in the " +
+            "close-up are not screenshot coordinates: aim clicks with the screenshot.",
+            ImageEncoder.ToPng(part, size));
+        _log.LogInformation("Zoom on ({X}, {Y}) {Width}x{Height}", x, y, w, h);
+        return await End($"Zoomed in on ({x}, {y}), {w}x{h}", cancellationToken, countsAsAction: false);
+    }
+
+    /// <summary>The close-up zoom made, waiting to be shown with the next screenshot.</summary>
+    public CloseUpImage? CloseUp { get; private set; }
+
+    /// <summary>The waiting close-up, once: it goes with one screenshot only.</summary>
+    public CloseUpImage? TakeCloseUp()
+    {
+        var closeUp = CloseUp;
+        CloseUp = null;
+        return closeUp;
     }
 
     private async Task<string> OpenApplication(
@@ -650,3 +701,6 @@ internal sealed class ComputerTools(
 
 /// <summary>A screen the model noted as showing the work saved, as a PNG at the size the model sees.</summary>
 internal sealed record SavedProof(string What, byte[] Png);
+
+/// <summary>A close-up of part of the screen, as a PNG, with the words that go with it.</summary>
+internal sealed record CloseUpImage(string Caption, byte[] Png);

@@ -33,6 +33,21 @@ public sealed class ScreenScaler
         return new ScreenPoint(Math.Clamp(px, 0, Physical.Width - 1), Math.Clamp(py, 0, Physical.Height - 1));
     }
 
+    /// <summary>
+    /// An area given in screenshot coordinates, in physical pixels, clipped to the screen. Null when nothing of it
+    /// is on the screen.
+    /// </summary>
+    public ScreenRect? ToPhysical(int x, int y, int width, int height)
+    {
+        var fx = Physical.Width / (double)Scaled.Width;
+        var fy = Physical.Height / (double)Scaled.Height;
+        var left = Math.Clamp((int)Math.Floor(x * fx), 0, Physical.Width);
+        var top = Math.Clamp((int)Math.Floor(y * fy), 0, Physical.Height);
+        var right = Math.Clamp((int)Math.Ceiling((x + (double)width) * fx), 0, Physical.Width);
+        var bottom = Math.Clamp((int)Math.Ceiling((y + (double)height) * fy), 0, Physical.Height);
+        return right > left && bottom > top ? new ScreenRect(left, top, right - left, bottom - top) : null;
+    }
+
     public ScreenPoint ToScaled(ScreenPoint physical) => new(
         (int)Math.Round(physical.X * (Scaled.Width / (double)Physical.Width)),
         (int)Math.Round(physical.Y * (Scaled.Height / (double)Physical.Height)));

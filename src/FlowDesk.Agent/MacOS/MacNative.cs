@@ -75,6 +75,14 @@ internal static class MacNative
     [DllImport(ApplicationServices)] public static extern int AXUIElementSetAttributeValue(IntPtr element, IntPtr attribute, IntPtr value);
     [DllImport(ApplicationServices)] public static extern int AXUIElementPerformAction(IntPtr element, IntPtr action);
     [DllImport(ApplicationServices)] public static extern int AXUIElementGetPid(IntPtr element, out int pid);
+    [DllImport(ApplicationServices)] public static extern int AXUIElementSetMessagingTimeout(IntPtr element, float seconds);
+    [DllImport(ApplicationServices)] public static extern nuint AXValueGetTypeID();
+    [DllImport(ApplicationServices)] [return: MarshalAs(UnmanagedType.U1)] public static extern bool AXValueGetValue(IntPtr value, int type, out CGPoint point);
+    [DllImport(ApplicationServices)] [return: MarshalAs(UnmanagedType.U1)] public static extern bool AXValueGetValue(IntPtr value, int type, out CGSize size);
+    [DllImport(ApplicationServices)] [return: MarshalAs(UnmanagedType.U1)] public static extern bool AXValueGetValue(IntPtr value, int type, out CFRange range);
+
+    /// <summary>AXValueType: what an AXValue holds.</summary>
+    public const int AXValueCGPoint = 1, AXValueCGSize = 2, AXValueCFRange = 4;
 
     // ---- processes -----------------------------------------------------------------------------
 
@@ -94,6 +102,7 @@ internal static class MacNative
     public const int NumberSInt64 = 4, NumberDouble = 13;
 
     [DllImport(CoreFoundation)] public static extern void CFRelease(IntPtr value);
+    [DllImport(CoreFoundation)] public static extern IntPtr CFRetain(IntPtr value);
     [DllImport(CoreFoundation)] public static extern nuint CFGetTypeID(IntPtr value);
     [DllImport(CoreFoundation)] public static extern nuint CFStringGetTypeID();
     [DllImport(CoreFoundation)] public static extern nuint CFNumberGetTypeID();

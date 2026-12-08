@@ -14,6 +14,8 @@ How you work
   when the field may already contain text.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Open applications with open_application, by the name the task uses or the name in the Start menu
   (for example "Notepad" or "Excel"). It finds the installed application; if several fit, it tells you their names.
   Names used on this computer: "the ERP" is LegacyERP Client 7.
@@ -79,6 +81,8 @@ How you work
   when the field may already contain text.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Open applications with open_application, by the name the task uses or the name in the Start menu
   (for example "Notepad" or "Excel"). It finds the installed application; if several fit, it tells you their names.
   Names used on this computer: "the ERP" is LegacyERP Client 7.
@@ -145,6 +149,8 @@ How you work
   when the field may already contain text.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Open applications with open_application, by the name the task uses or the name in the Start menu
   (for example "Notepad" or "Excel"). It finds the installed application; if several fit, it tells you their names.
   Names used on this computer: "the ERP" is LegacyERP Client 7.
@@ -217,6 +223,8 @@ How you work
   the next screenshot. Coordinates are in the 1280x800 screenshot.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Open applications with open_application, by the name the task uses or the name in the Start menu
   (for example "Notepad" or "Excel"). It finds the installed application; if several fit, it tells you their names.
   Names used on this computer: "the ERP" is LegacyERP Client 7.
@@ -288,6 +296,8 @@ How you work
   the next screenshot. Coordinates are in the 1280x800 screenshot.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Open applications with open_application, by the name the task uses or the name in the Start menu
   (for example "Notepad" or "Excel"). It finds the installed application; if several fit, it tells you their names.
   Names used on this computer: "the ERP" is LegacyERP Client 7.
@@ -360,6 +370,8 @@ How you work
   the next screenshot. Coordinates are in the 1280x800 screenshot.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Open applications with open_application, by the name the task uses or the name in the Start menu
   (for example "Notepad" or "Excel"). It finds the installed application; if several fit, it tells you their names.
   Names used on this computer: "the ERP" is LegacyERP Client 7.
@@ -426,6 +438,8 @@ How you work
   when the field may already contain text.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Open applications with open_application, by the name the task uses or the name in the Start menu
   (for example "Notepad" or "Excel"). It finds the installed application; if several fit, it tells you their names.
   Names used on this computer: "the ERP" is LegacyERP Client 7.
@@ -498,6 +512,8 @@ How you work
   when the field may already contain text.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Open applications with open_application, by the name the task uses or the name in the Start menu
   (for example "Notepad" or "Excel"). It finds the installed application; if several fit, it tells you their names.
   Names used on this computer: "the ERP" is LegacyERP Client 7.
@@ -571,6 +587,8 @@ How you work
   when the field may already contain text.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Open applications with open_application, by the name the task uses or the name in the Start menu
   (for example "Notepad" or "Excel"). It finds the installed application; if several fit, it tells you their names.
   Names used on this computer: "the ERP" is LegacyERP Client 7.
@@ -650,6 +668,8 @@ How you work
   the next screenshot. Coordinates are in the 1280x800 screenshot.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Open applications with open_application, by the name the task uses or the name in the Start menu
   (for example "Notepad" or "Excel"). It finds the installed application; if several fit, it tells you their names.
   Names used on this computer: "the ERP" is LegacyERP Client 7.
@@ -728,6 +748,8 @@ How you work
   the next screenshot. Coordinates are in the 1280x800 screenshot.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Open applications with open_application, by the name the task uses or the name in the Start menu
   (for example "Notepad" or "Excel"). It finds the installed application; if several fit, it tells you their names.
   Names used on this computer: "the ERP" is LegacyERP Client 7.
@@ -807,6 +829,8 @@ How you work
   the next screenshot. Coordinates are in the 1280x800 screenshot.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Open applications with open_application, by the name the task uses or the name in the Start menu
   (for example "Notepad" or "Excel"). It finds the installed application; if several fit, it tells you their names.
   Names used on this computer: "the ERP" is LegacyERP Client 7.
@@ -880,6 +904,8 @@ How you work
   when the field may already contain text.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Applications you may open with open_application: Billing.
   If an application is hidden behind another window or minimised, bring it back with switch_to_application.
 
@@ -943,6 +969,8 @@ How you work
   when the field may already contain text.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Applications you may open with open_application: Billing.
   If an application is hidden behind another window or minimised, bring it back with switch_to_application.
 
@@ -1007,6 +1035,8 @@ How you work
   when the field may already contain text.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Applications you may open with open_application: Billing.
   If an application is hidden behind another window or minimised, bring it back with switch_to_application.
 
@@ -1077,6 +1107,8 @@ How you work
   the next screenshot. Coordinates are in the 1280x800 screenshot.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Applications you may open with open_application: Billing.
   If an application is hidden behind another window or minimised, bring it back with switch_to_application.
 
@@ -1146,6 +1178,8 @@ How you work
   the next screenshot. Coordinates are in the 1280x800 screenshot.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Applications you may open with open_application: Billing.
   If an application is hidden behind another window or minimised, bring it back with switch_to_application.
 
@@ -1216,6 +1250,8 @@ How you work
   the next screenshot. Coordinates are in the 1280x800 screenshot.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Applications you may open with open_application: Billing.
   If an application is hidden behind another window or minimised, bring it back with switch_to_application.
 
@@ -1280,6 +1316,8 @@ How you work
   when the field may already contain text.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Applications you may open with open_application: Billing.
   If an application is hidden behind another window or minimised, bring it back with switch_to_application.
 
@@ -1350,6 +1388,8 @@ How you work
   when the field may already contain text.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Applications you may open with open_application: Billing.
   If an application is hidden behind another window or minimised, bring it back with switch_to_application.
 
@@ -1421,6 +1461,8 @@ How you work
   when the field may already contain text.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Applications you may open with open_application: Billing.
   If an application is hidden behind another window or minimised, bring it back with switch_to_application.
 
@@ -1498,6 +1540,8 @@ How you work
   the next screenshot. Coordinates are in the 1280x800 screenshot.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Applications you may open with open_application: Billing.
   If an application is hidden behind another window or minimised, bring it back with switch_to_application.
 
@@ -1574,6 +1618,8 @@ How you work
   the next screenshot. Coordinates are in the 1280x800 screenshot.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Applications you may open with open_application: Billing.
   If an application is hidden behind another window or minimised, bring it back with switch_to_application.
 
@@ -1651,6 +1697,8 @@ How you work
   the next screenshot. Coordinates are in the 1280x800 screenshot.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
+- If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+  for a close-up. Never guess at a value you cannot read.
 - Applications you may open with open_application: Billing.
   If an application is hidden behind another window or minimised, bring it back with switch_to_application.
 
@@ -1727,6 +1775,9 @@ Presses a key or key chord, for example "enter", "tab", "shift+tab", "ctrl+s", "
 === tool: wait
 Waits for the application to finish loading or saving, then takes a new screenshot.
 {"type":"object","properties":{"seconds":{"description":"Seconds to wait, 1 to 30.","type":"integer","default":2}}}
+=== tool: zoom
+Shows a close-up of part of the screen at full resolution, enlarged, with the next screenshot. Use it when text, digits, a cell address or a small control are too small to read for sure in the screenshot. Give the area in screenshot pixels. It does not act on the computer.
+{"type":"object","properties":{"x":{"description":"X of the area\u0027s top-left corner, in screenshot pixels.","type":"integer"},"y":{"description":"Y of the area\u0027s top-left corner, in screenshot pixels.","type":"integer"},"width":{"description":"Width of the area in screenshot pixels, at least 8. A small area gives the sharpest close-up.","type":"integer"},"height":{"description":"Height of the area in screenshot pixels, at least 8.","type":"integer"}},"required":["x","y","width","height"]}
 === tool: task_complete
 Call when every part of the task is done AND you have checked on screen that it worked (for example the record shows as saved).
 {"type":"object","properties":{"summary":{"description":"What you did, including anything the requester should know.","type":"string"}},"required":["summary"]}

@@ -59,6 +59,15 @@ public sealed class ComputerUseOptions
     public TimeSpan ControlListTimeout { get; set; } = TimeSpan.FromMilliseconds(1500);
 
     /// <summary>
+    /// Tell the model, with each screenshot, which control has the keyboard focus and its value, when the host can
+    /// read it (UI Automation on Windows, the Accessibility API on a Mac, AT-SPI on Linux).
+    /// </summary>
+    public bool ReadFocus { get; set; } = true;
+
+    /// <summary>How long reading the keyboard focus may take before FlowDesk goes on without it.</summary>
+    public TimeSpan FocusReadTimeout { get; set; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
     /// When the model calls task_complete, check a fresh screenshot with a separate model call before
     /// reporting success.
     /// </summary>
