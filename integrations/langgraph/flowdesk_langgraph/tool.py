@@ -30,7 +30,6 @@ from langgraph.types import interrupt
 
 from . import protocol as p
 from .broker import Broker, get_broker
-from .calculator import create_calculator_tool
 from .card import COMPONENT_NAME, Card
 from .config import FlowDeskConfig, get_config
 from .screenshots import screenshot_url
@@ -61,8 +60,7 @@ folder or a Linux applications menu shows them).
 Give step-by-step instructions (which application, which screen, which fields, how to save) and pass
 the values to enter as `data`. For a spreadsheet, say which cell each value goes in (for example B3), and
 give calculated cells as formulas (=SUM(B2:B10)) rather than numbers you worked out, so the spreadsheet does
-the arithmetic. Where a form needs a calculated value, work it out exactly first (with the calculate tool, if you
-have it) and pass the result in `data`. The user watches the run live in the chat and is asked there when
+the arithmetic. The user watches the run live in the chat and is asked there when
 FlowDesk needs approval or a missing value. Returns how the task ended and FlowDesk's summary.
 Run one desktop task at a time."""
 
@@ -456,14 +454,10 @@ class FlowDeskMiddleware(AgentMiddleware):
     state_schema = FlowDeskAgentState
 
     def __init__(self, *, llm: LlmProvider | None = None, require_approval: bool = True, allow_questions: bool = True,
-                 max_steps: int | None = None, timeout_seconds: int | None = None, component_name: str = COMPONENT_NAME,
-                 calculator: bool = True):
+                 max_steps: int | None = None, timeout_seconds: int | None = None, component_name: str = COMPONENT_NAME):
         super().__init__()
         self.tools = [
             create_run_on_desktop_tool(llm=llm, require_approval=require_approval, allow_questions=allow_questions,
                                        max_steps=max_steps, timeout_seconds=timeout_seconds, component_name=component_name),
             create_list_computers_tool(),
         ]
-        if calculator:
-            # Exact arithmetic, so values the agent works out for forms and the chat are right.
-            self.tools.append(create_calculator_tool())

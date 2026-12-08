@@ -24,8 +24,6 @@ FlowDesk works the application the way a person would, using a computer-use agen
   clicking tiny rows, keeps values like `00123` or long ID numbers exactly as given, and enters calculated
   values as formulas so the spreadsheet does the arithmetic. A whole row or block goes in with one step (Tab between
   cells, Enter after each row), and FlowDesk checks after each row that the next one starts in the right cell.
-* **Exact numbers.** The chat agent gets a `calculate` tool that works out totals, tax and discounts exactly, in
-  decimal, so values typed into forms are never the model's mental arithmetic.
 * **Knows where the keyboard is.** After each step FlowDesk asks the system which control has the keyboard focus
   and what it holds (Windows UI Automation, the Mac's Accessibility API, AT-SPI on Linux) and tells the agent, for
   example `cell "B3" (row 3, column 2), value "00123"`. So the agent checks it is in the right cell or field, and

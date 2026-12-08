@@ -327,16 +327,6 @@ The frame is hidden when the task ends, whether it finished, failed or was cance
 |---|---|
 | ![Working](images/overlay-working-blue.png) | ![Waiting](images/overlay-waiting.png) |
 
-## Exact numbers on the server
-
-The chat agent decides what FlowDesk types, and models are unreliable at arithmetic. `FlowDeskMiddleware` therefore
-adds a `calculate` tool (`flowdesk_langgraph/calculator.py`; `calculator=False` leaves it out). It evaluates one
-expression in decimal (0.1 + 0.2 is 0.3), with `+ - * / // % **`, parentheses and `round` (halves away from zero),
-`abs`, `min`, `max`, `sum` and `sqrt`. It parses the expression and walks the syntax tree itself, so nothing is run
-as code; names, attributes, strings and other Python are refused, and so are oversized expressions and results. The
-`run_on_desktop` description tells the agent to work calculated form values out exactly before passing them in
-`data`, and to give spreadsheets formulas instead, so the sheet does the arithmetic and stays live.
-
 ## Talking to the server
 
 FlowDesk and the server exchange JSON messages over the WebSocket (`AgentSocketProtocol`): `task.start`,
