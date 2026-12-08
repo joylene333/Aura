@@ -127,6 +127,11 @@ internal sealed class ComputerTools(
     /// </summary>
     private string? SystemShortcut(IReadOnlyList<VirtualKey> chord)
     {
+        if (options.Platform == DesktopPlatform.Linux)
+            return Linux.LinuxShortcuts.IsSystemShortcut(chord)
+                ? "That is a desktop shortcut (the Super key, the applications menu or run dialog, switching windows or " +
+                  "workspaces, a terminal, logging out or locking the screen): it reaches outside the applications FlowDesk may use."
+                : null;
         if (options.Platform != DesktopPlatform.MacOS)
             return chord.Contains(VirtualKey.LeftWindows)
                 ? "Windows-key shortcuts are not allowed: they reach outside the applications FlowDesk may use."

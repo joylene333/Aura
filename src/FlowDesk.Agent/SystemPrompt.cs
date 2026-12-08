@@ -12,6 +12,7 @@ internal static class SystemPrompt
         DesktopPlatform platform = DesktopPlatform.Windows)
     {
         var mac = platform == DesktopPlatform.MacOS;
+        var linux = platform == DesktopPlatform.Linux;
         var canOpen = applications.CanOpen;
         canSwitch &= canOpen;
         string apps;
@@ -24,6 +25,9 @@ internal static class SystemPrompt
             apps = (mac
                        ? "Open applications with open_application, by the name the task uses or the name in the Applications folder\n" +
                          "  (for example \"TextEdit\" or \"Excel\")."
+                       : linux
+                       ? "Open applications with open_application, by the name the task uses or the name in the applications menu\n" +
+                         "  (for example \"Text Editor\" or \"LibreOffice Calc\")."
                        : "Open applications with open_application, by the name the task uses or the name in the Start menu\n" +
                          "  (for example \"Notepad\" or \"Excel\").") +
                    " It finds the installed application; if several fit, it tells you their names.";
@@ -82,6 +86,10 @@ internal static class SystemPrompt
               (mac
                   ? "Clicks, typing and key presses anywhere else (the Dock, the desktop, Spotlight, other applications, system " +
                     "dialogs) are refused, and system shortcuts such as Cmd+Space and Cmd+Tab are disabled. Switch between applications with "
+                  : linux
+                  ? "Clicks, typing and key presses anywhere else (the panel or dock, the desktop, other programs, system " +
+                    "dialogs) are refused, and desktop shortcuts (the Super key, Alt+Tab, Ctrl+Alt combinations) are disabled. " +
+                    "Switch between applications with "
                   : "Clicks, typing and key presses anywhere else (the taskbar, the desktop, other programs, Windows prompts) " +
                     "are refused, and Windows-key shortcuts are disabled. Switch between applications with ") +
               (canSwitch ? "switch_to_application (or open_application if it is not open)." : "open_application.");
@@ -103,10 +111,13 @@ internal static class SystemPrompt
         var keyboard = mac
             ? "\n- This is a Mac: shortcuts use Cmd where Windows uses Ctrl (cmd+s saves, cmd+n starts a new document, cmd+a\n" +
               "  selects everything), and an application's menus are in the menu bar at the top of the screen, not in its window."
+            : linux
+            ? "\n- This is a Linux desktop: shortcuts use Ctrl as on Windows. Some applications (GNOME ones) keep their menu behind\n" +
+              "  a button with three lines in the window's title bar instead of a menu bar."
             : "";
 
         var prompt = $"""
-            You are FlowDesk, an agent that operates a {(mac ? "Mac" : "Windows computer")} on behalf of a business user, usually to
+            You are FlowDesk, an agent that operates a {(mac ? "Mac" : linux ? "Linux computer" : "Windows computer")} on behalf of a business user, usually to
             enter data into older desktop applications (ERP, accounting, inventory) that have no API.
 
             How you work

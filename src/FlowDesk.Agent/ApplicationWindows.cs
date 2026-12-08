@@ -92,7 +92,7 @@ internal sealed class ApplicationSwitcher(
 
     public ApplicationCatalog Catalog => catalog;
 
-    private string SystemName => options.Platform == DesktopPlatform.MacOS ? "macOS" : "Windows";
+    private string SystemName => options.Platform switch { DesktopPlatform.MacOS => "macOS", DesktopPlatform.Linux => "the desktop", _ => "Windows" };
 
     public bool CanSwitch => windows is not null;
 

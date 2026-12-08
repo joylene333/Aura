@@ -40,6 +40,12 @@ MAX_PROGRAM_PATH = 260
 _PROGRAM_PATH = re.compile(r'^(?:[A-Za-z]:\\|%[A-Za-z_][A-Za-z0-9_()]*%\\)[^"<>|?*\n]+\.exe$', re.IGNORECASE)
 # /Applications/App.app: an application bundle on a Mac, likewise checked again on that Mac.
 _MAC_BUNDLE_PATH = re.compile(r'^/[^"<>|?*\n\\]+\.app/?$', re.IGNORECASE)
+# /opt/app/app or /usr/share/applications/app.desktop: a program or an app-menu entry on Linux, likewise checked again
+# on that computer. No spaces, so arguments cannot ride along.
+_LINUX_PROGRAM_PATH = re.compile(r'^(?:/[A-Za-z0-9._+@~-]+)+$')
+# Shells and script runners, which FlowDesk refuses on the computer anyway; refused here so the admin page says so.
+_LINUX_REFUSED = re.compile(
+    r'^(?:(?:ba|da|z|fi|k|c|tc)?sh|python[0-9.]*|perl|ruby|node|sudo|su|pkexec|ssh|telnet|x?term|xterm|.*-terminal|konsole|kitty|alacritty)$')
 
 
 def looks_like_path(app: str) -> bool:
@@ -51,6 +57,9 @@ def looks_like_path(app: str) -> bool:
 def is_program_path(app: str) -> bool:
     if _MAC_BUNDLE_PATH.match(app):
         return "/.." not in app and not app.startswith("//")
+    if _LINUX_PROGRAM_PATH.match(app):
+        name = app.rsplit("/", 1)[-1]
+        return "/.." not in app and "/./" not in app and not _LINUX_REFUSED.match(name.removesuffix(".desktop"))
     return bool(_PROGRAM_PATH.match(app)) and "\\.." not in app and not app.startswith("\\\\")
 
 
@@ -73,7 +82,8 @@ def validate_app_names(value) -> tuple[dict[str, str] | None, str | None]:
             if not is_program_path(app):
                 return None, (f"'{alias[:40]}': a program must be given as the full path of an .exe on that computer, "
                               "such as C:\\Program Files\\App\\app.exe or %ProgramFiles%\\App\\app.exe "
-                              "(on a Mac, an application such as /Applications/App.app; no network paths, quotes or arguments).")
+                              "(on a Mac, an application such as /Applications/App.app; on Linux, a program such as "
+                              "/opt/billing/billing or an app's .desktop file; no network paths, quotes, shells or arguments).")
         if len(alias) > 80 or len(app) > (MAX_PROGRAM_PATH if looks_like_path(app) else 200):
             return None, f"'{alias[:40]}' is too long."
         if alias.lower() in seen:

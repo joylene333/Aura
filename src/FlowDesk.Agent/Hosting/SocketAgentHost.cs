@@ -438,7 +438,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
             // Names only (no paths), so the admin page can map the names people use to them.
             InstalledApplications = _launcher.Installed().Select(a => a.Name).Take(1000).ToList(),
             OnlyListedApplications = _launcher.OnlyListed,
-            Platform = OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsWindows() ? "windows" : "other",
+            Platform = OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : "other",
         };
     }
 

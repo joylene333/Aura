@@ -1,6 +1,7 @@
 # FlowDesk
 
-FlowDesk is a Windows tray app (and, in preview, a Mac menu bar app; see [FlowDesk on a Mac](#flowdesk-on-a-mac)) that lets an AI agent operate desktop software that has no API, such as a
+FlowDesk is a Windows tray app (and, in preview, a Mac menu bar app and a Linux tray app; see [FlowDesk on a Mac](#flowdesk-on-a-mac)
+and [FlowDesk on Linux](#flowdesk-on-linux)) that lets an AI agent operate desktop software that has no API, such as a
 legacy ERP. The agent runs on a LangGraph server and you talk to it in Agent Chat UI. It does the thinking
 and gathers the data. When a job needs the desktop, it sends FlowDesk the instructions and the data, and
 FlowDesk works the application the way a person would, using a computer-use agent built on
@@ -198,6 +199,44 @@ location and signature. To give it to other people, sign it with your Developer 
 For development, `dotnet run --project src/FlowDesk` works too; macOS then asks for the permissions for your
 terminal app instead.
 
+## FlowDesk on Linux
+
+FlowDesk also runs on Linux desktops that use an **X11 (Xorg) session**: GNOME, KDE Plasma, Xfce, Cinnamon, MATE and
+others. This is a preview: the Linux layer is tested against a real X11 desktop (a virtual screen with a window manager,
+LibreOffice and a text editor), but test it on your own machine with your applications before you rely on it. It works
+like the Windows version, with these differences:
+
+* **X11 sessions only, for now.** In a Wayland session (the default on recent Ubuntu and Fedora) the desktop does not let
+  one program see or control another's windows without screen-sharing prompts, so FlowDesk refuses tasks with a message
+  that says what to do: log out, pick the Xorg session at the login screen (on Ubuntu, the gear button, then
+  **Ubuntu on Xorg**) and log in again.
+* **Applications** are the ones in the applications menu, read from the `.desktop` files the desktop itself uses
+  (`/usr/share/applications`, `~/.local/share/applications`, Flatpak and Snap apps included), by the name the menu shows
+  ("LibreOffice Calc", "Text Editor"). Terminals, shells, script runners and system tools (Terminal, Konsole, Settings,
+  System Monitor, Disks, Software…) are never opened by name, and neither is anything that runs in a terminal. On the
+  admin page, a program path for Linux is a program or a `.desktop` file, for example `Billing = /opt/billing/billing`.
+* **Shortcuts** use Ctrl, as on Windows. With the window limit on, the desktop's own shortcuts are refused: the Super
+  key, Alt+Tab, Alt+F2, Ctrl+Alt combinations (terminal, log out, lock, workspaces).
+* **Screen only, for now.** FlowDesk works from screenshots with the mouse and keyboard. The control list (UI
+  Automation on Windows) and the frame around the screen are not on Linux yet.
+* **Settings** are in `~/.config/FlowDesk` (readable only by you). The device token is kept in the desktop's keyring
+  (GNOME Keyring, KWallet) when there is one, else in the settings file. **Start FlowDesk when I log in to this
+  desktop** adds `~/.config/autostart/flowdesk.desktop`. Logs are in `~/.local/share/FlowDesk/logs`.
+* **The tray icon** needs a desktop that shows tray icons (StatusNotifier). KDE, Xfce, Cinnamon and MATE do, and so
+  does Ubuntu's GNOME; on other GNOME desktops install the *AppIndicator and KStatusNotifierItem Support* extension.
+
+To build it, from Visual Studio publish `src/FlowDesk` with target runtime **linux-x64** (or **linux-arm64**),
+deployment mode **Self-contained**, or from a command line:
+
+```bash
+dotnet publish src/FlowDesk -c Release -r linux-x64 --self-contained -o artifacts/linux-x64
+```
+
+Copy the folder to the Linux machine and start `./FlowDesk` from the desktop (not over SSH). If copying lost the
+program's permissions, run `chmod +x FlowDesk` first. It needs the X11 input and window libraries that desktops
+normally have; on a minimal system, `sudo apt install libxtst6 libxrandr2 libxres1 libsecret-1-0` (Debian, Ubuntu) or
+`sudo dnf install libXtst libXrandr libXres libsecret` (Fedora).
+
 ## Upgrading from Aura
 
 FlowDesk was called Aura. Everything set up under the old name keeps working, so you can upgrade
@@ -256,8 +295,18 @@ the control tools and their fallbacks, the window limit, the plan, the completio
 recordings, logging, coordinate scaling, key parsing, and the WebSocket host against an in-process server.
 Only the Windows layer (`src/FlowDesk.Agent/Windows`: input, screen capture, UI Automation, the window limit
 and the frame) needs a Windows machine to exercise, and the Mac layer (`src/FlowDesk.Agent/MacOS`) a Mac.
+The Linux layer (`src/FlowDesk.Agent/Linux`) has tests that drive a real X11 desktop: screen capture, mouse,
+typing (including characters the keyboard lacks), the window list, the window limit, opening applications from
+the menu, and a whole task in LibreOffice Calc with a scripted model. They move the mouse and type, so they run
+only when asked for, ideally on a virtual screen:
+
+```bash
+Xvfb :99 -screen 0 1280x800x24 & DISPLAY=:99 openbox &
+DISPLAY=:99 FLOWDESK_X11_TESTS=1 dotnet test   # needs mousepad, xterm, wmctrl and LibreOffice Calc
+```
+
 `WindowsTextUnchangedTests` compares everything the model reads on Windows with a saved reference, so Mac
-support cannot change it unnoticed. The LangGraph package has its own tests:
+and Linux support cannot change it unnoticed. The LangGraph package has its own tests:
 
 ```bash
 cd integrations/langgraph
@@ -277,7 +326,7 @@ dotnet publish src\FlowDesk -c Release -r win-x64 --self-contained -p:PublishSin
 FlowDesk/
 ├── src/
 │   ├── FlowDesk/                  Avalonia tray app (UI, settings, pairing)
-│   ├── FlowDesk.Agent/            Computer-use agent, tools, UI Automation, Windows and Mac input, WebSocket host
+│   ├── FlowDesk.Agent/            Computer-use agent, tools, UI Automation, Windows, Mac and Linux input, WebSocket host
 │   └── FlowDesk.Contracts/        Messages exchanged with the server, pairing key format
 ├── integrations/langgraph/    The server side: Python package for LangGraph (tool, live chat card,
 │                              admin page) + an example deep agent

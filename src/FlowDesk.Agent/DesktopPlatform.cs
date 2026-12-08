@@ -5,6 +5,7 @@ public enum DesktopPlatform
 {
     Windows,
     MacOS,
+    Linux,
 }
 
 /// <summary>
@@ -26,12 +27,28 @@ internal static class PlatformText
         ("operated a Windows computer", "operated a Mac"),
     ];
 
+    /// <summary>On Linux the shortcuts are the same as on Windows (Ctrl); the desktop around the apps differs.</summary>
+    private static readonly (string Windows, string Linux)[] LinuxWording =
+    [
+        ("its Start menu entry", "its applications menu entry"),
+        ("in the Start menu", "in the applications menu"),
+        ("clicking the taskbar", "clicking the panel or dock"),
+        ("Windows did not let", "The desktop did not let"),
+        ("(from Windows, not the screenshot)", "(from the desktop, not the screenshot)"),
+        ("operated a Windows computer", "operated a Linux computer"),
+    ];
+
     public static string For(DesktopPlatform platform, string text)
     {
         if (platform == DesktopPlatform.Windows || string.IsNullOrEmpty(text)) return text;
-        foreach (var (windows, mac) in MacWording) text = text.Replace(windows, mac, StringComparison.Ordinal);
+        var wording = platform == DesktopPlatform.MacOS ? MacWording : LinuxWording;
+        foreach (var (windows, other) in wording) text = text.Replace(windows, other, StringComparison.Ordinal);
         return text;
     }
+
+    /// <summary>The platform of the computer FlowDesk runs on.</summary>
+    public static DesktopPlatform Current =>
+        OperatingSystem.IsMacOS() ? DesktopPlatform.MacOS : OperatingSystem.IsLinux() ? DesktopPlatform.Linux : DesktopPlatform.Windows;
 
     /// <summary>The key that selects everything in a field: Ctrl+A on Windows, Command+A on a Mac.</summary>
     public static VirtualKey[] SelectAll(DesktopPlatform platform) =>
