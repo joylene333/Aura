@@ -5,10 +5,10 @@
     "agent": "./examples/deep_agent.py:agent"
   },
   "http": {
-    "app": "aura_langgraph.server:app"
+    "app": "flowdesk_langgraph.server:app"
   },
   "ui": {
-    "agent": "./ui/aura_desktop_run.tsx"
+    "agent": "./ui/flowdesk_desktop_run.tsx"
   },
   "env": ".env"
 }

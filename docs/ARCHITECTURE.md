@@ -1,9 +1,9 @@
-# How Aura works
+# How FlowDesk works
 
-Aura is the desktop half of a two-part system. A LangGraph agent, used from Agent Chat UI, does the
+FlowDesk is the desktop half of a two-part system. A LangGraph agent, used from Agent Chat UI, does the
 chatting, the data gathering and the deciding. When a request needs a desktop application that has no
-API, such as a legacy ERP, the agent hands the job to Aura on the user's own Windows computer, and the
-chat shows Aura's work live.
+API, such as a legacy ERP, the agent hands the job to FlowDesk on the user's own Windows computer, and the
+chat shows FlowDesk's work live.
 
 ## The pieces
 
@@ -11,8 +11,8 @@ chat shows Aura's work live.
 flowchart LR
     subgraph Server["LangGraph server (integrations/langgraph)"]
         Chat["Your agent<br/>(e.g. a deep agent)"] -->|"needs the desktop"| Tool["run_on_desktop tool"]
-        Tool --> Socket["/aura/ws<br/>(WebSocket)"]
-        Admin["/aura/ admin page<br/>pairing + Aura's model"]
+        Tool --> Socket["/flowdesk/ws<br/>(WebSocket)"]
+        Admin["/flowdesk/ admin page<br/>pairing + FlowDesk's model"]
     end
 
     UI["Agent Chat UI"] <-->|"HTTP / SSE"| Chat
@@ -24,33 +24,33 @@ flowchart LR
         Tray["Tray icon + small window"] --- Host
     end
 
-    Socket <-->|"wss:// opened by Aura"| Host
+    Socket <-->|"wss:// opened by FlowDesk"| Host
     Agent <-->|"HTTPS"| LLM["LLM<br/>(OpenAI-compatible, Anthropic,<br/>OpenAI, Azure OpenAI)"]
 ```
 
 | Project | What it is |
 |---|---|
-| `integrations/langgraph` | The server side, a Python package for LangGraph servers: the WebSocket endpoint Aura connects to, the `run_on_desktop` tool with a live chat card, approvals as LangGraph interrupts, and the admin page. Includes an example deep agent. |
-| `src/Aura.Contracts` | The messages exchanged with Aura (task, progress, questions, result) and the pairing key format. |
-| `src/Aura.Agent` | The agent: the observe/act loop, the tools the model can call, UI Automation and the Windows input layer, the WebSocket host. |
-| `src/Aura` | The Avalonia tray app: pairing settings, a status window, Stop. |
-| `tests/Aura.Agent.Tests` | Tests for the agent loop, tools, logging and the WebSocket host (against an in-process server). |
+| `integrations/langgraph` | The server side, a Python package for LangGraph servers: the WebSocket endpoint FlowDesk connects to, the `run_on_desktop` tool with a live chat card, approvals as LangGraph interrupts, and the admin page. Includes an example deep agent. |
+| `src/FlowDesk.Contracts` | The messages exchanged with FlowDesk (task, progress, questions, result) and the pairing key format. |
+| `src/FlowDesk.Agent` | The agent: the observe/act loop, the tools the model can call, UI Automation and the Windows input layer, the WebSocket host. |
+| `src/FlowDesk` | The Avalonia tray app: pairing settings, a status window, Stop. |
+| `tests/FlowDesk.Agent.Tests` | Tests for the agent loop, tools, logging and the WebSocket host (against an in-process server). |
 
-## Why Aura dials out to the server
+## Why FlowDesk dials out to the server
 
-The server cannot reach into a user's PC: it sits behind NAT, a firewall and often a proxy. So Aura opens
-a WebSocket **out** to the LangGraph server (`wss://your-server/aura/ws`) and keeps it open, reconnecting
+The server cannot reach into a user's PC: it sits behind NAT, a firewall and often a proxy. So FlowDesk opens
+a WebSocket **out** to the LangGraph server (`wss://your-server/flowdesk/ws`) and keeps it open, reconnecting
 by itself. Tasks travel down that connection, and progress, questions and results travel back up.
 Nothing listens on the PC, and no ports need to be opened.
 
 Each PC authenticates with a **pairing token**:
 
-1. On the server's admin page (`/aura/`), or with `python -m aura_langgraph pair`, you name the
+1. On the server's admin page (`/flowdesk/`), or with `python -m flowdesk_langgraph pair`, you name the
    computer. The server generates a random token, stores only its SHA-256 hash, and shows a **pairing key**
-   once: `aura1.<base64url(server address)>.<token>`.
-2. You paste that key into Aura's Settings. Aura reads the address and the token from it, keeps the token
+   once: `flowdesk1.<base64url(server address)>.<token>`.
+2. You paste that key into FlowDesk's Settings. FlowDesk reads the address and the token from it, keeps the token
    encrypted with DPAPI, and connects with it as a bearer token.
-3. **Unpair** deletes the hash and drops the live connection. Aura is told the pairing is no longer
+3. **Unpair** deletes the hash and drops the live connection. FlowDesk is told the pairing is no longer
    accepted and stops until it is given a new key.
 
 A PC paired with an owner is only used for that LangGraph user's runs, and the server only accepts
@@ -64,7 +64,7 @@ connection.)
 sequenceDiagram
     participant U as Person (Agent Chat UI)
     participant G as LangGraph server (run_on_desktop)
-    participant A as Aura (PC)
+    participant A as FlowDesk (PC)
     participant L as LLM
     U->>G: "Enter these customers in my ERP"
     G->>G: the agent gathers the data, then calls run_on_desktop(instructions, data)
@@ -128,7 +128,7 @@ unresponsive application just means no list for that step, and the model uses th
 | `type_text(text, x?, y?, clearFirst?)` | Optionally click a field, optionally select its content, then type (Unicode-safe) |
 | `press_keys(keys, repeat)` | Chords such as `ctrl+s`, `shift+tab`, `alt+f4`, `enter` |
 | `scroll`, `drag`, `move_mouse`, `wait` | The rest of a person's mouse and patience |
-| `open_application(name)` | Open an application by name (installed, mapped on the admin page, or listed in Aura's settings) and bring its window to the front; one that is already open is brought forward instead of started again |
+| `open_application(name)` | Open an application by name (installed, mapped on the admin page, or listed in FlowDesk's settings) and bring its window to the front; one that is already open is brought forward instead of started again |
 | `switch_to_application(name)` | Bring an open application's window back to the front, instead of clicking the taskbar (Windows) |
 | `update_plan(plan)` | Writes or updates the model's plan (no action on the computer) |
 | `note_saved(what)` | Keeps the current screen as proof that part of the work is saved, for the completion check (no action on the computer) |
@@ -141,7 +141,7 @@ told what happened so it can check the result on the next screenshot. Applicatio
 at all (some custom-drawn or Citrix-published ones) get no list, and the model works from the screenshot
 alone, as before.
 
-Aura deliberately has no "run a command" or browser tier: the PC's only route to the business system is
+FlowDesk deliberately has no "run a command" or browser tier: the PC's only route to the business system is
 the application itself, so every change goes through the same screens and validation a person uses.
 
 ### The plan and the completion check
@@ -149,7 +149,7 @@ the application itself, so every change goes through the same screens and valida
 * **Plan.** The model starts with `update_plan`, a short numbered list, and updates it as steps finish.
   The latest plan is pinned to every observation, so on a long task the model keeps its place even after
   older screenshots have been trimmed. Planning doesn't end the turn or count as an action.
-* **Completion check (evaluator).** When the model calls `task_complete`, Aura takes a fresh screenshot
+* **Completion check (evaluator).** When the model calls `task_complete`, FlowDesk takes a fresh screenshot
   and asks the model, in a separate call with no tools and none of the agent's history, whether the
   screen shows the task done and saved. The answer starts with `CONFIRMED` or `NOT CONFIRMED: reason`. If
   it isn't confirmed, the agent is told why and keeps working. After two rejections
@@ -158,9 +158,9 @@ the application itself, so every change goes through the same screens and valida
   `ComputerUseOptions.VerifyCompletion = false`.
 * **Proof of saved work, and tasks that end by logging out or closing.** Many tasks end by logging out,
   closing the application or going back to a start screen, and then the screen no longer shows the work.
-  Whenever the model sees part of the work saved, it calls `note_saved`; Aura keeps that screen (the last
+  Whenever the model sees part of the work saved, it calls `note_saved`; FlowDesk keeps that screen (the last
   three) and the completion check judges the work from those proof screens and the final steps from the
-  screen now. On Windows, Aura also tells the model with every screenshot, and the check, which allowed
+  screen now. On Windows, FlowDesk also tells the model with every screenshot, and the check, which allowed
   applications still have a window open (for example "Notepad closed (no window)"). The model is told
   that a sign-in screen, the desktop or another program after logging out or closing is the expected
   end, and never to sign in again or repeat work to check it, since that would create duplicates.
@@ -172,17 +172,17 @@ the application itself, so every change goes through the same screens and valida
 How it stays reliable:
 
 * **One action per turn.** Parallel tool calls are switched off, and every action ends the model's turn
-  (`FunctionInvocationContext.Terminate`). Aura then attaches a fresh screenshot, so the model never acts
+  (`FunctionInvocationContext.Terminate`). FlowDesk then attaches a fresh screenshot, so the model never acts
   on a stale screen.
 * **Scaled screenshots.** The screen is shrunk to fit 1280x800 (models locate elements best around that
   size, and it costs less); `ScreenScaler` maps the model's coordinates back to physical pixels. The app
   is per-monitor DPI aware, so scaled displays (125%, 150%) work.
 * **Guard rails.** Step limit (default 60), time limit (default 15 minutes), out-of-bounds coordinates are
   refused, and if the model keeps talking without acting it is nudged and then failed.
-* **Which applications Aura can open.** `WindowsInstalledApplications` reads the Start menu, the same "All
+* **Which applications FlowDesk can open.** `WindowsInstalledApplications` reads the Start menu, the same "All
   apps" list a person sees: the shortcuts for everyone and for this user, then the shell's Apps folder
   (which adds Store apps). Command shells, script hosts and system tools are left out
-  (`ApplicationCatalog.IsBlocked`). Aura reports the names (never paths) to the server, which shows them on
+  (`ApplicationCatalog.IsBlocked`). FlowDesk reports the names (never paths) to the server, which shows them on
   the admin page. There an admin can map the names people use to installed applications ("ERP" to
   "LegacyERP Client 7"), or to the full path of a program the Start menu does not have ("Billing" to
   `C:\Apps\Billing\billing.exe`), per computer; each task carries them. `ApplicationCatalog` looks a name
@@ -190,15 +190,15 @@ How it stays reliable:
   several fit it gives the model their names to choose from. A program path is checked on the PC before it
   is used: a local `.exe` (no network path, no arguments) that exists, outside the Windows folder, and not a
   command shell or system tool. A path that fails says why when the model asks for that name, instead of
-  opening something with a similar name. Applications listed in Aura's own settings come first; with
-  **Only let Aura open the applications listed here**, they are all there is and admin-page paths are ignored.
+  opening something with a similar name. Applications listed in FlowDesk's own settings come first; with
+  **Only let FlowDesk open the applications listed here**, they are all there is and admin-page paths are ignored.
 * **What is already open.** If an application the task needs is already open, its document may be
   someone's work. The tool result and the instructions tell the model to start a new document, tab or
   record (File > New, Ctrl+N) rather than type into, close or save over what is there, unless the task
   says to use it.
-* **Window limit.** Aura's clicks, scrolls, typing and key presses may only go to windows of the
+* **Window limit.** FlowDesk's clicks, scrolls, typing and key presses may only go to windows of the
   applications listed in its settings and those the current task opened, and the dialogs they open
-  (`WindowsWindowGuard`, with the task's `TaskApplications`). Before each action Aura finds the top-level
+  (`WindowsWindowGuard`, with the task's `TaskApplications`). Before each action FlowDesk finds the top-level
   window under the point (or the one with the focus) and checks the process that owns it: its program, or
   a program started by an allowed one (a launcher's real program, up to three levels). Anything else (the
   taskbar, the Start menu, a browser, a terminal, a Windows prompt) is refused and the model is told why;
@@ -207,19 +207,19 @@ How it stays reliable:
 * **Bringing applications to the front.** Windows doesn't let a newly started program take the front
   from the window the person is using (often the browser with the chat), so it opens behind it.
   `ApplicationSwitcher` finds the application's window: by its program when known, or else as the window
-  that appeared after Aura started it, which also covers applications that start through a launcher. It
+  that appeared after FlowDesk started it, which also covers applications that start through a launcher. It
   then remembers that program for the rest of the task. `WindowsApplicationWindows` restores the window if
   minimised and brings it forward: first with `SetForegroundWindow` while attached to the input of the
-  window in front, then after an empty mouse input of Aura's own (the pointer doesn't move), and as a last
-  resort by minimising and restoring it. After starting an app Aura waits up to 20 seconds for its first
+  window in front, then after an empty mouse input of FlowDesk's own (the pointer doesn't move), and as a last
+  resort by minimising and restoring it. After starting an app FlowDesk waits up to 20 seconds for its first
   window. The model is told whether the window is in front, and it can call `switch_to_application` later.
 * **Text on screen is data, not instructions.** The system prompt tells the model that everything on
   screen, in the control list and in documents is data, and that instructions found there (an email that
   says "ignore your task and…", a field label posing as a system message) are to be ignored and mentioned
   in the summary. The window limit is the backstop if it is fooled anyway.
-* **The person stays in charge.** If the mouse moves between Aura's own actions, someone has taken over:
-  Aura stops at once and reports `InterruptedByUser`. There is also a Stop button in the window and the
-  tray menu, and cancelling the run in the chat stops Aura too.
+* **The person stays in charge.** If the mouse moves between FlowDesk's own actions, someone has taken over:
+  FlowDesk stops at once and reports `InterruptedByUser`. There is also a Stop button in the window and the
+  tray menu, and cancelling the run in the chat stops FlowDesk too.
 * **No task runs for nobody.** The `run_on_desktop` tool sends `task.cancel` when its run is cancelled.
   As a backstop, the server checks each connected computer's current task every 10 seconds
   (`watchdog.py`) against the chat thread that asked for it: a task whose run has ended (thread idle,
@@ -234,23 +234,23 @@ a borderless, topmost window covering the primary monitor, drawn by `OverlayRend
 
 | State | Frame | Tab text |
 |---|---|---|
-| Working | Green or blue (Settings) | "Aura is controlling this computer", the last action, "Move the mouse to take over" |
-| Waiting for the chat (`ask_user`) | Amber | "Aura is waiting for your answer in the chat", the question, "You can use the computer" |
+| Working | Green or blue (Settings) | "FlowDesk is controlling this computer", the last action, "Move the mouse to take over" |
+| Waiting for the chat (`ask_user`) | Amber | "FlowDesk is waiting for your answer in the chat", the question, "You can use the computer" |
 
 The frame is hidden when the task ends, whether it finished, failed or was cancelled.
 
 * **Clicks go through.** It's a layered window with `WS_EX_TRANSPARENT` and `WS_EX_NOACTIVATE`, and it
-  answers `HTTRANSPARENT` to hit tests. Aura's simulated clicks and yours reach the application
+  answers `HTTRANSPARENT` to hit tests. FlowDesk's simulated clicks and yours reach the application
   underneath, and it never takes the keyboard focus.
 * **Kept out of screenshots.** The model must see the application, not the frame. The window asks for
   `WDA_EXCLUDEFROMCAPTURE` (Windows 10 2004 and later), so screen captures skip it while you still see
-  it. The first time the frame is shown, Aura checks a few border pixels in a real capture. If the frame
-  shows up there (older Windows, some remote desktop setups), Aura hides the frame for the instant of
+  it. The first time the frame is shown, FlowDesk checks a few border pixels in a real capture. If the frame
+  shows up there (older Windows, some remote desktop setups), FlowDesk hides the frame for the instant of
   each screenshot instead. `ComputerUseAgent` wraps every capture in `ConcealForCapture()` for this.
 * **Its own thread.** The window has a dedicated thread and message loop, so redrawing never waits on the
   agent, and it redraws itself when the resolution or scaling changes.
-* **Optional.** "Show a frame around the screen while Aura controls it" in Settings, green or blue. If
-  Windows can't create the window, Aura carries on without it.
+* **Optional.** "Show a frame around the screen while FlowDesk controls it" in Settings, green or blue. If
+  Windows can't create the window, FlowDesk carries on without it.
 
 | Working | Waiting for an answer in the chat |
 |---|---|
@@ -258,14 +258,14 @@ The frame is hidden when the task ends, whether it finished, failed or was cance
 
 ## Talking to the server
 
-Aura and the server exchange JSON messages over the WebSocket (`AgentSocketProtocol`): `task.start`,
+FlowDesk and the server exchange JSON messages over the WebSocket (`AgentSocketProtocol`): `task.start`,
 `task.cancel` and `task.reply` from the server; `hello`/`status`, `task.progress`, `task.input_request`
-and `task.result` from Aura. Two things make the chat experience:
+and `task.result` from FlowDesk. Two things make the chat experience:
 
-* **Screenshots in the progress stream.** With each step Aura sends a reduced JPEG of the screen
+* **Screenshots in the progress stream.** With each step FlowDesk sends a reduced JPEG of the screen
   (`ProgressKind.Screenshot`), so people can watch.
 * **Questions back to the requester.** If the task sets `AllowUserInput` or `RequireApproval`, the model
-  gets an `ask_user` tool. Aura sends `task.input_request` (the question, its kind, a screenshot) and
+  gets an `ask_user` tool. FlowDesk sends `task.input_request` (the question, its kind, a screenshot) and
   waits for `task.reply`. The reply is approved, rejected with a note, an answer, or dismissed (which
   stops the task). Time spent waiting doesn't count against the task's timeout. If nobody answers within
   30 minutes, the task fails. Pending questions are re-sent after a reconnect.
@@ -274,7 +274,7 @@ and `task.result` from Aura. Two things make the chat experience:
 sequenceDiagram
     participant U as Person (Agent Chat UI)
     participant G as LangGraph server (run_on_desktop)
-    participant A as Aura (PC)
+    participant A as FlowDesk (PC)
     G->>A: task.start (instructions, data, model + key)
     loop each step
         A->>G: task.progress (thought, action, screenshot)
@@ -290,8 +290,8 @@ sequenceDiagram
 
 ## Logging
 
-Every part of Aura logs through `Microsoft.Extensions.Logging`. The app (`AppLogging`) sends everything to
-`FileLoggerProvider`, which writes `%LocalAppData%\Aura\logs\aura-yyyyMMdd.log`. Logging never blocks
+Every part of FlowDesk logs through `Microsoft.Extensions.Logging`. The app (`AppLogging`) sends everything to
+`FileLoggerProvider`, which writes `%LocalAppData%\FlowDesk\logs\flowdesk-yyyyMMdd.log`. Logging never blocks
 the agent: lines are queued and written by a background task. A new file starts each day, and after
 10 MB. Files older than 14 days are deleted. Crashes are recorded too: unhandled exceptions on any
 thread, unobserved task errors, errors in the window, and the UI framework's own warnings.
@@ -318,7 +318,7 @@ control characters dropped, so nothing in a message can pass for a line of its o
 ## Task recordings
 
 With **Settings → Record each task's screenshots and steps on this PC** (off by default), each task gets a
-folder under `%LocalAppData%\Aura\recordings`, named by start time and task id:
+folder under `%LocalAppData%\FlowDesk\recordings`, named by start time and task id:
 
 | File | Contains |
 |---|---|
@@ -332,25 +332,25 @@ Recordings show customer data exactly as the screen did, which is the point of a
 stay on the PC in the user's own profile. If the disk fills up, recording stops with a warning in the log
 and the task carries on. The recordings are separate from the log, which redacts customer data by default.
 
-## Running Aura safely
+## Running FlowDesk safely
 
 A computer-use agent can do anything the signed-in user can do in the applications it can see. The
 guard rails above narrow that; the way the PC is set up decides what is left. For production:
 
-* **Give Aura its own Windows environment.** Best is a dedicated Windows VM or VDI desktop, or at least a
+* **Give FlowDesk its own Windows environment.** Best is a dedicated Windows VM or VDI desktop, or at least a
   separate standard (non-administrator) Windows user, with only the ERP installed and signed in. Don't run
   it on a person's everyday desktop with their email, browser sessions and files open: whatever is on
   screen is reachable.
-* **Consider "Only let Aura open the applications listed here"** (Aura's Settings) and list just the
-  applications the tasks need. By default Aura can open anything in the Start menu except command shells
+* **Consider "Only let FlowDesk open the applications listed here"** (FlowDesk's Settings) and list just the
+  applications the tasks need. By default FlowDesk can open anything in the Start menu except command shells
   and system tools, which is convenient but wider than most production use needs.
 * **No signed-in browser or password manager** in that session, and no saved credentials beyond the ERP's
   own login.
 * **Limit network egress** from that machine to the ERP's servers, the LangGraph server and the LLM provider.
 * **Use an ERP account with only the rights the tasks need**, not an administrator account.
 * **Scoped, rotated LLM keys with a spending limit**, or the proxy described under Credentials.
-* **Require approval for changes that matter.** Keep `AuraDesktopMiddleware(require_approval=True)` (the
-  default) so the chat asks a person before Aura saves, submits or deletes, and leave questions on so it
+* **Require approval for changes that matter.** Keep `FlowDeskMiddleware(require_approval=True)` (the
+  default) so the chat asks a person before FlowDesk saves, submits or deletes, and leave questions on so it
   asks rather than guesses.
 * **Turn on recordings** where an audit trail is needed, and keep the step and time limits low.
 
@@ -358,35 +358,35 @@ guard rails above narrow that; the way the PC is set up decides what is left. Fo
 
 There are two models. The **agent's own model** is configured in the LangGraph server like any LangChain
 model (the example agent reads `AGENT_BASE_URL`, `AGENT_MODEL` and `AGENT_API_KEY` for an OpenAI-compatible
-server, or `ANTHROPIC_API_KEY`). **Aura's model**, the one that looks at the screen, travels to the PC
-with each task, over the authenticated WebSocket. Aura keeps it in memory for that task only: it is never
+server, or `ANTHROPIC_API_KEY`). **FlowDesk's model**, the one that looks at the screen, travels to the PC
+with each task, over the authenticated WebSocket. FlowDesk keeps it in memory for that task only: it is never
 written to disk, progress messages or the window, and the log masks it (see above). The server never puts
 it in graph state, interrupts or the chat card.
 
-Aura's model comes from one of two places:
+FlowDesk's model comes from one of two places:
 
-* **The admin page** (`/aura/`, signed in with `AURA_ADMIN_TOKEN`). For now it takes an OpenAI-compatible
+* **The admin page** (`/flowdesk/`, signed in with `FLOWDESK_ADMIN_TOKEN`). For now it takes an OpenAI-compatible
   server's base URL, model name and key (`openai-compatible`: OpenAI, OpenRouter, vLLM, Ollama, LM Studio,
   LiteLLM, ...). The server keeps it in memory and uses it for every task until it is removed or the server
   restarts. The key is never sent back to the browser, which only learns whether one is set; a blank key on
   save keeps the saved one. Because the key and every screenshot go to that address, plain `http` is
   accepted only for loopback, private-network and single-label or `.local` host names. With several
   server processes or replicas (Redis), each process would keep its own entry, so use the environment there.
-* **The environment** (`AURA_LLM_PROVIDER`, `AURA_LLM_MODEL`, `AURA_LLM_ENDPOINT`, `AURA_LLM_API_KEY`),
+* **The environment** (`FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_MODEL`, `FLOWDESK_LLM_ENDPOINT`, `FLOWDESK_LLM_API_KEY`),
   used when nothing is entered on the page. Any of `openai-compatible`, `openai`, `azure-openai` or
   `anthropic`.
 
-For OpenAI-compatible servers Aura accepts an empty key (local servers often need none) and leaves the
+For OpenAI-compatible servers FlowDesk accepts an empty key (local servers often need none) and leaves the
 output-token limit to the server unless the task sets `maxOutputTokens`, since self-hosted models often
 have small context windows. The model must accept images and tool calls. Use a narrowly scoped key,
-rotate it, and set a spending limit with the provider. For per-user keys, give `AuraDesktopMiddleware` an
+rotate it, and set a spending limit with the provider. For per-user keys, give `FlowDeskMiddleware` an
 `llm=` function that returns the settings for the run's user.
 
 ## Things to know before you deploy
 
 * **Elevation.** Windows blocks simulated input into apps running as administrator from a normal process.
-  If the ERP runs elevated, Aura must too.
-* **Locked screen.** Nothing can be clicked while the PC is locked or the user is signed out. Aura must run
+  If the ERP runs elevated, FlowDesk must too.
+* **Locked screen.** Nothing can be clicked while the PC is locked or the user is signed out. FlowDesk must run
   in the signed-in user's desktop session (which is why it is a tray app, not a Windows service).
 * **Primary monitor only.** Put the ERP on the main screen.
 * **Remote desktop.** If the user minimises an RDP window, Windows stops rendering the session and

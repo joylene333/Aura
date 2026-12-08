@@ -1,4 +1,4 @@
-"""A scripted chat model and a simulated Aura computer."""
+"""A scripted chat model and a simulated FlowDesk computer."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
-from aura_langgraph import protocol as p
-from aura_langgraph.server import handle_device_message
+from flowdesk_langgraph import protocol as p
+from flowdesk_langgraph.server import handle_device_message
 
 
 class ScriptedModel(BaseChatModel):
@@ -42,8 +42,8 @@ def call_run_on_desktop(call_id: str = "call_1", **args) -> AIMessage:
 JPEG = base64.b64encode(b"\xff\xd8screen").decode()
 
 
-class FakeAura:
-    """Behaves like Aura on the other end of the WebSocket: reports steps, asks the questions in
+class FakeFlowDesk:
+    """Behaves like FlowDesk on the other end of the WebSocket: reports steps, asks the questions in
     `questions`, then finishes. Messages go through the server's real handler."""
 
     def __init__(self, broker, device, questions: list[tuple[str, str]] | None = None, outcome: str = "succeeded",
@@ -72,7 +72,7 @@ class FakeAura:
         return status
 
     async def report_status(self) -> None:
-        """Like Aura's status message at the start and end of a task."""
+        """Like FlowDesk's status message at the start and end of a task."""
         await self.send({"type": p.STATUS, "status": self._status(current=self.current)})
 
     @property

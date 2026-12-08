@@ -7,18 +7,18 @@ import time
 
 import pytest
 
-from aura_langgraph import config as config_module
-from aura_langgraph import server
-from aura_langgraph.broker import MemoryBroker, set_broker
-from aura_langgraph.devices import DeviceStore
+from flowdesk_langgraph import config as config_module
+from flowdesk_langgraph import server
+from flowdesk_langgraph.broker import MemoryBroker, set_broker
+from flowdesk_langgraph.devices import DeviceStore
 
 
 @pytest.fixture(autouse=True)
-def aura_env(tmp_path, monkeypatch):
-    monkeypatch.setenv("AURA_SIGNING_KEY", "test-signing-key")
-    monkeypatch.setenv("AURA_PUBLIC_URL", "http://lg.test")
-    monkeypatch.setenv("AURA_LLM_API_KEY", "sk-test")
-    monkeypatch.setenv("AURA_ADMIN_TOKEN", "admin-secret")
+def flowdesk_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLOWDESK_SIGNING_KEY", "test-signing-key")
+    monkeypatch.setenv("FLOWDESK_PUBLIC_URL", "http://lg.test")
+    monkeypatch.setenv("FLOWDESK_LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("FLOWDESK_ADMIN_TOKEN", "admin-secret")
     monkeypatch.delenv("REDIS_URI", raising=False)
     config_module.get_config.cache_clear()
     store = DeviceStore(tmp_path / "devices.json")
@@ -32,13 +32,13 @@ def aura_env(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def store(aura_env):
-    return aura_env[0]
+def store(flowdesk_env):
+    return flowdesk_env[0]
 
 
 @pytest.fixture
-def broker(aura_env):
-    return aura_env[1]
+def broker(flowdesk_env):
+    return flowdesk_env[1]
 
 
 @pytest.fixture

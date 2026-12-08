@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FlowDesk admin</title>
+  <style>
+    :root { --accent: #512BD4; --line: #e3e0ee; --muted: #6b6880; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 system-ui, "Segoe UI", sans-serif; color: #1d1b26; background: #f7f6fb; }
+    header { background: var(--accent); color: #fff; padding: 14px 24px; display: flex; gap: 16px; align-items: center; }
+    header strong { font-size: 18px; }
+    header span { color: #D9CFFF; font-size: 14px; flex: 1; }
+    header button { margin: 0; background: rgba(255,255,255,.15); }
+    main { max-width: 1000px; margin: 24px auto; padding: 0 24px; display: grid; gap: 24px; }
+    section { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+    h2 { font-size: 15px; margin: 0 0 12px; }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 4px 0 4px; }
+    select, input { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+    button { margin-top: 14px; padding: 8px 16px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #ece9f6; color: #1d1b26; }
+    button.danger { background: #fdecec; color: #b3261e; margin: 0; padding: 4px 10px; font-size: 13px; }
+    button:disabled { opacity: .5; cursor: default; }
+    .hint { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+    .fields { display: grid; grid-template-columns: minmax(190px, 1.2fr) 2fr 1.4fr 1.6fr; gap: 0 14px; }
+    .pair { display: grid; grid-template-columns: 2fr 2fr auto; gap: 0 14px; align-items: end; }
+    .pair button { margin: 0; }
+    .check { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+    .check input { width: auto; }
+    .msg { font-size: 13px; margin-left: 10px; }
+    .msg.bad { color: #b3261e; } .msg.ok { color: #1e7b3a; }
+    details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 10px; }
+    details ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+    code { font-size: 12px; background: #f1eff8; padding: 1px 4px; border-radius: 4px; word-break: break-all; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 14px; }
+    th { text-align: left; color: var(--muted); font-weight: 500; font-size: 13px; }
+    th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #c9c5d6; margin-right: 6px; }
+    .dot.on { background: #1e9e4a; }
+    #newKey { display: none; margin-top: 14px; padding: 12px; border-radius: 8px; background: #e7f6ec; font-size: 14px; }
+    #newKey code { display: block; margin: 6px 0; padding: 8px; font-size: 13px; background: #fff; }
+    #signin { max-width: 460px; }
+    .hidden { display: none !important; }
+    #pcs td button + button { margin-left: 6px; }
+    #names { margin-top: 18px; padding: 14px; border: 1px solid #d0d7de; border-radius: 8px; }
+    #names h3 { margin: 0 0 6px; font-size: 16px; }
+    #names .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    #namesText { width: 100%; height: 190px; font-family: Consolas, Menlo, monospace; font-size: 13px; box-sizing: border-box; }
+    #installedList { list-style: none; margin: 6px 0 0; padding: 0; height: 160px; overflow: auto; border: 1px solid #d0d7de; border-radius: 6px; font-size: 13px; }
+    #installedList li { padding: 3px 8px; cursor: pointer; }
+    #installedList li:hover { background: #eef2f6; }
+    @media (max-width: 700px) { #names .cols { grid-template-columns: 1fr; } }
+    @media (max-width: 800px) { .fields, .pair { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<header>
+  <strong>FlowDesk</strong>
+  <span>Admin page of this LangGraph server</span>
+  <button id="signout" class="hidden">Sign out</button>
+</header>
+<main>
+  <section id="signin">
+    <h2>Sign in</h2>
+    <p class="hint" id="signinHint">Enter this server's admin token (<code>FLOWDESK_ADMIN_TOKEN</code>).</p>
+    <label for="token">Admin token</label>
+    <input id="token" type="password" autocomplete="current-password">
+    <button id="signinBtn">Sign in</button>
+    <span id="signinMsg" class="msg" role="status"></span>
+  </section>
+
+  <section id="model" class="hidden">
+    <h2>Model FlowDesk uses</h2>
+    <p class="hint" id="llmStatus">Loading…</p>
+    <div class="fields">
+      <div>
+        <label for="llmProvider">Provider</label>
+        <select id="llmProvider"><option value="openai-compatible">OpenAI-compatible</option></select>
+      </div>
+      <div>
+        <label for="llmEndpoint">Base URL</label>
+        <input id="llmEndpoint" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false">
+      </div>
+      <div>
+        <label for="llmModel">Model</label>
+        <input id="llmModel" placeholder="gpt-4.1" autocomplete="off" spellcheck="false">
+      </div>
+      <div>
+        <label for="llmKey">API key</label>
+        <input id="llmKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…">
+      </div>
+    </div>
+    <label class="check"><input type="checkbox" id="llmNoKey"> This server needs no key (for example Ollama or LM Studio)</label>
+    <button id="llmSave">Save</button>
+    <button id="llmReset" class="secondary">Use the .env settings</button>
+    <span id="llmMsg" class="msg" role="status"></span>
+    <details>
+      <summary>Examples and notes</summary>
+      <ul>
+        <li>OpenAI <code>https://api.openai.com/v1</code> · OpenRouter <code>https://openrouter.ai/api/v1</code> ·
+            Ollama <code>http://localhost:11434/v1</code> · LM Studio <code>http://localhost:1234/v1</code> ·
+            vLLM <code>http://&lt;server&gt;:8000/v1</code></li>
+        <li>The computer running FlowDesk calls this address, not this server, so <code>localhost</code> means that computer.</li>
+        <li>The model must accept images (screenshots) and tool calls.</li>
+        <li>Plain http is allowed only for localhost and the local network; anything else needs https.</li>
+        <li>Used for every task this server sends, instead of <code>FLOWDESK_LLM_*</code> in <code>.env</code>. Kept in this
+            server's memory only: a restart forgets it, and the key is never shown again or written to disk.</li>
+      </ul>
+    </details>
+  </section>
+
+  <section id="computers" class="hidden">
+    <h2>Computers</h2>
+    <p class="hint">Pair a computer, then paste its key into FlowDesk on that PC (tray icon → Settings → Pairing key).</p>
+    <div class="pair">
+      <div>
+        <label for="pcName">Computer name</label>
+        <input id="pcName" placeholder="Front desk PC" maxlength="80">
+      </div>
+      <div>
+        <label for="pcOwner">Owner (optional LangGraph user id; empty = shared)</label>
+        <input id="pcOwner" autocomplete="off">
+      </div>
+      <button id="pairBtn">Create pairing key</button>
+    </div>
+    <span id="pairMsg" class="msg" role="status"></span>
+    <div id="newKey">
+      <strong>Pairing key for <span id="newKeyName"></span></strong>. Copy it now: it is shown only once.
+      <code id="newKeyValue"></code>
+      <button id="copyKey" class="secondary">Copy</button>
+    </div>
+    <table>
+      <thead><tr><th>Computer</th><th>Status</th><th>Owner</th><th>Applications</th><th></th></tr></thead>
+      <tbody id="pcs"><tr><td colspan="5" class="hint">Loading…</td></tr></tbody>
+    </table>
+    <div id="names" class="hidden">
+      <h3>Application names for <span id="namesPc"></span></h3>
+      <p class="hint">FlowDesk opens the applications installed on this computer by name, so "Excel" or "Notepad" need nothing here.
+        Add a line for each name people use that differs from the installed name, for example <code>ERP = LegacyERP Client 7</code>.
+        For an application that is not in the Start menu, give the full path of its program on that computer instead, for example
+        <code>Billing = C:\Apps\Billing\billing.exe</code>. FlowDesk checks the program is there before opening it, and never opens
+        command shells or system tools this way.</p>
+      <div class="cols">
+        <div>
+          <label for="namesText">Name people use = installed application or program path, one per line</label>
+          <textarea id="namesText" spellcheck="false" placeholder="ERP = LegacyERP Client 7&#10;Billing = C:\Apps\Billing\billing.exe"></textarea>
+        </div>
+        <div>
+          <label for="installedFilter">Installed on this computer (click one to add it)</label>
+          <input id="installedFilter" placeholder="Search" autocomplete="off">
+          <ul id="installedList"></ul>
+          <span id="installedHint" class="hint"></span>
+        </div>
+      </div>
+      <button id="namesSave">Save names</button>
+      <button id="namesClose" class="secondary">Close</button>
+      <span id="namesMsg" class="msg" role="status"></span>
+    </div>
+  </section>
+</main>
+<script src="admin.js"></script>
+</body>
+</html>

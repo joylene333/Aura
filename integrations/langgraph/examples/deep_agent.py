@@ -1,7 +1,7 @@
-"""A deep agent that can hand desktop work to Aura. Served by `langgraph dev` from langgraph.json.
+"""A deep agent that can hand desktop work to FlowDesk. Served by `langgraph dev` from langgraph.json.
 
 The agent gathers data (here: with whatever tools you give it) and calls `run_on_desktop` to have
-Aura type it into a desktop application on the user's computer. The run appears live in the chat,
+FlowDesk type it into a desktop application on the user's computer. The run appears live in the chat,
 and approvals and questions are asked there.
 """
 
@@ -11,14 +11,14 @@ import os
 
 from deepagents import create_deep_agent
 
-from aura_langgraph import AuraDesktopMiddleware
+from flowdesk_langgraph import FlowDeskMiddleware
 
 SYSTEM_PROMPT = """\
 You help business users move data into the desktop applications they work with, such as a legacy
 ERP that has no API. Gather and check the data first, then hand the typing to the user's computer
 with run_on_desktop: give it numbered, concrete steps (application, screen, fields in order, how to
-save) and the values as structured `data`. Aura shows its progress in the chat and asks the user
-there before it saves anything. Report back what Aura did, using its summary."""
+save) and the values as structured `data`. FlowDesk shows its progress in the chat and asks the user
+there before it saves anything. Report back what FlowDesk did, using its summary."""
 
 
 def agent_model():
@@ -41,5 +41,5 @@ agent = create_deep_agent(
     model=agent_model(),
     tools=[],
     system_prompt=SYSTEM_PROMPT,
-    middleware=[AuraDesktopMiddleware(require_approval=True)],
+    middleware=[FlowDeskMiddleware(require_approval=True)],
 )
