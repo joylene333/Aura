@@ -171,16 +171,29 @@ these differences:
   I log in to this Mac** adds a launch agent (`~/Library/LaunchAgents/com.flowdesk.agent.plist`). Logs are in
   **Settings → Open log folder**.
 
-To build the app:
+To build the app from Visual Studio on Windows:
 
-```bash
-build/macos/package.sh          # or: build/macos/package.sh x64   for an Intel Mac
-open artifacts/macos-arm64/FlowDesk.app
-```
+1. Publish `src/FlowDesk` to a folder with target runtime **osx-arm64** (Apple Silicon, M1 and later) or **osx-x64**
+   (Intel), deployment mode **Self-contained**, and **Produce single file** off.
+2. Copy the publish folder and `build/macos/make-app.sh` to the Mac.
+3. On the Mac, in Terminal: `bash make-app.sh /path/to/publish` (or put the script inside the publish folder and
+   run `bash make-app.sh` there).
 
-Run the script on a Mac: it also makes the icon and signs the app ad hoc, so macOS remembers its permissions. To
-give it to other people, sign it with your Developer ID and notarize it. Move it to `/Applications` before you
-grant the permissions, because macOS ties them to the app's location and signature.
+The script wraps the build into `FlowDesk.app` next to the publish folder. It makes the program runnable again
+(copying from Windows loses that), clears the quarantine macOS puts on copied files, makes the icon, and signs the
+app ad hoc so macOS opens it and remembers its permissions. It needs no .NET on the Mac, only Apple's command line
+tools for signing (`xcode-select --install` if it asks). If Terminal reports `$'\r': command not found`, the script
+was saved with Windows line endings: run `sed -i '' 's/\r$//' make-app.sh` and try again.
+
+Starting the published `FlowDesk` program directly from Terminal also works for a quick test, but macOS then gives
+the Screen Recording and Accessibility permissions to Terminal instead of FlowDesk, it shows in the Dock, and it quits
+when the Terminal window closes. Use the app for anything else.
+
+On a Mac with the .NET SDK, `build/macos/package.sh` (or `build/macos/package.sh x64` for an Intel Mac) publishes and
+wraps in one step, into `artifacts/macos-arm64/FlowDesk.app`.
+
+Move `FlowDesk.app` to `/Applications` before you grant the permissions, because macOS ties them to the app's
+location and signature. To give it to other people, sign it with your Developer ID and notarize it.
 
 For development, `dotnet run --project src/FlowDesk` works too; macOS then asks for the permissions for your
 terminal app instead.
