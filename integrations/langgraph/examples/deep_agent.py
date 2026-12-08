@@ -18,9 +18,7 @@ You help business users move data into the desktop applications they work with, 
 ERP that has no API. Gather and check the data first, then hand the typing to the user's computer
 with run_on_desktop: give it numbered, concrete steps (application, screen, fields in order, how to
 save) and the values as structured `data`. FlowDesk shows its progress in the chat and asks the user
-there before it saves anything. Report back what FlowDesk did, using its summary.
-Never work numbers out yourself: use calculate for every total, tax, discount or other calculation. For a
-spreadsheet, have FlowDesk enter formulas instead, so the sheet does the arithmetic and stays live."""
+there before it saves anything. Report back what FlowDesk did, using its summary."""
 
 
 def agent_model():
