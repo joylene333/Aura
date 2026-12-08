@@ -208,9 +208,15 @@ public sealed class ComputerUseAgent(
             _logger.LogInformation("Screen {Width}x{Height}, sent to the model as {ScaledWidth}x{ScaledHeight}",
                 scaler.Physical.Width, scaler.Physical.Height, scaler.Scaled.Width, scaler.Scaled.Height);
 
+            // The model is told how the application was opened: if it was already open, its documents are someone's work.
+            string? opening = null;
             if (!string.IsNullOrWhiteSpace(request.Application))
             {
-                var (launched, launchMessage) = await apps.OpenAsync(request.Application, ct);
+                var (launched, launchMessage, wasOpen) = await apps.OpenWithStateAsync(request.Application, ct);
+                opening = wasOpen
+                    ? $"{launchMessage}\nYour first step: start a new document, tab or record in it for this task (for example File > New " +
+                      "or Ctrl+N), and check on the next screenshot that the new one is in front before you type anything."
+                    : launchMessage;
                 if (launched)
                 {
                     Report(ProgressKind.Info, launchMessage);
@@ -222,7 +228,7 @@ public sealed class ComputerUseAgent(
                 }
             }
 
-            var history = new List<ChatMessage> { BuildTaskMessage(request, Observe(scaler, Report, recording, tools, step)) };
+            var history = new List<ChatMessage> { BuildTaskMessage(request, opening, Observe(scaler, Report, recording, tools, step)) };
             tools.RememberCursor();
             var idleTurns = 0;
             var rejectedCompletions = 0;
@@ -517,7 +523,7 @@ public sealed class ComputerUseAgent(
     private ScreenSize ReportedSize(ScreenSize physical) =>
         new ScreenScaler(physical, _options.ReportedScreenshotMaxWidth, int.MaxValue).Scaled;
 
-    private static ChatMessage BuildTaskMessage(ComputerUseTaskRequest request, IEnumerable<AIContent> observation)
+    private static ChatMessage BuildTaskMessage(ComputerUseTaskRequest request, string? opening, IEnumerable<AIContent> observation)
     {
         var data = request.Data is { ValueKind: not JsonValueKind.Undefined and not JsonValueKind.Null } d
             ? JsonSerializer.Serialize(d, new JsonSerializerOptions { WriteIndented = true })
@@ -530,8 +536,14 @@ public sealed class ComputerUseAgent(
             Data to enter (JSON)
             {data}
 
-            Here is the current screen. Start with the first action.
             """;
+        if (opening is not null)
+            text += $"""
+                Before you started, FlowDesk opened {request.Application!.Trim()}
+                {opening}
+
+                """;
+        text += "Here is the current screen. Start with the first action.";
 
         return new ChatMessage(ChatRole.User, [new TextContent(text), .. observation]);
     }
