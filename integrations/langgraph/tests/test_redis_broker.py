@@ -1,6 +1,6 @@
 import asyncio
 
-from aura_langgraph.broker import RedisBroker
+from flowdesk_langgraph.broker import RedisBroker
 
 
 async def test_two_processes_share_devices_events_and_screenshots(redis_url):

@@ -4,10 +4,10 @@ import asyncio
 
 from starlette.testclient import TestClient
 
-from aura_langgraph.devices import DeviceStore, validate_app_names
-from aura_langgraph.server import app
+from flowdesk_langgraph.devices import DeviceStore, validate_app_names
+from flowdesk_langgraph.server import app
 
-from fakes import FakeAura
+from fakes import FakeFlowDesk
 from test_tool_flow import make_agent, run, call_run_on_desktop
 
 ADMIN = {"Authorization": "Bearer admin-secret"}
@@ -17,12 +17,12 @@ def test_names_are_saved_per_computer_and_survive_a_restart(store, tmp_path):
     device, _ = store.pair("Front desk")
     client = TestClient(app)
 
-    saved = client.put(f"/aura/devices/{device.id}/applications",
+    saved = client.put(f"/flowdesk/devices/{device.id}/applications",
                        json={"names": {" ERP ": " LegacyERP Client 7 ", "Accounts": "Tally Prime"}}, headers=ADMIN)
     assert saved.status_code == 200
     assert saved.json()["appNames"] == {"ERP": "LegacyERP Client 7", "Accounts": "Tally Prime"}
 
-    listed = client.get("/aura/devices", headers=ADMIN).json()
+    listed = client.get("/flowdesk/devices", headers=ADMIN).json()
     assert listed[0]["appNames"] == {"ERP": "LegacyERP Client 7", "Accounts": "Tally Prime"}
     assert DeviceStore(tmp_path / "devices.json").get(device.id).app_names == {"ERP": "LegacyERP Client 7", "Accounts": "Tally Prime"}
 
@@ -30,8 +30,8 @@ def test_names_are_saved_per_computer_and_survive_a_restart(store, tmp_path):
 def test_names_need_the_admin_token_and_a_known_computer(store):
     device, _ = store.pair("Front desk")
     client = TestClient(app)
-    assert client.put(f"/aura/devices/{device.id}/applications", json={"names": {}}).status_code == 401
-    assert client.put("/aura/devices/nope/applications", json={"names": {}}, headers=ADMIN).status_code == 404
+    assert client.put(f"/flowdesk/devices/{device.id}/applications", json={"names": {}}).status_code == 401
+    assert client.put("/flowdesk/devices/nope/applications", json={"names": {}}, headers=ADMIN).status_code == 404
 
 
 def test_names_are_validated():
@@ -43,40 +43,40 @@ def test_names_are_validated():
     assert "too long" in validate_app_names({"x" * 81: "a"})[1]
     assert "At most" in validate_app_names({str(i): "a" for i in range(201)})[1]
 
-    response = TestClient(app).put("/aura/devices/any/applications", json={"names": "ERP"}, headers=ADMIN)
+    response = TestClient(app).put("/flowdesk/devices/any/applications", json={"names": "ERP"}, headers=ADMIN)
     assert response.status_code == 400
 
 
-async def test_installed_applications_reported_by_aura_reach_the_admin_page(store, broker):
+async def test_installed_applications_reported_by_flowdesk_reach_the_admin_page(store, broker):
     device, _ = store.pair("Front desk")
-    aura = FakeAura(broker, device, status={"installedApplications": ["Excel", "LegacyERP Client 7"], "applications": []})
-    await aura.connect()
+    flowdesk = FakeFlowDesk(broker, device, status={"installedApplications": ["Excel", "LegacyERP Client 7"], "applications": []})
+    await flowdesk.connect()
 
-    listed = TestClient(app).get("/aura/devices", headers=ADMIN).json()
+    listed = TestClient(app).get("/flowdesk/devices", headers=ADMIN).json()
     assert listed[0]["status"]["installedApplications"] == ["Excel", "LegacyERP Client 7"]
 
 
 async def test_each_task_carries_the_computers_names(store, broker):
     device, _ = store.pair("Front desk")
     store.set_app_names(device.id, {"ERP": "LegacyERP Client 7"})
-    aura = FakeAura(broker, device)
-    await aura.connect()
+    flowdesk = FakeFlowDesk(broker, device)
+    await flowdesk.connect()
 
     agent = make_agent(call_run_on_desktop())
     await asyncio.wait_for(run(agent, {"messages": [("user", "Enter Ada")]}, {"configurable": {"thread_id": "t-names"}}), 10)
 
-    assert aura.received[0]["task"]["applicationNames"] == {"ERP": "LegacyERP Client 7"}
+    assert flowdesk.received[0]["task"]["applicationNames"] == {"ERP": "LegacyERP Client 7"}
 
 
 async def test_a_task_for_a_computer_without_names_sends_none(store, broker):
     device, _ = store.pair("Front desk")
-    aura = FakeAura(broker, device)
-    await aura.connect()
+    flowdesk = FakeFlowDesk(broker, device)
+    await flowdesk.connect()
 
     agent = make_agent(call_run_on_desktop())
     await asyncio.wait_for(run(agent, {"messages": [("user", "Enter Ada")]}, {"configurable": {"thread_id": "t-nonames"}}), 10)
 
-    assert "applicationNames" not in aura.received[0]["task"]
+    assert "applicationNames" not in flowdesk.received[0]["task"]
 
 
 def test_names_can_lead_to_a_program_path(store):
@@ -84,7 +84,7 @@ def test_names_can_lead_to_a_program_path(store):
     client = TestClient(app)
     names = {"Billing": r'"C:\Apps\Billing\billing.exe"', "Stock": r"%ProgramFiles%\Stock\stock.EXE", "ERP": "LegacyERP Client 7"}
 
-    saved = client.put(f"/aura/devices/{device.id}/applications", json={"names": names}, headers=ADMIN)
+    saved = client.put(f"/flowdesk/devices/{device.id}/applications", json={"names": names}, headers=ADMIN)
 
     assert saved.status_code == 200
     assert saved.json()["appNames"] == {"Billing": r"C:\Apps\Billing\billing.exe", "Stock": r"%ProgramFiles%\Stock\stock.EXE",

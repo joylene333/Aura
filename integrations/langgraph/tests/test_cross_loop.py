@@ -1,7 +1,7 @@
 import asyncio
 import threading
 
-from aura_langgraph.broker import MemoryBroker
+from flowdesk_langgraph.broker import MemoryBroker
 
 
 async def test_graph_runs_on_another_loop_can_reach_the_socket_and_wait_for_events():

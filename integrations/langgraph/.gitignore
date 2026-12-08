@@ -1,4 +1,5 @@
 .env
+.flowdesk/
 .aura/
 .langgraph_api/
 __pycache__/

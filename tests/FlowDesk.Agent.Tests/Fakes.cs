@@ -1,0 +1,99 @@
+using System.Runtime.CompilerServices;
+using FlowDesk.Contracts;
+using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
+
+namespace FlowDesk.Agent.Tests;
+
+internal sealed class FakeComputer(int width = 2560, int height = 1600) : IComputer
+{
+    public List<string> Actions { get; } = [];
+    public ScreenPoint Cursor { get; set; } = new(10, 10);
+    public int Captures { get; private set; }
+
+    public ScreenSize GetScreenSize() => new(width, height);
+
+    public RawScreenshot CaptureScreen()
+    {
+        Captures++;
+        return new RawScreenshot(new ScreenSize(width, height), new byte[width * height * 4]);
+    }
+
+    public ScreenPoint GetCursorPosition() => Cursor;
+    public void MoveMouse(ScreenPoint point) { Cursor = point; Actions.Add($"move {point.X},{point.Y}"); }
+    public void Click(ScreenPoint point, MouseButton button, int clickCount) { Cursor = point; Actions.Add($"click {button} {point.X},{point.Y} x{clickCount}"); }
+    public void Drag(ScreenPoint from, ScreenPoint to) { Cursor = to; Actions.Add($"drag {from.X},{from.Y}->{to.X},{to.Y}"); }
+    public void Scroll(ScreenPoint point, int v, int h) { Cursor = point; Actions.Add($"scroll {v},{h}"); }
+    public void PressKeys(IReadOnlyList<VirtualKey> chord) => Actions.Add("keys " + string.Join("+", chord));
+    public void TypeText(string text, TimeSpan delay) => Actions.Add($"type {text}");
+}
+
+internal sealed class NoAppsLauncher : IApplicationLauncher
+{
+    public IReadOnlyList<AllowedApplication> Applications { get; } = [];
+    public bool TryLaunch(ApplicationEntry application, out string message, out int? processId) { message = "no"; processId = null; return false; }
+}
+
+/// <summary>A model that replies with a fixed script, one response per call, and records what it was sent.</summary>
+internal sealed class ScriptedChatClient(params Func<ChatResponse>[] script) : IChatClient
+{
+    private int _next;
+    public List<List<ChatMessage>> Requests { get; } = [];
+    public ChatOptions? LastOptions { get; private set; }
+
+    public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        Requests.Add(messages.ToList());
+        LastOptions = options;
+        var response = _next < script.Length
+            ? script[_next++]()
+            : new ChatResponse(new ChatMessage(ChatRole.Assistant, "I have nothing more to do."));
+        response.Usage ??= new UsageDetails { InputTokenCount = 100, OutputTokenCount = 10 };
+        return Task.FromResult(response);
+    }
+
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var response = await GetResponseAsync(messages, options, cancellationToken);
+        foreach (var update in response.ToChatResponseUpdates()) yield return update;
+    }
+
+    public object? GetService(Type serviceType, object? serviceKey = null) => null;
+    public void Dispose() { }
+
+    public static Func<ChatResponse> Call(string name, Dictionary<string, object?> args, string? say = null) => () =>
+    {
+        var contents = new List<AIContent>();
+        if (say is not null) contents.Add(new TextContent(say));
+        contents.Add(new FunctionCallContent(Guid.NewGuid().ToString("N"), name, args));
+        return new ChatResponse(new ChatMessage(ChatRole.Assistant, contents)) { FinishReason = ChatFinishReason.ToolCalls };
+    };
+
+    public static Func<ChatResponse> Say(string text) => () => new ChatResponse(new ChatMessage(ChatRole.Assistant, text));
+}
+
+/// <summary>
+/// Gives the agent the scripted model. The completion check (an agent created without tools) gets
+/// <paramref name="checker"/>, which confirms by default, so tests that don't care about it are unaffected.
+/// </summary>
+internal sealed class FakeAgentFactory(IChatClient client, IChatClient? checker = null) : IAgentFactory
+{
+    public ChatClientAgentOptions? Options { get; private set; }
+    public LlmSettings? Llm { get; private set; }
+    public IChatClient Checker { get; } = checker ?? new ScriptedChatClient(ScriptedChatClient.Say("CONFIRMED"), ScriptedChatClient.Say("CONFIRMED"),
+        ScriptedChatClient.Say("CONFIRMED"), ScriptedChatClient.Say("CONFIRMED"));
+
+    public AIAgent Create(LlmSettings llm, ChatClientAgentOptions options)
+    {
+        Llm = llm;
+        if (options.ChatOptions?.Tools is null or { Count: 0 })
+            return new ChatClientAgent(Checker, options);
+        Options = options;
+        return new ChatClientAgent(client, options);
+    }
+}
+
+internal sealed class SyncProgress<T>(Action<T> handler) : IProgress<T>
+{
+    public void Report(T value) => handler(value);
+}

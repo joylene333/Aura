@@ -1,0 +1,107 @@
+using System.Text.Json;
+
+namespace FlowDesk.Contracts;
+
+/// <summary>
+/// A unit of desktop work the web app hands to FlowDesk, for example
+/// "enter these scraped customer details into the legacy ERP".
+/// </summary>
+public sealed class ComputerUseTaskRequest
+{
+    /// <summary>Unique id chosen by the web app; echoed in every progress report and the result.</summary>
+    public required string TaskId { get; init; }
+
+    /// <summary>
+    /// Plain-language instructions: what to open, which screens to visit, which fields to fill,
+    /// how to save. The more step-by-step, the more reliable the run.
+    /// </summary>
+    public required string Instructions { get; init; }
+
+    /// <summary>
+    /// The data to enter, e.g. the scraped user details. Any JSON shape works; an object
+    /// or an array of objects is easiest for the model to follow.
+    /// </summary>
+    public JsonElement? Data { get; init; }
+
+    /// <summary>
+    /// Optional application FlowDesk should open before it starts: its name in the computer's Start menu
+    /// (for example "Excel"), a name from <see cref="ApplicationNames"/>, or one listed in FlowDesk's settings.
+    /// </summary>
+    public string? Application { get; init; }
+
+    /// <summary>
+    /// The names people use for applications on this computer, mapped on the server's admin page to the
+    /// application's name as FlowDesk found it installed (for example "ERP" to "LegacyERP Client"). FlowDesk only
+    /// opens applications it finds installed or that are listed in its own settings: these are names, never
+    /// program paths or commands.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? ApplicationNames { get; init; }
+
+    /// <summary>LLM to drive the agent with. Kept in memory for this task only; never stored.</summary>
+    public required LlmSettings Llm { get; init; }
+
+    /// <summary>Upper bound on agent steps (one step = one screenshot + model turn). Default 60.</summary>
+    public int? MaxSteps { get; init; }
+
+    /// <summary>Upper bound on wall-clock time. Default 15 minutes.</summary>
+    public int? TimeoutSeconds { get; init; }
+
+    /// <summary>
+    /// Lets FlowDesk ask the person in the web app's chat for missing values or decisions while it
+    /// works. Only honoured when the connection can carry questions (the WebSocket protocol can).
+    /// </summary>
+    public bool AllowUserInput { get; init; }
+
+    /// <summary>
+    /// FlowDesk must ask for approval in the chat before an irreversible step such as saving,
+    /// submitting, posting or deleting. Implies <see cref="AllowUserInput"/>.
+    /// </summary>
+    public bool RequireApproval { get; init; }
+
+    /// <summary>Free-form metadata the web app wants echoed back (user id, chat id, ...).</summary>
+    public Dictionary<string, string>? Metadata { get; init; }
+}
+
+/// <summary>Which model to use and how to reach it.</summary>
+public sealed class LlmSettings
+{
+    /// <summary>One of <see cref="LlmProviders"/>.</summary>
+    public required string Provider { get; init; }
+
+    /// <summary>Model id, or the deployment name for Azure OpenAI.</summary>
+    public required string Model { get; init; }
+
+    /// <summary>
+    /// API key. Prefer a short-lived or narrowly scoped key per task. May be empty for an
+    /// OpenAI-compatible server that needs none (for example a local model server).
+    /// </summary>
+    public required string ApiKey { get; init; }
+
+    /// <summary>
+    /// Endpoint. Required for Azure OpenAI (<c>https://{resource}.openai.azure.com</c>) and for an
+    /// OpenAI-compatible server (its base URL, such as <c>https://openrouter.ai/api/v1</c> or
+    /// <c>http://localhost:11434/v1</c>); optional for the others (a gateway or proxy URL).
+    /// </summary>
+    public string? Endpoint { get; init; }
+
+    /// <summary>Maximum output tokens per model turn.</summary>
+    public int? MaxOutputTokens { get; init; }
+
+    /// <summary>Hides the key when the object is logged.</summary>
+    public override string ToString() => $"{Provider}:{Model}";
+}
+
+public static class LlmProviders
+{
+    public const string Anthropic = "anthropic";
+    public const string OpenAI = "openai";
+    public const string AzureOpenAI = "azure-openai";
+
+    /// <summary>
+    /// Any server that implements OpenAI's chat completions API at its own base URL: OpenRouter,
+    /// vLLM, Ollama, LM Studio, LiteLLM and similar. The model must accept images and tool calls.
+    /// </summary>
+    public const string OpenAICompatible = "openai-compatible";
+
+    public static readonly IReadOnlyList<string> All = [Anthropic, OpenAI, AzureOpenAI, OpenAICompatible];
+}

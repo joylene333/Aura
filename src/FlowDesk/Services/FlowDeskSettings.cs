@@ -1,0 +1,183 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using FlowDesk.Agent;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace FlowDesk.Services;
+
+public sealed class FlowDeskSettings
+{
+    public string ServerUrl { get; set; } = "";
+    public string DeviceToken { get; set; } = "";
+    public List<AllowedApplication> Applications { get; set; } = [];
+
+    /// <summary>Open only the listed applications, not everything in the Start menu.</summary>
+    public bool OnlyListedApplications { get; set; }
+
+    public bool StartWithWindows { get; set; } = true;
+
+    /// <summary>Draw a coloured frame around the screen while FlowDesk controls it.</summary>
+    public bool ShowOverlay { get; set; } = true;
+    public OverlayColor OverlayColor { get; set; } = OverlayColor.Green;
+
+    /// <summary>Write customer data to the log files in full. Secrets are masked either way.</summary>
+    public bool DetailedLogging { get; set; }
+
+    /// <summary>Keep each task's screenshots and steps on this PC for 7 days, for audits and debugging.</summary>
+    public bool RecordSessions { get; set; }
+
+    public bool IsPaired => !string.IsNullOrWhiteSpace(ServerUrl) && !string.IsNullOrWhiteSpace(DeviceToken);
+}
+
+/// <summary>
+/// Saves settings to %AppData%\FlowDesk\settings.json. The pairing token is encrypted with Windows
+/// DPAPI so that only this Windows user on this machine can read it. Settings saved before the app
+/// was renamed (in %AppData%\Aura) are read and saved to the new folder once.
+/// </summary>
+public sealed class SettingsStore
+{
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    private static readonly byte[] Entropy = "FlowDesk.DeviceToken.v1"u8.ToArray();
+    private static readonly byte[] LegacyEntropy = "Aura.DeviceToken.v1"u8.ToArray(); // the app's name before FlowDesk
+
+    private readonly ILogger _logger;
+
+    public SettingsStore(string? directory = null, ILogger<SettingsStore>? logger = null)
+    {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        Directory = directory ?? Path.Combine(appData, "FlowDesk");
+        LegacyDirectory = directory is null ? Path.Combine(appData, "Aura") : null;
+        _logger = (ILogger?)logger ?? NullLogger.Instance;
+    }
+
+    public string Directory { get; }
+    public string FilePath => Path.Combine(Directory, "settings.json");
+
+    /// <summary>Where the app kept its settings before it was renamed; read only when <see cref="FilePath"/> is missing.</summary>
+    public string? LegacyDirectory { get; init; }
+
+    /// <summary>True once <see cref="Load"/> has moved settings saved before the rename to <see cref="FilePath"/>.</summary>
+    public bool Migrated { get; private set; }
+
+    private string? ReadPath()
+    {
+        if (File.Exists(FilePath)) return FilePath;
+        var legacy = LegacyDirectory is null ? null : Path.Combine(LegacyDirectory, "settings.json");
+        return legacy is not null && File.Exists(legacy) ? legacy : null;
+    }
+
+    public FlowDeskSettings Load()
+    {
+        try
+        {
+            var path = ReadPath();
+            if (path is null)
+            {
+                _logger.LogInformation("No settings yet ({Path}); starting unpaired", FilePath);
+                return new FlowDeskSettings();
+            }
+            if (path != FilePath)
+                _logger.LogInformation("Moving the settings saved before the rename from {Path} to {NewPath}", path, FilePath);
+            var stored = JsonSerializer.Deserialize<StoredSettings>(File.ReadAllText(path), Json) ?? new StoredSettings();
+            var settings = new FlowDeskSettings
+            {
+                ServerUrl = stored.ServerUrl,
+                DeviceToken = Unprotect(stored.ProtectedDeviceToken),
+                Applications = stored.Applications,
+                OnlyListedApplications = stored.OnlyListedApplications,
+                StartWithWindows = stored.StartWithWindows,
+                ShowOverlay = stored.ShowOverlay,
+                OverlayColor = Enum.TryParse<OverlayColor>(stored.OverlayColor, ignoreCase: true, out var color) ? color : OverlayColor.Green,
+                DetailedLogging = stored.DetailedLogging,
+                RecordSessions = stored.RecordSessions,
+            };
+            if (settings.DeviceToken.Length == 0 && stored.ProtectedDeviceToken.Length > 0)
+                _logger.LogWarning("The saved pairing token could not be decrypted (it was saved by another Windows user or computer); pair again");
+            _logger.LogInformation("Loaded settings from {Path}: server {Server}, {Paired}, {AppCount} allowed applications, " +
+                                   "start with Windows {StartWithWindows}, screen frame {Overlay}, detailed logging {Detailed}, recording {Recording}",
+                path, string.IsNullOrEmpty(settings.ServerUrl) ? "(none)" : settings.ServerUrl, settings.IsPaired ? "paired" : "not paired",
+                settings.Applications.Count, settings.StartWithWindows, settings.ShowOverlay ? settings.OverlayColor.ToString() : "off",
+                settings.DetailedLogging, settings.RecordSessions);
+            if (path != FilePath) TryMigrate(settings);
+            return settings;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not read the settings in {Path}; starting with defaults", FilePath);
+            return new FlowDeskSettings();
+        }
+    }
+
+    public void Save(FlowDeskSettings settings)
+    {
+        System.IO.Directory.CreateDirectory(Directory);
+        var stored = new StoredSettings
+        {
+            ServerUrl = settings.ServerUrl.Trim(),
+            ProtectedDeviceToken = Protect(settings.DeviceToken.Trim()),
+            Applications = settings.Applications,
+            OnlyListedApplications = settings.OnlyListedApplications,
+            StartWithWindows = settings.StartWithWindows,
+            ShowOverlay = settings.ShowOverlay,
+            OverlayColor = settings.OverlayColor.ToString().ToLowerInvariant(),
+            DetailedLogging = settings.DetailedLogging,
+            RecordSessions = settings.RecordSessions,
+        };
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(stored, Json));
+        _logger.LogInformation("Saved settings to {Path}: server {Server}, {Paired}, {AppCount} allowed applications ({Apps}), " +
+                               "start with Windows {StartWithWindows}, screen frame {Overlay}, detailed logging {Detailed}, recording {Recording}",
+            FilePath, string.IsNullOrEmpty(settings.ServerUrl) ? "(none)" : settings.ServerUrl, settings.IsPaired ? "paired" : "not paired",
+            settings.Applications.Count, string.Join(", ", settings.Applications.Select(a => a.Name)), settings.StartWithWindows,
+            settings.ShowOverlay ? settings.OverlayColor.ToString() : "off", settings.DetailedLogging, settings.RecordSessions);
+    }
+
+    private void TryMigrate(FlowDeskSettings settings)
+    {
+        try { Save(settings); Migrated = true; }
+        catch (Exception ex) { _logger.LogWarning(ex, "Could not save the moved settings to {Path}; they are read from the old folder until the next save", FilePath); }
+    }
+
+    private static string Protect(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        var bytes = Encoding.UTF8.GetBytes(value);
+        return OperatingSystem.IsWindows()
+            ? "dpapi:" + Convert.ToBase64String(ProtectedData.Protect(bytes, Entropy, DataProtectionScope.CurrentUser))
+            : "plain:" + Convert.ToBase64String(bytes); // development on macOS/Linux only
+    }
+
+    private static string Unprotect(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        if (value.StartsWith("dpapi:") && OperatingSystem.IsWindows())
+        {
+            // Another Windows user's or computer's token cannot be decrypted: keep the other settings and pair again.
+            // A token saved before the rename was encrypted with the old entropy; the next save re-encrypts it.
+            var data = Convert.FromBase64String(value[6..]);
+            foreach (var entropy in new[] { Entropy, LegacyEntropy })
+            {
+                try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(data, entropy, DataProtectionScope.CurrentUser)); }
+                catch (CryptographicException) { }
+            }
+            return "";
+        }
+        if (value.StartsWith("plain:"))
+            return Encoding.UTF8.GetString(Convert.FromBase64String(value[6..]));
+        return "";
+    }
+
+    private sealed class StoredSettings
+    {
+        public string ServerUrl { get; set; } = "";
+        public string ProtectedDeviceToken { get; set; } = "";
+        public List<AllowedApplication> Applications { get; set; } = [];
+        public bool OnlyListedApplications { get; set; }
+        public bool StartWithWindows { get; set; } = true;
+        public bool ShowOverlay { get; set; } = true;
+        public string OverlayColor { get; set; } = "green";
+        public bool DetailedLogging { get; set; }
+        public bool RecordSessions { get; set; }
+    }
+}

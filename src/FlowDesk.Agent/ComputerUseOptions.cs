@@ -1,0 +1,81 @@
+namespace FlowDesk.Agent;
+
+public sealed class ComputerUseOptions
+{
+    /// <summary>Screenshots are scaled down to fit inside this box before they reach the model.</summary>
+    public int MaxScreenshotWidth { get; set; } = 1280;
+    public int MaxScreenshotHeight { get; set; } = 800;
+
+    public int DefaultMaxSteps { get; set; } = 60;
+    public TimeSpan DefaultTimeout { get; set; } = TimeSpan.FromMinutes(15);
+
+    /// <summary>Pause after each action so the UI can repaint before the next screenshot.</summary>
+    public TimeSpan SettleDelay { get; set; } = TimeSpan.FromMilliseconds(700);
+
+    /// <summary>Delay between typed characters. Some legacy apps drop keys that arrive too fast.</summary>
+    public TimeSpan TypingDelay { get; set; } = TimeSpan.FromMilliseconds(15);
+
+    /// <summary>
+    /// If the mouse pointer moves further than this (physical pixels) between FlowDesk's own actions,
+    /// someone at the machine has taken over and the task stops.
+    /// </summary>
+    public int UserTakeoverThresholdPixels { get; set; } = 40;
+
+    /// <summary>
+    /// How many of the most recent screenshots stay in the conversation. Older ones become a short
+    /// text note, which keeps long runs affordable. 0 keeps every screenshot (no history edits).
+    /// </summary>
+    public int KeepRecentScreenshots { get; set; } = 0;
+
+    /// <summary>How often the model may answer without acting before the task is failed.</summary>
+    public int MaxIdleTurns { get; set; } = 3;
+
+    /// <summary>
+    /// Report a reduced JPEG of the screen with each step (<see cref="FlowDesk.Contracts.ProgressKind.Screenshot"/>),
+    /// so the web app can show people what FlowDesk sees.
+    /// </summary>
+    public bool ReportScreenshots { get; set; }
+
+    /// <summary>Reported screenshots fit inside this width (height keeps the aspect ratio).</summary>
+    public int ReportedScreenshotMaxWidth { get; set; } = 1024;
+    public int ReportedScreenshotJpegQuality { get; set; } = 70;
+
+    /// <summary>
+    /// How long FlowDesk waits for an answer in the chat before it gives up on the question. The
+    /// waiting time does not count against the task's timeout.
+    /// </summary>
+    public TimeSpan MaxUserWait { get; set; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// Send the active window's controls (from UI Automation) with each screenshot and offer the
+    /// control tools, when the host provides UI Automation.
+    /// </summary>
+    public bool UseControlList { get; set; } = true;
+
+    /// <summary>How long reading the control list may take before FlowDesk goes on with the screenshot alone.</summary>
+    public TimeSpan ControlListTimeout { get; set; } = TimeSpan.FromMilliseconds(1500);
+
+    /// <summary>
+    /// When the model calls task_complete, check a fresh screenshot with a separate model call before
+    /// reporting success.
+    /// </summary>
+    public bool VerifyCompletion { get; set; } = true;
+
+    /// <summary>After this many unconfirmed task_complete calls, the task ends anyway, with a note in the summary.</summary>
+    public int MaxRejectedCompletions { get; set; } = 2;
+
+    /// <summary>Retries when the model provider has a temporary problem (rate limit, overload, server error, network).</summary>
+    public int ModelRetries { get; set; } = 3;
+
+    /// <summary>The wait before the first retry; it doubles for each further retry.</summary>
+    public TimeSpan ModelRetryDelay { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>After starting an application, how long FlowDesk waits for its window to bring it to the front.</summary>
+    public TimeSpan ApplicationStartTimeout { get; set; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>How often FlowDesk looks for the started application's window.</summary>
+    public TimeSpan ApplicationPollInterval { get; set; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>The pause after starting an application when FlowDesk cannot see windows (not on Windows).</summary>
+    public TimeSpan ApplicationStartWait { get; set; } = TimeSpan.FromSeconds(3);
+}
