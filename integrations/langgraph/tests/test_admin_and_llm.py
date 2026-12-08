@@ -107,3 +107,31 @@ def test_a_blank_key_keeps_the_saved_one_unless_told_otherwise():
     assert settings.validate(body(apiKey="", keepKey=False), saved)[0].api_key == ""
     assert settings.validate(body(apiKey="sk-new"), saved)[0].api_key == "sk-new"
     assert "sk-saved" not in repr(saved) and "sk-saved" not in str(saved)
+
+
+def test_a_server_address_in_the_model_box_is_refused_with_a_hint():
+    saved, error = settings.validate(body(model="http://10.136.0.220:8013/v1"), None)
+    assert saved is None and "looks like a web address" in error and "Base URL" in error
+    assert settings.validate(body(model="Qwen/Qwen2.5-VL-7B-Instruct"), None)[1] is None
+
+
+def test_settings_problems_are_named_before_a_task_is_sent():
+    problem = settings.llm_settings_problem({"provider": "openai-compatible", "model": "http://u:pw@10.136.0.220:8013/v1"})
+    assert "model name is set to a web address (http://10.136.0.220:8013/v1)" in problem
+    assert "base URL is empty" in problem and "FLOWDESK_LLM_ENDPOINT" in problem and "pw" not in problem
+    problem = settings.llm_settings_problem({"provider": "openai-compatible", "model": "http://h:1/v1", "endpoint": "http://h:1/v1"})
+    assert "Enter the model's name instead" in problem
+    assert "base URL is empty" in settings.llm_settings_problem({"provider": "openai-compatible", "model": "qwen2.5-vl:7b"})
+    assert settings.llm_settings_problem({"provider": "openai-compatible", "model": "qwen2.5-vl:7b", "endpoint": "http://h:1/v1"}) is None
+    assert settings.llm_settings_problem({"provider": "anthropic", "model": "claude-opus-5-5", "apiKey": "k"}) is None
+
+
+def test_the_server_warns_at_start_about_an_address_in_the_model(monkeypatch, caplog):
+    from flowdesk_langgraph.config import FlowDeskConfig
+    monkeypatch.setenv("FLOWDESK_LLM_PROVIDER", "openai-compatible")
+    monkeypatch.setenv("FLOWDESK_LLM_MODEL", "http://10.136.0.220:8013/v1")
+    monkeypatch.delenv("FLOWDESK_LLM_ENDPOINT", raising=False)
+    monkeypatch.delenv("AURA_LLM_ENDPOINT", raising=False)
+    with caplog.at_level("WARNING"):
+        FlowDeskConfig.from_env()
+    assert any("FLOWDESK_LLM_MODEL is set to a web address" in r.getMessage() for r in caplog.records)

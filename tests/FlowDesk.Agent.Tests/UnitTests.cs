@@ -71,6 +71,32 @@ public class ImageEncoderTests
 
 public class AgentFactoryTests
 {
+    [Fact]
+    public void A_server_address_in_the_model_name_is_named_as_the_problem()
+    {
+        var error = Assert.Throws<ArgumentException>(() => new AgentFactory().Create(
+            new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "http://user:secret@10.136.0.220:8013/v1", ApiKey = "" },
+            new Microsoft.Agents.AI.ChatClientAgentOptions { Name = "FlowDesk" }));
+        Assert.Contains("model name is set to a web address (http://10.136.0.220:8013/v1)", error.Message);
+        Assert.Contains("base URL is empty", error.Message);
+        Assert.DoesNotContain("secret", error.Message);
+    }
+
+    [Fact]
+    public void A_server_address_in_the_model_name_is_refused_even_with_a_base_url()
+    {
+        var error = Assert.Throws<ArgumentException>(() => new AgentFactory().Create(
+            new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "http://10.136.0.220:8013/v1", Endpoint = "http://10.136.0.220:8013/v1", ApiKey = "" },
+            new Microsoft.Agents.AI.ChatClientAgentOptions { Name = "FlowDesk" }));
+        Assert.Contains("enter the model's name instead", error.Message);
+    }
+
+    [Fact]
+    public void A_model_name_with_slashes_but_no_scheme_is_fine()
+    {
+        Assert.Null(AgentFactory.ModelLooksLikeAddress(new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "Qwen/Qwen2.5-VL-7B-Instruct", ApiKey = "" }));
+    }
+
     [Theory]
     [InlineData("https://r.openai.azure.com", "https://r.openai.azure.com/openai/v1/")]
     [InlineData("https://r.openai.azure.com/", "https://r.openai.azure.com/openai/v1/")]
