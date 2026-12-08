@@ -135,15 +135,38 @@ public sealed class WindowsScreenOverlay : IScreenOverlay, IDisposable
             else
                 _logger.LogInformation("Created the screen frame ({Color}). This Windows version cannot keep it out of captures; it will hide during screenshots.", _color);
         }
+        catch (Exception ex)
+        {
+            // An exception leaving this thread would end FlowDesk: go on without the frame instead.
+            _logger.LogWarning(ex, "Could not create the screen frame; FlowDesk works without it");
+            if (_hwnd != IntPtr.Zero)
+            {
+                Frames.TryRemove(_hwnd, out _);
+                try { Native.DestroyWindow(_hwnd); } catch { /* the frame is not used */ }
+                _hwnd = IntPtr.Zero;
+            }
+            return;
+        }
         finally
         {
             _ready.Set();
         }
 
-        while (Native.GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
+        try
         {
-            Native.TranslateMessage(ref msg);
-            Native.DispatchMessage(ref msg);
+            while (Native.GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
+            {
+                Native.TranslateMessage(ref msg);
+                Native.DispatchMessage(ref msg);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Messages are handled in RouteMessage, which catches its own errors; this is the last guard.
+            _logger.LogWarning(ex, "The screen frame stopped; FlowDesk works without it");
+            _visible = false;
+            Frames.TryRemove(_hwnd, out _);
+            _hwnd = IntPtr.Zero; // later Show and Hide calls do nothing
         }
     }
 
