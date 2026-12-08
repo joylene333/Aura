@@ -106,16 +106,16 @@
             </Expander>
 
             <TextBlock Classes="label" TextWrapping="Wrap"
-                       Text="FlowDesk opens the applications in the Start menu by name (command shells and system tools excepted). Add others here, one per line:  Name = C:\path\app.exe | optional arguments" />
+                       Text="{Binding ApplicationsHelpText}" />
             <TextBox Text="{Binding ApplicationsText}" AcceptsReturn="True" TextWrapping="NoWrap" Height="90"
                      FontFamily="Consolas, Menlo, monospace" FontSize="12"
-                     PlaceholderText="Billing = C:\Tools\billing.exe" />
+                     PlaceholderText="{Binding ApplicationsPlaceholder}" />
             <CheckBox Content="Only let FlowDesk open the applications listed here" IsChecked="{Binding OnlyListedApplications}" Margin="0,4,0,0" />
 
-            <CheckBox Content="Start FlowDesk when I sign in to Windows" IsChecked="{Binding StartWithWindows}" Margin="0,12,0,0" />
+            <CheckBox Content="{Binding StartAtLoginText}" IsChecked="{Binding StartWithWindows}" Margin="0,12,0,0" />
 
-            <CheckBox Content="Show a frame around the screen while FlowDesk controls it" IsChecked="{Binding ShowOverlay}" Margin="0,4,0,0" />
-            <StackPanel Orientation="Horizontal" Spacing="16" Margin="28,2,0,0" IsEnabled="{Binding ShowOverlay}">
+            <CheckBox Content="Show a frame around the screen while FlowDesk controls it" IsChecked="{Binding ShowOverlay}" Margin="0,4,0,0" IsVisible="{Binding CanShowOverlay}" />
+            <StackPanel Orientation="Horizontal" Spacing="16" Margin="28,2,0,0" IsEnabled="{Binding ShowOverlay}" IsVisible="{Binding CanShowOverlay}">
               <RadioButton GroupName="OverlayColor" Content="Green" IsChecked="{Binding !OverlayBlue}" />
               <RadioButton GroupName="OverlayColor" Content="Blue" IsChecked="{Binding OverlayBlue}" />
             </StackPanel>

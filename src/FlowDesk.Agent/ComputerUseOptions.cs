@@ -2,6 +2,9 @@ namespace FlowDesk.Agent;
 
 public sealed class ComputerUseOptions
 {
+    /// <summary>The kind of computer FlowDesk operates, for the wording the model reads and the shortcuts it uses.</summary>
+    public DesktopPlatform Platform { get; set; } = DesktopPlatform.Windows;
+
     /// <summary>Screenshots are scaled down to fit inside this box before they reach the model.</summary>
     public int MaxScreenshotWidth { get; set; } = 1280;
     public int MaxScreenshotHeight { get; set; } = 800;

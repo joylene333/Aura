@@ -139,13 +139,17 @@ public sealed class SettingsStore
         catch (Exception ex) { _logger.LogWarning(ex, "Could not save the moved settings to {Path}; they are read from the old folder until the next save", FilePath); }
     }
 
+    private const string KeychainMarker = "keychain:";
+
     private static string Protect(string value)
     {
         if (string.IsNullOrEmpty(value)) return "";
         var bytes = Encoding.UTF8.GetBytes(value);
-        return OperatingSystem.IsWindows()
-            ? "dpapi:" + Convert.ToBase64String(ProtectedData.Protect(bytes, Entropy, DataProtectionScope.CurrentUser))
-            : "plain:" + Convert.ToBase64String(bytes); // development on macOS/Linux only
+        if (OperatingSystem.IsWindows())
+            return "dpapi:" + Convert.ToBase64String(ProtectedData.Protect(bytes, Entropy, DataProtectionScope.CurrentUser));
+        // On a Mac the token goes into the login Keychain; the file only records that it is there.
+        if (OperatingSystem.IsMacOS() && MacKeychain.Save(value)) return KeychainMarker;
+        return "plain:" + Convert.ToBase64String(bytes); // development on Linux, or a Mac whose Keychain refused
     }
 
     private static string Unprotect(string value)
@@ -163,6 +167,8 @@ public sealed class SettingsStore
             }
             return "";
         }
+        if (value == KeychainMarker && OperatingSystem.IsMacOS())
+            return MacKeychain.Load();
         if (value.StartsWith("plain:"))
             return Encoding.UTF8.GetString(Convert.FromBase64String(value[6..]));
         return "";

@@ -192,7 +192,8 @@ public sealed class ComputerUseAgent(
                         controlTools: _options.UseControlList && uiAutomation is not null,
                         windowLimit: windowGuard?.AllowedNames,
                         canSwitch: applicationWindows is not null,
-                        completionCheck: _options.VerifyCompletion),
+                        completionCheck: _options.VerifyCompletion,
+                        platform: _options.Platform),
                     Tools = tools.Create(),
                     // One action per turn: the model must see the result before acting again.
                     AllowMultipleToolCalls = false,
@@ -214,8 +215,8 @@ public sealed class ComputerUseAgent(
             {
                 var (launched, launchMessage, wasOpen) = await apps.OpenWithStateAsync(request.Application, ct);
                 opening = wasOpen
-                    ? $"{launchMessage}\nYour first step: start a new document, tab or record in it for this task (for example File > New " +
-                      "or Ctrl+N), and check on the next screenshot that the new one is in front before you type anything."
+                    ? $"{launchMessage}\n" + PlatformText.For(_options.Platform, "Your first step: start a new document, tab or record in it for this task (for example File > New " +
+                      "or Ctrl+N), and check on the next screenshot that the new one is in front before you type anything.")
                     : launchMessage;
                 if (launched)
                 {
@@ -449,7 +450,7 @@ public sealed class ComputerUseAgent(
             var checker = agentFactory.Create(request.Llm, new ChatClientAgentOptions
             {
                 Name = "FlowDeskCheck",
-                ChatOptions = new ChatOptions { Instructions = CheckInstructions, MaxOutputTokens = 1_000 },
+                ChatOptions = new ChatOptions { Instructions = PlatformText.For(_options.Platform, CheckInstructions), MaxOutputTokens = 1_000 },
             });
             var data = DescribeData(request.Data) ?? "(none)";
             var planText = plan is null ? "" : "The agent's plan\n" + plan + "\n\n";
@@ -458,7 +459,7 @@ public sealed class ComputerUseAgent(
                 new TextContent(
                     $"Task\n{request.Instructions.Trim()}\n\nData (JSON)\n{data}\n\n{planText}" +
                     $"The agent reports: {summary}\n\n" +
-                    (applications is null ? "" : $"FlowDesk sees (from Windows, not the screenshot): {applications}\n\n") +
+                    (applications is null ? "" : PlatformText.For(_options.Platform, "FlowDesk sees (from Windows, not the screenshot): ") + $"{applications}\n\n") +
                     (proofs.Count == 0 ? "The agent kept no proof screens." : "Proof screens the agent kept when it saw the work saved:")),
             };
             for (var i = 0; i < proofs.Count; i++)

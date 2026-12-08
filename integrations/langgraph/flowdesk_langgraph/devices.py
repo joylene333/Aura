@@ -38,6 +38,8 @@ MAX_PROGRAM_PATH = 260
 # C:\..\app.exe or %ProgramFiles%\..\app.exe: a local program, without arguments. FlowDesk checks it again before it
 # opens it, and refuses command shells and system tools.
 _PROGRAM_PATH = re.compile(r'^(?:[A-Za-z]:\\|%[A-Za-z_][A-Za-z0-9_()]*%\\)[^"<>|?*\n]+\.exe$', re.IGNORECASE)
+# /Applications/App.app: an application bundle on a Mac, likewise checked again on that Mac.
+_MAC_BUNDLE_PATH = re.compile(r'^/[^"<>|?*\n\\]+\.app/?$', re.IGNORECASE)
 
 
 def looks_like_path(app: str) -> bool:
@@ -47,6 +49,8 @@ def looks_like_path(app: str) -> bool:
 
 
 def is_program_path(app: str) -> bool:
+    if _MAC_BUNDLE_PATH.match(app):
+        return "/.." not in app and not app.startswith("//")
     return bool(_PROGRAM_PATH.match(app)) and "\\.." not in app and not app.startswith("\\\\")
 
 
@@ -69,7 +73,7 @@ def validate_app_names(value) -> tuple[dict[str, str] | None, str | None]:
             if not is_program_path(app):
                 return None, (f"'{alias[:40]}': a program must be given as the full path of an .exe on that computer, "
                               "such as C:\\Program Files\\App\\app.exe or %ProgramFiles%\\App\\app.exe "
-                              "(no network paths, quotes or arguments).")
+                              "(on a Mac, an application such as /Applications/App.app; no network paths, quotes or arguments).")
         if len(alias) > 80 or len(app) > (MAX_PROGRAM_PATH if looks_like_path(app) else 200):
             return None, f"'{alias[:40]}' is too long."
         if alias.lower() in seen:

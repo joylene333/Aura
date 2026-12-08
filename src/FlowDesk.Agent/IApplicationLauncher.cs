@@ -29,7 +29,9 @@ public sealed record ApplicationEntry(string Name, string Target, string? Argume
     public static ApplicationEntry FromListed(AllowedApplication app)
     {
         var path = Environment.ExpandEnvironmentVariables(app.Path.Trim().Trim('"'));
-        return new ApplicationEntry(app.Name, path, app.Arguments, path, ApplicationSource.Listed);
+        // A Mac app's windows belong to the program inside its bundle, not to the bundle folder.
+        var program = MacOS.MacPaths.IsBundle(path) ? MacOS.MacInstalledApplications.MainProgram(path) ?? path : path;
+        return new ApplicationEntry(app.Name, path, app.Arguments, program, ApplicationSource.Listed);
     }
 }
 
@@ -88,6 +90,7 @@ public sealed class ApplicationLauncher(
     public bool TryLaunch(ApplicationEntry application, out string message, out int? processId)
     {
         processId = null;
+        if (OperatingSystem.IsMacOS()) return TryLaunchOnMac(application, out message);
         try
         {
             var start = application.Target.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)
@@ -104,6 +107,47 @@ public sealed class ApplicationLauncher(
         catch (Exception ex)
         {
             _logger.LogError(ex, "Could not start {Name} ({Target})", application.Name, application.Target);
+            message = $"Could not start {application.Name}: {ex.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Opens an application on a Mac with <c>open</c>, as a double-click in Finder would: it starts the app, or
+    /// brings it forward if it is running. No process id: <c>open</c> hands the request to the system.
+    /// </summary>
+    private bool TryLaunchOnMac(ApplicationEntry application, out string message)
+    {
+        try
+        {
+            // `open` runs a plain program inside Terminal, so only bundles go through it; a program is started directly.
+            if (!MacOS.MacPaths.IsBundle(application.Target.TrimEnd('/')))
+            {
+                var direct = new ProcessStartInfo(application.Target) { UseShellExecute = false };
+                if (!string.IsNullOrWhiteSpace(application.Arguments))
+                    foreach (var arg in application.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries)) direct.ArgumentList.Add(arg);
+                using (Process.Start(direct) ?? throw new InvalidOperationException("The program did not start.")) { }
+                _logger.LogInformation("Started {Name} ({Source}: {Target})", application.Name, application.Source, application.Target);
+                message = $"Started {application.Name}.";
+                return true;
+            }
+            var start = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false, RedirectStandardError = true };
+            start.ArgumentList.Add(application.Target);
+            if (!string.IsNullOrWhiteSpace(application.Arguments))
+            {
+                start.ArgumentList.Add("--args");
+                foreach (var arg in application.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries)) start.ArgumentList.Add(arg);
+            }
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("open did not start.");
+            if (!process.WaitForExit(15000)) throw new TimeoutException("macOS took too long to open it.");
+            if (process.ExitCode != 0) throw new InvalidOperationException(process.StandardError.ReadToEnd().Trim());
+            _logger.LogInformation("Opened {Name} ({Source}: {Target})", application.Name, application.Source, application.Target);
+            message = $"Started {application.Name}.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not open {Name} ({Target})", application.Name, application.Target);
             message = $"Could not start {application.Name}: {ex.Message}";
             return false;
         }

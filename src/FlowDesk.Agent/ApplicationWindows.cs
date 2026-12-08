@@ -92,6 +92,8 @@ internal sealed class ApplicationSwitcher(
 
     public ApplicationCatalog Catalog => catalog;
 
+    private string SystemName => options.Platform == DesktopPlatform.MacOS ? "macOS" : "Windows";
+
     public bool CanSwitch => windows is not null;
 
     public const string StatusHeading = "Applications right now:";
@@ -161,10 +163,10 @@ internal sealed class ApplicationSwitcher(
                 if (windows.BringToFront(existing))
                 {
                     _log.LogInformation("{Name} was already open; brought its window to the front", app.Name);
-                    return (true, $"{app.Name} was already open; its window is now in front.{(wasOpen ? " " + AlreadyOpenAdvice : "")}", wasOpen);
+                    return (true, $"{app.Name} was already open; its window is now in front.{(wasOpen ? " " + PlatformText.For(options.Platform, AlreadyOpenAdvice) : "")}", wasOpen);
                 }
-                _log.LogWarning("{Name} is already open, but Windows did not let FlowDesk bring its window to the front", app.Name);
-                return (true, NotInFront(app.Name, alreadyOpen: true) + (wasOpen ? " " + AlreadyOpenAdvice : ""), wasOpen);
+                _log.LogWarning("{Name} is already open, but {System} did not let FlowDesk bring its window to the front", app.Name, SystemName);
+                return (true, NotInFront(app.Name, alreadyOpen: true) + (wasOpen ? " " + PlatformText.For(options.Platform, AlreadyOpenAdvice) : ""), wasOpen);
             }
             before = all.Select(w => w.Handle).ToHashSet();
         }
@@ -204,7 +206,7 @@ internal sealed class ApplicationSwitcher(
 
         if (seen is not null)
         {
-            _log.LogWarning("{Name} started, but Windows did not let FlowDesk bring its window to the front", app.Name);
+            _log.LogWarning("{Name} started, but {System} did not let FlowDesk bring its window to the front", app.Name, SystemName);
             return (true, NotInFront(app.Name, alreadyOpen: false), false);
         }
 
@@ -230,7 +232,7 @@ internal sealed class ApplicationSwitcher(
         }
         if (!windows!.BringToFront(window))
         {
-            _log.LogWarning("Windows did not let FlowDesk bring {Name} to the front", app.Name);
+            _log.LogWarning("{System} did not let FlowDesk bring {Name} to the front", SystemName, app.Name);
             return (false, NotInFront(app.Name, alreadyOpen: true));
         }
         _log.LogInformation("Switched to {Name}", app.Name);
@@ -251,7 +253,9 @@ internal sealed class ApplicationSwitcher(
     private static string Program(AppWindow window) =>
         window.ExecutablePath is null ? "an unidentified program" : ApplicationCatalog.ProgramName(window.ExecutablePath);
 
-    private string NotFound(string? name, ApplicationLookup lookup)
+    private string NotFound(string? name, ApplicationLookup lookup) => PlatformText.For(options.Platform, NotFoundText(name, lookup));
+
+    private string NotFoundText(string? name, ApplicationLookup lookup)
     {
         if (lookup.Problem is { } problem) return problem + " If the task needs it, call task_failed and say why.";
         var candidates = lookup.Candidates;
@@ -278,7 +282,9 @@ internal sealed class ApplicationSwitcher(
         "File > New or Ctrl+N), and check on the screenshot that the new one is in front before you type. Never type " +
         "into, close or save a document that was already open, unless the task explicitly names that document.";
 
-    private static string NotInFront(string name, bool alreadyOpen) =>
+    private string NotInFront(string name, bool alreadyOpen) => PlatformText.For(options.Platform, NotInFrontText(name, alreadyOpen));
+
+    private static string NotInFrontText(string name, bool alreadyOpen) =>
         $"{name} {(alreadyOpen ? "is open" : "started")}, but Windows did not let FlowDesk bring its window to the front. " +
         "Look at the screenshot: if it is still behind another window, try switch_to_application again, or ask the user to click it.";
 }

@@ -21,12 +21,18 @@ public sealed class ApplicationCatalog
     private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
     private readonly List<ApplicationEntry> _programs = [];
     private readonly Dictionary<string, string> _problems = new(StringComparer.Ordinal);
+    private readonly DesktopPlatform _platform;
+    private readonly Func<string, bool> _bundleExists;
 
-    /// <param name="programExists">Checks that a program path exists; <see cref="File.Exists"/> by default.</param>
+    /// <param name="programExists">Checks that a program path exists; <see cref="File.Exists"/> by default
+    /// (<see cref="Directory.Exists"/> for a Mac application bundle).</param>
+    /// <param name="platform">The kind of computer, for which program paths are valid; this computer's by default.</param>
     public ApplicationCatalog(IApplicationLauncher launcher, IReadOnlyDictionary<string, string>? names = null,
-        Func<string, bool>? programExists = null)
+        Func<string, bool>? programExists = null, DesktopPlatform? platform = null)
     {
         _launcher = launcher;
+        _platform = platform ?? (OperatingSystem.IsMacOS() ? DesktopPlatform.MacOS : DesktopPlatform.Windows);
+        _bundleExists = programExists ?? Directory.Exists;
         programExists ??= File.Exists;
         var mapped = new List<(string, string)>();
         foreach (var (rawAlias, rawTarget) in names ?? new Dictionary<string, string>())
@@ -43,7 +49,8 @@ public sealed class ApplicationCatalog
             else if (CheckProgram(alias, target, programExists, out var path) is { } problem)
                 _problems[key] = problem;
             else if (_programs.All(p => Normalize(p.Name) != key))
-                _programs.Add(new ApplicationEntry(alias, path, null, path, ApplicationSource.AdminPage));
+                _programs.Add(new ApplicationEntry(alias, path, null,
+                    MacOS.MacPaths.IsBundle(path) ? MacOS.MacInstalledApplications.MainProgram(path) ?? path : path, ApplicationSource.AdminPage));
         }
         Names = mapped;
     }
@@ -88,6 +95,8 @@ public sealed class ApplicationCatalog
             return $"'{alias}' leads to {path}, but FlowDesk may open only the applications listed in its settings.";
         if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal))
             return $"'{alias}' leads to a network path ({path}); only programs on this computer can be opened.";
+        if (_platform == DesktopPlatform.MacOS && path.StartsWith('/'))
+            return CheckBundle(alias, ref path);
         var isLocalExe = path.Length > 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\' &&
                          path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !path.Contains(@"\..", StringComparison.Ordinal) &&
                          path.IndexOfAny(['"', '<', '>', '|', '?', '*']) < 0;
@@ -99,6 +108,23 @@ public sealed class ApplicationCatalog
             (windows.Length > 0 && path.StartsWith(windows.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)))
             return $"'{alias}' leads to {ProgramName(path)}, a command shell or system tool, which FlowDesk does not open.";
         if (!programExists(path))
+            return $"'{alias}' leads to {path}, which is not on this computer.";
+        return null;
+    }
+
+    /// <summary>On a Mac a program from the admin page is an application bundle: /Applications/App.app.</summary>
+    private string? CheckBundle(string alias, ref string path)
+    {
+        path = path.TrimEnd('/');
+        var isBundle = MacOS.MacPaths.IsBundle(path) && !path.Contains("/..", StringComparison.Ordinal) &&
+                       path.IndexOfAny(['"', '<', '>', '|', '?', '*', '\\']) < 0;
+        if (!isBundle)
+            return $"'{alias}' leads to {path}, which is not the full path of a Mac application (/Applications/App.app).";
+        var name = Path.GetFileNameWithoutExtension(path);
+        if (IsBlocked(name, MacOS.MacInstalledApplications.MainProgram(path) ?? path, path) ||
+            IsBlocked(alias, path, path))
+            return $"'{alias}' leads to {name}, a terminal or system tool, which FlowDesk does not open.";
+        if (!_bundleExists(path))
             return $"'{alias}' leads to {path}, which is not on this computer.";
         return null;
     }
@@ -201,6 +227,8 @@ public sealed class ApplicationCatalog
     /// </summary>
     public static bool IsBlocked(string name, string? executablePath, string target)
     {
+        // Mac application bundles have their own terminals and system tools; only bundles are checked against them.
+        if (MacOS.MacPaths.IsBundle(target) && IsMacSystemTool(name, executablePath)) return true;
         var exe = Path.GetFileNameWithoutExtension(ProgramName(executablePath ?? "")).ToLowerInvariant();
         if (BlockedPrograms.Contains(exe)) return true;
         var normalized = Normalize(name);
@@ -226,4 +254,20 @@ public sealed class ApplicationCatalog
     ];
 
     private static readonly string[] BlockedTargets = ["microsoft.windowsterminal", "microsoft.powershell", "windowspowershell"];
+
+    private static bool IsMacSystemTool(string name, string? executablePath)
+    {
+        var normalized = Normalize(name);
+        var program = Normalize(Path.GetFileNameWithoutExtension(ProgramName(executablePath ?? "")));
+        return MacBlocked.Contains(normalized) || MacBlocked.Contains(program);
+    }
+
+    /// <summary>Mac terminals, script runners and system tools: what a command shell or system tool is on Windows.</summary>
+    private static readonly HashSet<string> MacBlocked =
+    [
+        "terminal", "iterm", "iterm2", "warp", "ghostty", "alacritty", "kitty", "wezterm", "wezterm gui", "hyper", "tabby",
+        "script editor", "automator", "shortcuts", "console", "activity monitor", "disk utility", "keychain access",
+        "system settings", "system preferences", "directory utility", "boot camp assistant", "migration assistant",
+        "screen sharing", "ssh", "bash", "zsh", "sh", "osascript",
+    ];
 }
