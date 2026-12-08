@@ -151,6 +151,8 @@ internal static class SystemPrompt
               formula bar), type the address, for example B3, and press Enter. Without such a box, use the
               application's Go To command, or start from the first cell and move with the arrow keys. Then move
               with Tab (right), Enter (down) and the arrow keys, not by clicking cells.
+            - To fill several cells of a row or a block, go to its top-left cell, check it, and type the whole block with
+              one type_rows call instead of cell by cell. Check the result on the next screenshot.
             - Before typing into a cell, check that the address box (or the highlighted row number and column
               letter) shows the cell you mean. After typing, check on the next screenshot that the value is in the
               right row and column, exactly as given.

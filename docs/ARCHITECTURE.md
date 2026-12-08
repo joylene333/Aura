@@ -126,6 +126,7 @@ unresponsive application just means no list for that step, and the model uses th
 | `select_option(control, option)` | Chooses a drop-down or list entry by its text |
 | `click(x, y, button, clicks)` | Click, double-click or right-click |
 | `type_text(text, x?, y?, clearFirst?)` | Optionally click a field, optionally select its content, then type (Unicode-safe) |
+| `type_rows(rows)` | Types a block into a spreadsheet or grid from the current cell: Tab between cells, Enter after each row. With the focus read-back it checks after each row that the next starts in the block's first column and stops if not; without it, it types the first row only |
 | `press_keys(keys, repeat)` | Chords such as `ctrl+s`, `shift+tab`, `alt+f4`, `enter` |
 | `scroll`, `drag`, `move_mouse`, `wait` | The rest of a person's mouse and patience |
 | `zoom(x, y, width, height)` | Shows a close-up of part of the screen at full resolution with the next screenshot, to read small text or digits (no action on the computer) |
@@ -173,6 +174,18 @@ their current item, because a spreadsheet announces its current cell that way ra
 millions of cells). When no event has named the focus, it searches the active window for the innermost focused
 control. Applications only describe themselves while the desktop's accessibility support is on, so it sets
 `org.a11y.Status.IsEnabled` at start, as screen readers do.
+
+### Rows and blocks in one step
+
+`type_rows` fills a block from the current cell: each row's values with Tab between them and Enter after the row.
+In Excel and LibreOffice Calc, Enter after a row typed with Tab goes back to the column the row started in, so the
+next row starts right under the first. Not every application does that, so FlowDesk does not assume it: it reads the
+current cell (through the focus reader) before the first row and after each one, and types the next row only when
+the cursor is on the next row, in the block's first column. Otherwise it stops and tells the model where the cursor
+went and which rows are left. Where the current cell cannot be read, it types the first row only and the model checks
+the screenshot before sending the rest. Values with a tab or line break, and blocks over 50 rows or 500 cells, are
+refused. Between rows it checks that the person has not taken the mouse and that the window limit still holds.
+The clipboard is never used, so whatever the person copied stays as it was.
 
 ### Close-ups
 
@@ -313,6 +326,16 @@ The frame is hidden when the task ends, whether it finished, failed or was cance
 | Working | Waiting for an answer in the chat |
 |---|---|
 | ![Working](images/overlay-working-blue.png) | ![Waiting](images/overlay-waiting.png) |
+
+## Exact numbers on the server
+
+The chat agent decides what FlowDesk types, and models are unreliable at arithmetic. `FlowDeskMiddleware` therefore
+adds a `calculate` tool (`flowdesk_langgraph/calculator.py`; `calculator=False` leaves it out). It evaluates one
+expression in decimal (0.1 + 0.2 is 0.3), with `+ - * / // % **`, parentheses and `round` (halves away from zero),
+`abs`, `min`, `max`, `sum` and `sqrt`. It parses the expression and walks the syntax tree itself, so nothing is run
+as code; names, attributes, strings and other Python are refused, and so are oversized expressions and results. The
+`run_on_desktop` description tells the agent to work calculated form values out exactly before passing them in
+`data`, and to give spreadsheets formulas instead, so the sheet does the arithmetic and stays live.
 
 ## Talking to the server
 

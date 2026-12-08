@@ -21,9 +21,9 @@ public class LinuxWindowTests
     /// LibreOffice Calc as listed in FlowDesk's settings: its menu entry, with --norestore so that a test killing it
     /// does not make the next one start with LibreOffice's document recovery.
     /// </summary>
-    private static readonly AllowedApplication Calc = new("LibreOffice Calc", "/usr/share/applications/libreoffice-calc.desktop", "--norestore");
+    internal static readonly AllowedApplication Calc = new("LibreOffice Calc", "/usr/share/applications/libreoffice-calc.desktop", "--norestore");
 
-    private static ComputerUseOptions Options => new()
+    internal static ComputerUseOptions Options => new()
     {
         Platform = DesktopPlatform.Linux,
         ApplicationStartTimeout = TimeSpan.FromSeconds(40),
@@ -236,7 +236,7 @@ public class LinuxWindowTests
     }
 
     /// <summary>The non-empty cells of an .ods file's first sheet, by address: their text and formula.</summary>
-    private static Dictionary<string, (string Text, string? Formula)> ReadCells(string ods)
+    internal static Dictionary<string, (string Text, string? Formula)> ReadCells(string ods)
     {
         XNamespace table = "urn:oasis:names:tc:opendocument:xmlns:table:1.0", text = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
         var cells = new Dictionary<string, (string, string?)>();
@@ -259,7 +259,7 @@ public class LinuxWindowTests
         return cells;
     }
 
-    private static string ReadContent(string ods)
+    internal static string ReadContent(string ods)
     {
         try
         {
@@ -270,12 +270,12 @@ public class LinuxWindowTests
         catch (Exception ex) when (ex is IOException or InvalidDataException or NullReferenceException) { return ""; }
     }
 
-    private static IReadOnlyList<AppWindow> SafeList()
+    internal static IReadOnlyList<AppWindow> SafeList()
     {
         try { return new LinuxApplicationWindows().List(); } catch (InvalidOperationException) { return []; }
     }
 
-    private static void KillProcess(int pid)
+    internal static void KillProcess(int pid)
     {
         try { System.Diagnostics.Process.GetProcessById(pid).Kill(entireProcessTree: true); }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { }

@@ -182,7 +182,7 @@ public sealed class ComputerUseAgent(
             foreach (var problem in catalog.Problems) _logger.LogWarning("Program path from the admin page not used: {Problem}", problem);
             var apps = new ApplicationSwitcher(catalog, launcher, applicationWindows, _options, opened, _logger);
             var tools = new ComputerTools(_computer, scaler, launcher, _options, (kind, message) => Report(kind, message), ask, _logger,
-                _options.UseControlList ? uiAutomation : null, windowGuard, apps, CaptureScreen);
+                _options.UseControlList ? uiAutomation : null, windowGuard, apps, CaptureScreen, _focus);
 
             var agent = agentFactory.Create(request.Llm, new ChatClientAgentOptions
             {
