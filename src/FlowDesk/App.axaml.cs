@@ -72,8 +72,13 @@ public partial class App : Application
                 _log.LogInformation("Windows is shutting down or signing out; FlowDesk is closing");
                 Instance?.Dispose();
             };
+            // Log an error in the window and keep FlowDesk running: one failed update of the window must
+            // not end the app (and with it a task the user is watching in the chat).
             Dispatcher.UIThread.UnhandledException += (_, e) =>
-                _log.LogCritical(e.Exception, "Unhandled error in the window");
+            {
+                _log.LogCritical(e.Exception, "Unhandled error in the window; FlowDesk keeps running");
+                e.Handled = true;
+            };
 
             _ = _runtime.ApplyAsync(settings);
         }
@@ -97,7 +102,13 @@ public partial class App : Application
         quit.Click += async (_, _) =>
         {
             _log.LogInformation("Quit requested from the tray menu");
-            await QuitAsync(desktop);
+            try { await QuitAsync(desktop); }
+            catch (Exception ex)
+            {
+                // An async event handler has no caller to catch its error: log it and still quit.
+                _log.LogError(ex, "Could not stop FlowDesk cleanly; quitting anyway");
+                desktop.Shutdown();
+            }
         };
 
         _tray = new TrayIcon

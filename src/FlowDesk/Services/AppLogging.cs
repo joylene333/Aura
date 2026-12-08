@@ -50,7 +50,10 @@ public static class AppLogging
             _provider?.Flush(TimeSpan.FromSeconds(2));
         };
         TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
             log.LogError(e.Exception, "A background operation failed and nothing handled the error");
+            e.SetObserved();
+        };
 
         log.LogInformation("FlowDesk {Version} starting on {OS} ({Architecture}), .NET {Runtime}, process {ProcessId}{Elevated}",
             Agent.Hosting.AgentInfo.Version, RuntimeInformation.OSDescription, RuntimeInformation.OSArchitecture,

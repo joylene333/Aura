@@ -153,7 +153,17 @@ public partial class MainWindowViewModel : ViewModelBase
         PairingKeyInput = "";
         PairedWith = settings.IsPaired ? $"Paired with {settings.ServerUrl}" : "Not paired yet.";
         SettingsMessage = "Saved. Connecting…";
-        await _runtime.ApplyAsync(settings);
+        try
+        {
+            await _runtime.ApplyAsync(settings);
+        }
+        catch (Exception ex)
+        {
+            // A command's error would otherwise end the app: the settings are saved, so say what failed.
+            _log.LogError(ex, "Saved the settings but could not apply them");
+            SettingsMessage = $"Saved, but could not connect with them: {ex.Message}";
+            return;
+        }
         if (settings.IsPaired) SelectedTab = 0;
     }
 

@@ -298,7 +298,10 @@ Every part of FlowDesk logs through `Microsoft.Extensions.Logging`. The app (`Ap
 `FileLoggerProvider`, which writes `%LocalAppData%\FlowDesk\logs\flowdesk-yyyyMMdd.log`. Logging never blocks
 the agent: lines are queued and written by a background task. A new file starts each day, and after
 10 MB. Files older than 14 days are deleted. Crashes are recorded too: unhandled exceptions on any
-thread, unobserved task errors, errors in the window, and the UI framework's own warnings.
+thread, unobserved task errors, errors in the window, and the UI framework's own warnings. An error in the
+window, the screen frame, a menu or a settings command is logged and FlowDesk keeps running; an error in a
+task ends only that task, which reports it to the chat as failed. If the log simply stops, the process was
+ended below .NET (Windows Event Viewer, Application log, has the details).
 
 ```
 2026-12-07 10:42:13.512 +01:00 [INF] SocketAgentHost: Received task 7f3a… (anthropic claude-opus-5-5)
