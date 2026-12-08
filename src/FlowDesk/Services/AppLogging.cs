@@ -17,7 +17,7 @@ public static class AppLogging
     private static ILoggerFactory _factory = NullLoggerFactory.Instance;
 
     public static string Directory { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FlowDesk", "logs");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "FlowDesk", "logs");
 
     public static ILoggerFactory Factory => _factory;
 

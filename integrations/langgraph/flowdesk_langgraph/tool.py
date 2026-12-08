@@ -48,12 +48,14 @@ class FlowDeskAgentState(AgentState):
     ui: NotRequired[Annotated[Sequence[AnyUIMessage], ui_message_reducer]]
 
 
+_PLATFORM_LABELS = {"macos": ", Mac", "linux": ", Linux"}
+
 RUN_ON_DESKTOP_DESCRIPTION = """\
-Runs a task on the user's own computer (Windows or Mac) with FlowDesk, a desktop agent that sees the screen and
+Runs a task on the user's own computer (Windows, Mac or Linux) with FlowDesk, a desktop agent that sees the screen and
 uses the mouse and keyboard. Use it for desktop applications that have no API, such as a legacy ERP:
 for example entering data you have already gathered into its forms. FlowDesk opens the applications
-installed on that computer by name (as the user calls them, or as the Start menu or a Mac's Applications
-folder shows them).
+installed on that computer by name (as the user calls them, or as the Start menu, a Mac's Applications
+folder or a Linux applications menu shows them).
 
 Give step-by-step instructions (which application, which screen, which fields, how to save) and pass
 the values to enter as `data`. The user watches the run live in the chat and is asked there when
@@ -433,7 +435,7 @@ def create_list_computers_tool(name: str = "list_desktop_computers"):
         if not rows:
             return "No FlowDesk computer is online."
         return "\n".join(
-            f"- {s.get('name')} ({s.get('machineName')}{', Mac' if s.get('platform') == 'macos' else ''}): {s.get('state', 'idle')}"
+            f"- {s.get('name')} ({s.get('machineName')}{_PLATFORM_LABELS.get(s.get('platform'), '')}): {s.get('state', 'idle')}"
             + (f"; can start: {', '.join(s['applications'])}" if s.get("applications") else "")
             for s in rows
         )

@@ -29,9 +29,22 @@ public sealed record ApplicationEntry(string Name, string Target, string? Argume
     public static ApplicationEntry FromListed(AllowedApplication app)
     {
         var path = Environment.ExpandEnvironmentVariables(app.Path.Trim().Trim('"'));
-        // A Mac app's windows belong to the program inside its bundle, not to the bundle folder.
-        var program = MacOS.MacPaths.IsBundle(path) ? MacOS.MacInstalledApplications.MainProgram(path) ?? path : path;
-        return new ApplicationEntry(app.Name, path, app.Arguments, program, ApplicationSource.Listed);
+        return new ApplicationEntry(app.Name, path, app.Arguments, ProgramOf(path), ApplicationSource.Listed);
+    }
+
+    /// <summary>
+    /// The program that shows the windows of what a path starts: the program inside a Mac bundle, the program a
+    /// Linux .desktop file runs, else the path itself.
+    /// </summary>
+    public static string ProgramOf(string path)
+    {
+        if (MacOS.MacPaths.IsBundle(path)) return MacOS.MacInstalledApplications.MainProgram(path) ?? path;
+        if (OperatingSystem.IsLinux() && path.EndsWith(".desktop", StringComparison.Ordinal))
+        {
+            var program = Linux.DesktopEntry.Load(path)?.Program();
+            return program is null || Linux.DesktopEntry.IsLauncher(program) ? path : program;
+        }
+        return path;
     }
 }
 
@@ -91,6 +104,7 @@ public sealed class ApplicationLauncher(
     {
         processId = null;
         if (OperatingSystem.IsMacOS()) return TryLaunchOnMac(application, out message);
+        if (OperatingSystem.IsLinux()) return TryLaunchOnLinux(application, out message, out processId);
         try
         {
             var start = application.Target.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)
@@ -101,6 +115,49 @@ public sealed class ApplicationLauncher(
             if (!application.Target.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) processId = process?.Id;
             _logger.LogInformation("Started {Name} ({Source}: {Target}), process {ProcessId}", application.Name, application.Source,
                 application.Target, processId?.ToString() ?? "not reported");
+            message = $"Started {application.Name}.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not start {Name} ({Target})", application.Name, application.Target);
+            message = $"Could not start {application.Name}: {ex.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Starts an application on Linux the way the applications menu does: a .desktop file runs its Exec command
+    /// (in its working directory), a program path runs directly. No shell is involved, so nothing in a name or an
+    /// argument is interpreted.
+    /// </summary>
+    private bool TryLaunchOnLinux(ApplicationEntry application, out string message, out int? processId)
+    {
+        processId = null;
+        try
+        {
+            ProcessStartInfo start;
+            if (application.Target.EndsWith(".desktop", StringComparison.Ordinal))
+            {
+                var entry = Linux.DesktopEntry.Load(application.Target)
+                            ?? throw new InvalidOperationException($"{application.Target} could not be read.");
+                if (entry.Terminal) throw new InvalidOperationException("It runs in a terminal, which FlowDesk does not open.");
+                var command = entry.Command();
+                if (command.Count == 0) throw new InvalidOperationException($"{application.Target} has no command to run.");
+                start = new ProcessStartInfo(command[0]) { UseShellExecute = false };
+                foreach (var arg in command.Skip(1)) start.ArgumentList.Add(arg);
+                if (entry.WorkingDirectory is { Length: > 0 } folder && Directory.Exists(folder)) start.WorkingDirectory = folder;
+            }
+            else
+            {
+                start = new ProcessStartInfo(application.Target) { UseShellExecute = false };
+            }
+            if (!string.IsNullOrWhiteSpace(application.Arguments))
+                foreach (var arg in application.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries)) start.ArgumentList.Add(arg);
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("The program did not start.");
+            processId = process.Id;
+            _logger.LogInformation("Started {Name} ({Source}: {Target}), process {ProcessId}", application.Name, application.Source,
+                application.Target, processId);
             message = $"Started {application.Name}.";
             return true;
         }

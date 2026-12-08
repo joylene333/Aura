@@ -28,7 +28,7 @@ public static class CrashGuard
     public static readonly TimeSpan RestartWindow = TimeSpan.FromMinutes(10);
 
     private static readonly string RestartHistory =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FlowDesk", "restarts.txt");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "FlowDesk", "restarts.txt");
 
     private static ILogger _log = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
     private static int _restarting;

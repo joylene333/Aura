@@ -32,7 +32,7 @@ flowchart LR
 |---|---|
 | `integrations/langgraph` | The server side, a Python package for LangGraph servers: the WebSocket endpoint FlowDesk connects to, the `run_on_desktop` tool with a live chat card, approvals as LangGraph interrupts, and the admin page. Includes an example deep agent. |
 | `src/FlowDesk.Contracts` | The messages exchanged with FlowDesk (task, progress, questions, result) and the pairing key format. |
-| `src/FlowDesk.Agent` | The agent: the observe/act loop, the tools the model can call, UI Automation and the Windows input layer (`Windows/`), the Mac layer (`MacOS/`), the WebSocket host. |
+| `src/FlowDesk.Agent` | The agent: the observe/act loop, the tools the model can call, UI Automation and the Windows input layer (`Windows/`), the Mac layer (`MacOS/`), the Linux layer (`Linux/`), the WebSocket host. |
 | `src/FlowDesk` | The Avalonia tray app: pairing settings, a status window, Stop. |
 | `tests/FlowDesk.Agent.Tests` | Tests for the agent loop, tools, logging and the WebSocket host (against an in-process server). |
 
@@ -399,20 +399,20 @@ have small context windows. The model must accept images and tool calls. Use a n
 rotate it, and set a spending limit with the provider. For per-user keys, give `FlowDeskMiddleware` an
 `llm=` function that returns the settings for the run's user.
 
-## FlowDesk on a Mac
+## FlowDesk on a Mac and on Linux
 
-The agent loop, the tools and the server are the same on both systems. Each system has its own layer behind the
+The agent loop, the tools and the server are the same on every system. Each system has its own layer behind the
 same interfaces, chosen by `AgentRuntime` at start-up:
 
-| Interface | Windows (`Windows/`) | Mac (`MacOS/`) |
-|---|---|---|
-| `IComputer` (screen, mouse, keyboard) | GDI capture, `SendInput` | `screencapture`, Core Graphics events. Coordinates stay in physical pixels; FlowDesk converts them to the points macOS uses for input (Retina scale). |
-| `IInstalledApplications` | Start menu shortcuts and Store apps | `.app` bundles in the Applications folders; the program each runs comes from its `Info.plist` |
-| `IApplicationWindows` | Window enumeration, `SetForegroundWindow` | Window server list; the Accessibility API raises and un-minimises a window, `open` as fallback |
-| `IWindowGuard` (window limit) | Window under the point, its process and parent processes | The same, with the application identified by its bundle so its helper programs count as part of it. The menu bar belongs to the frontmost application. |
-| `IUiAutomation` (control list) | UI Automation | Not yet: the Mac works from screenshots |
-| `IScreenOverlay` (frame) | Layered window | Not yet |
-| Token storage, start at sign-in | DPAPI, the `Run` registry key | The login Keychain, a launch agent |
+| Interface | Windows (`Windows/`) | Mac (`MacOS/`) | Linux (`Linux/`, X11) |
+|---|---|---|---|
+| `IComputer` (screen, mouse, keyboard) | GDI capture, `SendInput` | `screencapture`, Core Graphics events. Coordinates stay in physical pixels; FlowDesk converts them to the points macOS uses for input (Retina scale). | `XGetImage` of the primary monitor (XRandR), XTest input. A character the keyboard layout lacks is typed by briefly mapping it to a spare key. |
+| `IInstalledApplications` | Start menu shortcuts and Store apps | `.app` bundles in the Applications folders; the program each runs comes from its `Info.plist` | The `.desktop` files of the applications menu (XDG folders, Flatpak, Snap); the program is the one its `Exec` line runs, except for launchers such as `flatpak`, which say nothing about whose windows are whose |
+| `IApplicationWindows` | Window enumeration, `SetForegroundWindow` | Window server list; the Accessibility API raises and un-minimises a window, `open` as fallback | The window manager's client list (EWMH); activation requested as a panel does, input focus as fallback |
+| `IWindowGuard` (window limit) | Window under the point, its process and parent processes | The same, with the application identified by its bundle so its helper programs count as part of it. The menu bar belongs to the frontmost application. | The topmost window under the point, through the window manager's frame to the application window; its process from the X server (XRes), which also gives the real process inside a sandbox. Parent processes up to five levels count, so a launcher script's or Flatpak's program belongs to the application it started. |
+| `IUiAutomation` (control list) | UI Automation | Not yet: the Mac works from screenshots | Not yet (AT-SPI would be the counterpart) |
+| `IScreenOverlay` (frame) | Layered window | Not yet | Not yet |
+| Token storage, start at sign-in | DPAPI, the `Run` registry key | The login Keychain, a launch agent | The desktop's keyring (libsecret), else the owner-only settings file; an XDG autostart entry |
 
 `ComputerUseOptions.Platform` (Windows by default) decides what the model reads: on a Mac it is told it operates a
 Mac, with Cmd shortcuts, the Applications folder, the Dock and the menu bar. The wording goes through one place,
@@ -422,6 +422,15 @@ instructions, every tool's description and parameters, and the guidance messages
 key, so with the window limit on only the system's own shortcuts are refused (`MacShortcuts`), where Windows refuses
 every Windows-key shortcut. macOS must grant FlowDesk Screen Recording and Accessibility; until it does, actions
 fail with a message naming the missing permission.
+
+On Linux the model is told it operates a Linux computer, with the applications menu and the panel or dock, and Ctrl
+shortcuts as on Windows; with the window limit on, the desktop's own shortcuts are refused (`LinuxShortcuts`: the
+Super key, Alt+Tab, Alt+F2, Ctrl+Alt combinations). FlowDesk controls X11 sessions only. `LinuxSession` detects a
+Wayland session, where one program may not see or control another's windows without the desktop's screen-sharing
+prompts, and tasks then fail with a message on how to log in to an X11 session (`FLOWDESK_ALLOW_XWAYLAND=1` lets it run
+against the X11 apps of a Wayland session, for testing). All X11 calls go through one shared connection (`X11`) with a
+lock and an error handler that records errors instead of ending the process, and passes errors on other connections
+(Avalonia's own) to the handler that was there before.
 
 ## Things to know before you deploy
 

@@ -1,5 +1,6 @@
 using FlowDesk.Agent;
 using FlowDesk.Agent.Hosting;
+using FlowDesk.Agent.Linux;
 using FlowDesk.Agent.MacOS;
 using FlowDesk.Agent.Windows;
 using FlowDesk.Contracts;
@@ -20,10 +21,11 @@ public sealed class AgentRuntime : IAsyncDisposable
     private IAgentHost? _host;
     private IScreenOverlay? _overlay;
     private readonly IUiAutomation? _uiAutomation;
+    private readonly bool _linuxDesktop;
 
     /// <summary>Where task recordings go when "Record each task" is on.</summary>
     public static string RecordingsDirectory { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FlowDesk", "recordings");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "FlowDesk", "recordings");
 
     public AgentRuntime(ILoggerFactory? loggers = null)
     {
@@ -42,9 +44,24 @@ public sealed class AgentRuntime : IAsyncDisposable
             MacPermissions.RequestMissing();
             _computer = new MacComputer();
         }
+        else if (OperatingSystem.IsLinux())
+        {
+            // FlowDesk controls X11 desktop sessions. In a Wayland session tasks fail with a message that says how
+            // to log in to an X11 session instead.
+            if (LinuxSession.Problem() is { } problem)
+            {
+                _log.LogWarning("FlowDesk cannot control this Linux session: {Problem}", problem);
+                _computer = new UnsupportedComputer(problem);
+            }
+            else
+            {
+                _computer = new LinuxComputer();
+                _linuxDesktop = true;
+            }
+        }
         else
         {
-            _log.LogWarning("This is not Windows or macOS: FlowDesk can connect, but tasks will fail because it cannot control this screen");
+            _log.LogWarning("This is not Windows, macOS or Linux: FlowDesk can connect, but tasks will fail because it cannot control this screen");
             _computer = new UnsupportedComputer();
         }
     }
@@ -75,6 +92,7 @@ public sealed class AgentRuntime : IAsyncDisposable
         IInstalledApplications? installed = settings.OnlyListedApplications ? null
             : OperatingSystem.IsWindows() ? new WindowsInstalledApplications(_loggers.CreateLogger<WindowsInstalledApplications>())
             : OperatingSystem.IsMacOS() ? new MacInstalledApplications(_loggers.CreateLogger<MacInstalledApplications>())
+            : OperatingSystem.IsLinux() ? new LinuxInstalledApplications(_loggers.CreateLogger<LinuxInstalledApplications>())
             : null;
         var launcher = new ApplicationLauncher(settings.Applications, installed, settings.OnlyListedApplications,
             _loggers.CreateLogger<ApplicationLauncher>());
@@ -85,11 +103,13 @@ public sealed class AgentRuntime : IAsyncDisposable
         IWindowGuard? guard = OperatingSystem.IsWindows()
             ? new WindowsWindowGuard(settings.Applications, _loggers.CreateLogger<WindowsWindowGuard>())
             : OperatingSystem.IsMacOS() ? new MacWindowGuard(settings.Applications, _loggers.CreateLogger<MacWindowGuard>())
+            : OperatingSystem.IsLinux() && _linuxDesktop ? new LinuxWindowGuard(settings.Applications, _loggers.CreateLogger<LinuxWindowGuard>())
             : null;
         // Started applications open behind the browser unless FlowDesk brings them forward.
         IApplicationWindows? appWindows = OperatingSystem.IsWindows()
             ? new WindowsApplicationWindows(_loggers.CreateLogger<WindowsApplicationWindows>())
             : OperatingSystem.IsMacOS() ? new MacApplicationWindows(_loggers.CreateLogger<MacApplicationWindows>())
+            : OperatingSystem.IsLinux() && _linuxDesktop ? new LinuxApplicationWindows(_loggers.CreateLogger<LinuxApplicationWindows>())
             : null;
         ISessionRecorder? recorder = settings.RecordSessions
             ? new FileSessionRecorder(RecordingsDirectory, _loggers.CreateLogger<FileSessionRecorder>())
@@ -123,8 +143,9 @@ public sealed class AgentRuntime : IAsyncDisposable
 
     public void CancelCurrentTask() => _host?.CancelCurrentTask();
 
-    /// <summary>The kind of computer this is, for the wording and shortcuts the agent uses (Windows unless it is a Mac).</summary>
-    public static DesktopPlatform CurrentPlatform => OperatingSystem.IsMacOS() ? DesktopPlatform.MacOS : DesktopPlatform.Windows;
+    /// <summary>The kind of computer this is, for the wording and shortcuts the agent uses.</summary>
+    public static DesktopPlatform CurrentPlatform =>
+        OperatingSystem.IsMacOS() ? DesktopPlatform.MacOS : OperatingSystem.IsLinux() ? DesktopPlatform.Linux : DesktopPlatform.Windows;
 
     /// <summary>The frame shown around the screen while a task runs, like a meeting app's screen-share border.</summary>
     private IScreenOverlay? CreateOverlay(FlowDeskSettings settings)

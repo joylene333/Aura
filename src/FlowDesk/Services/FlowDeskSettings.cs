@@ -46,7 +46,8 @@ public sealed class SettingsStore
 
     public SettingsStore(string? directory = null, ILogger<SettingsStore>? logger = null)
     {
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        // Created if missing: on a fresh Linux account ~/.config may not exist yet, and an empty path would make the folder relative.
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create);
         Directory = directory ?? Path.Combine(appData, "FlowDesk");
         LegacyDirectory = directory is null ? Path.Combine(appData, "Aura") : null;
         _logger = (ILogger?)logger ?? NullLogger.Instance;
@@ -125,7 +126,7 @@ public sealed class SettingsStore
             DetailedLogging = settings.DetailedLogging,
             RecordSessions = settings.RecordSessions,
         };
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(stored, Json));
+        WritePrivately(FilePath, JsonSerializer.Serialize(stored, Json));
         _logger.LogInformation("Saved settings to {Path}: server {Server}, {Paired}, {AppCount} allowed applications ({Apps}), " +
                                "start with Windows {StartWithWindows}, screen frame {Overlay}, detailed logging {Detailed}, recording {Recording}",
             FilePath, string.IsNullOrEmpty(settings.ServerUrl) ? "(none)" : settings.ServerUrl, settings.IsPaired ? "paired" : "not paired",
@@ -139,7 +140,26 @@ public sealed class SettingsStore
         catch (Exception ex) { _logger.LogWarning(ex, "Could not save the moved settings to {Path}; they are read from the old folder until the next save", FilePath); }
     }
 
+    /// <summary>Writes the file so that, on a Mac or Linux, only this user can read it (as the profile folder does on Windows).</summary>
+    private static void WritePrivately(string path, string text)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            File.WriteAllText(path, text);
+            return;
+        }
+        const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        if (File.Exists(path)) File.SetUnixFileMode(path, ownerOnly); // before the new contents are in it
+        using var stream = new FileStream(path, new FileStreamOptions
+        {
+            Mode = FileMode.Create, Access = FileAccess.Write, UnixCreateMode = ownerOnly,
+        });
+        using var writer = new StreamWriter(stream);
+        writer.Write(text);
+    }
+
     private const string KeychainMarker = "keychain:";
+    private const string SecretServiceMarker = "secret-service:";
 
     private static string Protect(string value)
     {
@@ -149,7 +169,9 @@ public sealed class SettingsStore
             return "dpapi:" + Convert.ToBase64String(ProtectedData.Protect(bytes, Entropy, DataProtectionScope.CurrentUser));
         // On a Mac the token goes into the login Keychain; the file only records that it is there.
         if (OperatingSystem.IsMacOS() && MacKeychain.Save(value)) return KeychainMarker;
-        return "plain:" + Convert.ToBase64String(bytes); // development on Linux, or a Mac whose Keychain refused
+        // On Linux it goes into the desktop's keyring (GNOME Keyring, KWallet) when there is one.
+        if (OperatingSystem.IsLinux() && LinuxSecretStore.Save(value)) return SecretServiceMarker;
+        return "plain:" + Convert.ToBase64String(bytes); // no keyring: the file is readable only by this user
     }
 
     private static string Unprotect(string value)
@@ -169,6 +191,8 @@ public sealed class SettingsStore
         }
         if (value == KeychainMarker && OperatingSystem.IsMacOS())
             return MacKeychain.Load();
+        if (value == SecretServiceMarker && OperatingSystem.IsLinux())
+            return LinuxSecretStore.Load();
         if (value.StartsWith("plain:"))
             return Encoding.UTF8.GetString(Convert.FromBase64String(value[6..]));
         return "";

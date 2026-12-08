@@ -104,6 +104,17 @@ def test_mac_application_bundles_are_program_paths():
     clean, error = validate_app_names({"Billing": "/Applications/Billing.app", "Ledger": "/Users/me/Applications/My Ledger.app/"})
     assert error is None and clean == {"Billing": "/Applications/Billing.app", "Ledger": "/Users/me/Applications/My Ledger.app/"}
     for bad in ["/usr/bin/python3", "/Applications/../tmp/Evil.app", "//server/share/App.app",
-                "/Applications/Billing.app --args -x", "Applications/Billing.app"]:
+                "/Applications/Billing.app --args -x", "Applications/Billing.app", "/bin/bash", "/usr/bin/gnome-terminal"]:
         clean, error = validate_app_names({"X": bad})
         assert clean is None and "full path of an .exe" in error, bad
+
+
+def test_linux_programs_and_desktop_entries_are_program_paths():
+    good = {"Billing": "/opt/billing/billing", "Calc": "/usr/share/applications/libreoffice-calc.desktop",
+            "Ledger": "/home/me/.local/share/applications/ledger.desktop"}
+    clean, error = validate_app_names(good)
+    assert error is None and clean == good
+    for bad in ["/opt/billing/billing --admin", "/opt/../bin/bash", "/opt/./x", "/usr/bin/sh", "/usr/bin/python3.12",
+                "/usr/share/applications/xterm.desktop", "/usr/bin/sudo", "/opt/a|b", "/opt/a;b"]:
+        clean, error = validate_app_names({"X": bad})
+        assert clean is None and "full path" in error, bad

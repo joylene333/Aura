@@ -48,6 +48,12 @@ public sealed class AllowedExecutables
             if (path.Length == 0) continue;
             _paths.Add(Normalize(path));
             _fileNames.Add(Path.GetFileName(path));
+            // A Linux app-menu entry is not a program: allow the program it runs.
+            if (path.EndsWith(".desktop", StringComparison.Ordinal) && ApplicationEntry.ProgramOf(path) is var program && program != path)
+            {
+                _paths.Add(Normalize(program));
+                _fileNames.Add(Path.GetFileName(program));
+            }
         }
         Names = names;
     }

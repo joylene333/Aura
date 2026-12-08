@@ -31,7 +31,7 @@ public sealed class ApplicationCatalog
         Func<string, bool>? programExists = null, DesktopPlatform? platform = null)
     {
         _launcher = launcher;
-        _platform = platform ?? (OperatingSystem.IsMacOS() ? DesktopPlatform.MacOS : DesktopPlatform.Windows);
+        _platform = platform ?? PlatformText.Current;
         _bundleExists = programExists ?? Directory.Exists;
         programExists ??= File.Exists;
         var mapped = new List<(string, string)>();
@@ -49,8 +49,7 @@ public sealed class ApplicationCatalog
             else if (CheckProgram(alias, target, programExists, out var path) is { } problem)
                 _problems[key] = problem;
             else if (_programs.All(p => Normalize(p.Name) != key))
-                _programs.Add(new ApplicationEntry(alias, path, null,
-                    MacOS.MacPaths.IsBundle(path) ? MacOS.MacInstalledApplications.MainProgram(path) ?? path : path, ApplicationSource.AdminPage));
+                _programs.Add(new ApplicationEntry(alias, path, null, ApplicationEntry.ProgramOf(path), ApplicationSource.AdminPage));
         }
         Names = mapped;
     }
@@ -97,6 +96,8 @@ public sealed class ApplicationCatalog
             return $"'{alias}' leads to a network path ({path}); only programs on this computer can be opened.";
         if (_platform == DesktopPlatform.MacOS && path.StartsWith('/'))
             return CheckBundle(alias, ref path);
+        if (_platform == DesktopPlatform.Linux && path.StartsWith('/'))
+            return CheckLinuxProgram(alias, path, programExists);
         var isLocalExe = path.Length > 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\' &&
                          path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !path.Contains(@"\..", StringComparison.Ordinal) &&
                          path.IndexOfAny(['"', '<', '>', '|', '?', '*']) < 0;
@@ -126,6 +127,23 @@ public sealed class ApplicationCatalog
             return $"'{alias}' leads to {name}, a terminal or system tool, which FlowDesk does not open.";
         if (!_bundleExists(path))
             return $"'{alias}' leads to {path}, which is not on this computer.";
+        return null;
+    }
+
+    /// <summary>On Linux a program from the admin page is a program (/usr/bin/app) or an app-menu entry (a .desktop file).</summary>
+    private static string? CheckLinuxProgram(string alias, string path, Func<string, bool> programExists)
+    {
+        if (path.Contains("/..", StringComparison.Ordinal) || path.EndsWith('/') || path.IndexOfAny(['"', '<', '>', '|', '?', '*', '\\']) >= 0)
+            return $"'{alias}' leads to {path}, which is not the full path of a program (/usr/bin/program) or a .desktop file.";
+        if (!programExists(path))
+            return $"'{alias}' leads to {path}, which is not on this computer.";
+        var isEntry = path.EndsWith(".desktop", StringComparison.Ordinal);
+        var entry = isEntry ? Linux.DesktopEntry.Load(path) : null;
+        if (isEntry && (entry is null || entry.Command().Count == 0))
+            return $"'{alias}' leads to {path}, which is not an application's .desktop file.";
+        var program = isEntry ? entry!.Program() : path;
+        if (entry?.Terminal == true || IsBlocked(alias, program, path) || (entry?.Name is { } name && IsBlocked(name, program, path)))
+            return $"'{alias}' leads to {Path.GetFileName(program ?? path)}, a terminal or system tool, which FlowDesk does not open.";
         return null;
     }
 
@@ -229,6 +247,8 @@ public sealed class ApplicationCatalog
     {
         // Mac application bundles have their own terminals and system tools; only bundles are checked against them.
         if (MacOS.MacPaths.IsBundle(target) && IsMacSystemTool(name, executablePath)) return true;
+        // Likewise Linux: app-menu entries (.desktop files) and programs given by a Unix path.
+        if (IsLinuxTarget(target) && IsLinuxSystemTool(name, executablePath)) return true;
         var exe = Path.GetFileNameWithoutExtension(ProgramName(executablePath ?? "")).ToLowerInvariant();
         if (BlockedPrograms.Contains(exe)) return true;
         var normalized = Normalize(name);
@@ -261,6 +281,39 @@ public sealed class ApplicationCatalog
         var program = Normalize(Path.GetFileNameWithoutExtension(ProgramName(executablePath ?? "")));
         return MacBlocked.Contains(normalized) || MacBlocked.Contains(program);
     }
+
+    private static bool IsLinuxTarget(string target) =>
+        target.EndsWith(".desktop", StringComparison.Ordinal) || (target.StartsWith('/') && !MacOS.MacPaths.IsBundle(target));
+
+    private static bool IsLinuxSystemTool(string name, string? executablePath)
+    {
+        var normalized = Normalize(name);
+        var program = Path.GetFileName(executablePath ?? "").ToLowerInvariant();
+        return LinuxBlockedPrograms.Contains(program) || LinuxBlockedNames.Contains(normalized) ||
+               program.StartsWith("python", StringComparison.Ordinal) || program.EndsWith("-terminal", StringComparison.Ordinal);
+    }
+
+    /// <summary>Linux terminals, shells, script runners and system tools: what a command shell or system tool is on Windows.</summary>
+    private static readonly HashSet<string> LinuxBlockedPrograms =
+    [
+        "gnome-terminal", "gnome-terminal-server", "gnome-terminal.real", "kgx", "ptyxis", "konsole", "xterm", "uxterm", "koi8rxterm",
+        "lxterm", "xfce4-terminal", "terminator", "tilix", "alacritty", "kitty", "wezterm", "wezterm-gui", "foot", "footclient",
+        "lxterminal", "mate-terminal", "qterminal", "guake", "tilda", "terminology", "urxvt", "rxvt", "st", "sakura", "yakuake",
+        "x-terminal-emulator", "cool-retro-term", "deepin-terminal", "blackbox", "contour", "rio",
+        "bash", "sh", "dash", "zsh", "fish", "ksh", "csh", "tcsh", "perl", "ruby", "node", "osascript",
+        "sudo", "su", "pkexec", "gksu", "gksudo", "kdesu", "ssh", "telnet",
+        "gnome-control-center", "systemsettings", "systemsettings5", "xfce4-settings-manager", "mate-control-center",
+        "cinnamon-settings", "lxqt-config", "gnome-system-monitor", "ksysguard", "plasma-systemmonitor", "xfce4-taskmanager",
+        "gnome-disks", "gparted", "synaptic", "software-properties-gtk", "dconf-editor", "seahorse", "users-admin",
+        "gnome-tweaks", "nm-connection-editor", "gnome-software", "plasma-discover", "update-manager", "mintupdate",
+    ];
+
+    private static readonly HashSet<string> LinuxBlockedNames =
+    [
+        "terminal", "console", "xterm", "uxterm", "settings", "system settings", "system monitor", "task manager", "disks",
+        "passwords and keys", "software & updates", "software and updates", "software", "software updater",
+        "tweaks", "advanced network configuration", "users and groups", "dconf editor",
+    ];
 
     /// <summary>Mac terminals, script runners and system tools: what a command shell or system tool is on Windows.</summary>
     private static readonly HashSet<string> MacBlocked =
