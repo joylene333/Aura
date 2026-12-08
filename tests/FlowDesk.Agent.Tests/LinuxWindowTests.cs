@@ -205,6 +205,9 @@ public class LinuxWindowTests
         var launcher = new ApplicationLauncher([Calc], new LinuxInstalledApplications());
         var agent = new ComputerUseAgent(new LinuxComputer(), new FakeAgentFactory(model), launcher, options,
             windowGuard: new LinuxWindowGuard([Calc]), applicationWindows: new LinuxApplicationWindows());
+        // The Name Box position is that of LibreOffice's own X11 look; its GTK look, when installed, lays the window out differently.
+        var plugin = Environment.GetEnvironmentVariable("SAL_USE_VCLPLUGIN");
+        Environment.SetEnvironmentVariable("SAL_USE_VCLPLUGIN", "gen");
         try
         {
             var result = await agent.RunAsync(new ComputerUseTaskRequest
@@ -226,6 +229,7 @@ public class LinuxWindowTests
         }
         finally
         {
+            Environment.SetEnvironmentVariable("SAL_USE_VCLPLUGIN", plugin);
             foreach (var w in SafeList()) if (Path.GetFileName(w.ExecutablePath)?.StartsWith("soffice") == true) KillProcess(w.ProcessId);
             File.Delete(file);
         }

@@ -21,6 +21,7 @@ public sealed class AgentRuntime : IAsyncDisposable
     private IAgentHost? _host;
     private IScreenOverlay? _overlay;
     private readonly IUiAutomation? _uiAutomation;
+    private readonly IFocusReader? _focusReader;
     private readonly bool _linuxDesktop;
 
     /// <summary>Where task recordings go when "Record each task" is on.</summary>
@@ -36,6 +37,7 @@ public sealed class AgentRuntime : IAsyncDisposable
             WindowsComputer.EnsureDpiAwareness();
             _computer = new WindowsComputer();
             _uiAutomation = new WindowsUiAutomation(_loggers.CreateLogger<WindowsUiAutomation>());
+            _focusReader = new WindowsFocusReader(_loggers.CreateLogger<WindowsFocusReader>());
         }
         else if (OperatingSystem.IsMacOS())
         {
@@ -43,6 +45,7 @@ public sealed class AgentRuntime : IAsyncDisposable
             // fail with a message that says where to turn them on.
             MacPermissions.RequestMissing();
             _computer = new MacComputer();
+            _focusReader = new MacFocusReader(_loggers.CreateLogger<MacFocusReader>());
         }
         else if (OperatingSystem.IsLinux())
         {
@@ -56,6 +59,7 @@ public sealed class AgentRuntime : IAsyncDisposable
             else
             {
                 _computer = new LinuxComputer();
+                _focusReader = LinuxFocusReader.Create(_loggers.CreateLogger<LinuxFocusReader>());
                 _linuxDesktop = true;
             }
         }
@@ -114,8 +118,9 @@ public sealed class AgentRuntime : IAsyncDisposable
         ISessionRecorder? recorder = settings.RecordSessions
             ? new FileSessionRecorder(RecordingsDirectory, _loggers.CreateLogger<FileSessionRecorder>())
             : null;
-        _log.LogInformation("Agent set-up: UI Automation {Ui}, window limit {Limit}, recording {Recording}",
+        _log.LogInformation("Agent set-up: UI Automation {Ui}, focus read-back {Focus}, window limit {Limit}, recording {Recording}",
             _uiAutomation is null ? "unavailable" : "on",
+            _focusReader is null ? "unavailable" : "on",
             guard is null ? "off" : guard.AllowedNames.Count > 0 ? $"{string.Join(", ", guard.AllowedNames)} and what each task opens" : "what each task opens",
             recorder is null ? "off" : "on");
         var overlay = CreateOverlay(settings);
@@ -124,7 +129,8 @@ public sealed class AgentRuntime : IAsyncDisposable
         var serverUrl = PairingKey.ToWebSocketUrl(settings.ServerUrl);
         _log.LogInformation("Connecting to {Server}", serverUrl);
         var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher,
-            new ComputerUseOptions { ReportScreenshots = true, Platform = CurrentPlatform }, agentLogger, overlay, _uiAutomation, guard, recorder, appWindows);
+            new ComputerUseOptions { ReportScreenshots = true, Platform = CurrentPlatform }, agentLogger, overlay, _uiAutomation, guard, recorder, appWindows,
+            _focusReader);
         var socketHost = new SocketAgentHost(new SocketAgentHostOptions
         {
             ServerUrl = serverUrl,

@@ -6,10 +6,11 @@ internal static class SystemPrompt
     /// <param name="windowLimit">FlowDesk may act only inside these applications' windows; null when there is no limit.</param>
     /// <param name="completionCheck">task_complete is checked against a fresh screenshot.</param>
     /// <param name="platform">The kind of computer. The Windows wording is the original; other platforms get their own.</param>
+    /// <param name="focusReadback">Each screenshot comes with the control that has the keyboard focus and its value.</param>
     public static string Build(ScreenSize screenshotSize, ApplicationCatalog applications,
         bool canAskUser = false, bool approvalRequired = false,
         bool controlTools = false, IReadOnlyList<string>? windowLimit = null, bool completionCheck = false, bool canSwitch = false,
-        DesktopPlatform platform = DesktopPlatform.Windows)
+        DesktopPlatform platform = DesktopPlatform.Windows, bool focusReadback = false)
     {
         var mac = platform == DesktopPlatform.MacOS;
         var linux = platform == DesktopPlatform.Linux;
@@ -108,6 +109,16 @@ internal static class SystemPrompt
                      "  sign in again or repeat any work to check it (that creates duplicates); call task_complete." +
                      (canSwitch ? "\n- With each screenshot FlowDesk also tells you which of the applications you use have a window open." : "");
 
+        var focus = focusReadback
+            ? "\n- With each screenshot FlowDesk also reports the control that has the keyboard focus, and its value (from Windows,\n" +
+              "  not the screenshot), when the application makes it known. Before typing, check that it is the field or cell you\n" +
+              "  mean; after typing, check that it holds the value exactly as given. Where it and the screenshot disagree, trust it."
+            : "";
+        var spreadsheetFocus = focusReadback
+            ? "\n- The keyboard focus line names the current cell (its address, row and column) and its value when the\n" +
+              "  spreadsheet makes them known: use it for both checks."
+            : "";
+
         var keyboard = mac
             ? "\n- This is a Mac: shortcuts use Cmd where Windows uses Ctrl (cmd+s saves, cmd+n starts a new document, cmd+a\n" +
               "  selects everything), and an application's menus are in the menu bar at the top of the screen, not in its window."
@@ -130,6 +141,8 @@ internal static class SystemPrompt
             {acting.TrimEnd()}
             - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.{keyboard}
             - If something is still loading, use wait instead of acting repeatedly.
+            - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
+              for a close-up. Never guess at a value you cannot read.{focus}
             - {apps}
 
             Spreadsheets and tables (Excel, LibreOffice Calc, Numbers, and grids in other applications)
@@ -145,7 +158,7 @@ internal static class SystemPrompt
               digits (IDs, account and card numbers), values such as 1/2 or 3-4 that look like dates, and text
               that starts with =, + or - are not kept as typed: type an apostrophe first ('00123) so the cell keeps
               the text exactly. If the apostrophe then shows in the cell, set the cell's format to Text and type the
-              value again. Type numbers without thousands separators, and dates in the form the sheet already uses.
+              value again. Type numbers without thousands separators, and dates in the form the sheet already uses.{spreadsheetFocus}
 
             Rules
             - Do only what the task asks. Do not open unrelated programs, browse the web, change settings, or

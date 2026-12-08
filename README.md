@@ -23,6 +23,13 @@ FlowDesk works the application the way a person would, using a computer-use agen
 * **Careful with spreadsheets.** In Excel, LibreOffice Calc or Numbers it goes to cells by address instead of
   clicking tiny rows, keeps values like `00123` or long ID numbers exactly as given, and enters calculated
   values as formulas so the spreadsheet does the arithmetic.
+* **Knows where the keyboard is.** After each step FlowDesk asks the system which control has the keyboard focus
+  and what it holds (Windows UI Automation, the Mac's Accessibility API, AT-SPI on Linux) and tells the agent, for
+  example `cell "B3" (row 3, column 2), value "00123"`. So the agent checks it is in the right cell or field, and
+  that a value went in exactly, without reading pixels. It works in any application that supports accessibility;
+  password fields are never read.
+* **Looks closer when it needs to.** When text, digits or a cell address are too small to read for sure, the agent
+  asks for a close-up of that part of the screen at full resolution instead of guessing.
   Temporary provider errors (rate limits, overload, dropped connections) are retried.
 * **Opens applications by name.** Ask for Excel, Outlook or Notepad and FlowDesk finds them in the PC's Start
   menu: there's nothing to set up per application. For in-house applications people call something else
@@ -168,7 +175,8 @@ these differences:
   limit on, only the system's own shortcuts are refused (Spotlight, Cmd+Tab, Mission Control, log out, force
   quit, screenshots), not Command shortcuts in general.
 * **Screen only, for now.** FlowDesk works from screenshots with the mouse and keyboard. The control list (UI
-  Automation on Windows) and the frame around the screen are not on the Mac yet.
+  Automation on Windows) and the frame around the screen are not on the Mac yet. It does read which control has the
+  keyboard focus, and its value, through the Accessibility API (with the Accessibility permission below).
 * **Permissions.** On first start macOS asks for **Screen Recording** and **Accessibility** for FlowDesk. Turn both
   on in **System Settings → Privacy & Security**, then quit and reopen FlowDesk. Until then tasks fail with a message
   that says which permission is missing.
@@ -223,6 +231,11 @@ like the Windows version, with these differences:
   key, Alt+Tab, Alt+F2, Ctrl+Alt combinations (terminal, log out, lock, workspaces).
 * **Screen only, for now.** FlowDesk works from screenshots with the mouse and keyboard. The control list (UI
   Automation on Windows) and the frame around the screen are not on Linux yet.
+* **The keyboard focus** is read through AT-SPI, the desktop's accessibility service (`at-spi2-core`, installed with
+  every major desktop). FlowDesk turns the desktop's accessibility support on when it starts, as a screen reader does;
+  applications that were already open may only describe themselves once restarted. GTK and Qt applications, Firefox,
+  Chromium and Electron apps support it. LibreOffice does with its GTK look (the `libreoffice-gtk3` package, which
+  GNOME and Xfce installs have); with its plain X11 look it describes nothing, and FlowDesk then works from the screen.
 * **Settings** are in `~/.config/FlowDesk` (readable only by you). The device token is kept in the desktop's keyring
   (GNOME Keyring, KWallet) when there is one, else in the settings file. **Start FlowDesk when I log in to this
   desktop** adds `~/.config/autostart/flowdesk.desktop`. Logs are in `~/.local/share/FlowDesk/logs`.
@@ -307,6 +320,13 @@ only when asked for, ideally on a virtual screen:
 ```bash
 Xvfb :99 -screen 0 1280x800x24 & DISPLAY=:99 openbox &
 DISPLAY=:99 FLOWDESK_X11_TESTS=1 dotnet test   # needs mousepad, xterm, wmctrl and LibreOffice Calc
+```
+
+The keyboard focus tests read the focused text field in Mousepad and the current cell in LibreOffice Calc through a
+real AT-SPI bus. They need `at-spi2-core` (and `libreoffice-gtk3` for the Calc one) and a D-Bus session:
+
+```bash
+DISPLAY=:99 FLOWDESK_X11_TESTS=1 FLOWDESK_ATSPI_TESTS=1 dbus-run-session -- dotnet test
 ```
 
 `WindowsTextUnchangedTests` compares everything the model reads on Windows with a saved reference, so Mac
