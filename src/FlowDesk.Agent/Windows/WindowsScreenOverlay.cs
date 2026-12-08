@@ -23,12 +23,21 @@ public sealed class WindowsScreenOverlay : IScreenOverlay, IDisposable
 {
     private const string ClassName = "FlowDeskScreenOverlay";
 
+    // Windows keeps a window class, and the window procedure registered with it, for the life of the process.
+    // A frame is made again whenever the settings are applied, so the class is registered once, with a procedure
+    // that is never collected, and each message goes to the frame that owns the window. (Registering each frame's
+    // own procedure sent a later frame's messages to the first frame's procedure, which crashed FlowDesk once that
+    // frame had been collected.)
+    private static readonly Native.WndProc SharedWndProc = RouteMessage;
+    private static readonly ConcurrentDictionary<IntPtr, WindowsScreenOverlay> Frames = new();
+    private static readonly Lock ClassGate = new();
+    private static bool _classRegistered;
+
     private readonly ConcurrentQueue<Action> _queue = new();
     private readonly ManualResetEventSlim _ready = new();
     private readonly Thread _thread;
     private readonly ILogger _logger;
     private readonly OverlayColor _color;
-    private Native.WndProc? _wndProc; // kept alive while the window exists
     private IntPtr _hwnd;
     private OverlayState _state = OverlayState.Working();
     private volatile bool _visible;
@@ -48,6 +57,9 @@ public sealed class WindowsScreenOverlay : IScreenOverlay, IDisposable
 
     /// <summary>False when Windows could not create the window; the overlay then does nothing.</summary>
     public bool IsAvailable => _hwnd != IntPtr.Zero;
+
+    /// <summary>Whether the frame is on screen (for tests).</summary>
+    internal bool IsShown => _visible;
 
     public void Show(OverlayState state) => Post(() =>
     {
@@ -105,19 +117,7 @@ public sealed class WindowsScreenOverlay : IScreenOverlay, IDisposable
         {
             Native.SetThreadDpiAwarenessContext(Native.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             var instance = Native.GetModuleHandle(null);
-            _wndProc = WindowProc;
-            var wc = new Native.WNDCLASSEX
-            {
-                cbSize = (uint)Marshal.SizeOf<Native.WNDCLASSEX>(),
-                lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_wndProc),
-                hInstance = instance,
-                lpszClassName = ClassName,
-            };
-            if (Native.RegisterClassEx(ref wc) == 0 && Marshal.GetLastWin32Error() != Native.ERROR_CLASS_ALREADY_EXISTS)
-            {
-                _logger.LogWarning("Could not register the overlay window class ({Error})", Marshal.GetLastWin32Error());
-                return;
-            }
+            if (!RegisterClass(instance)) return;
 
             _hwnd = Native.CreateWindowEx(
                 Native.WS_EX_LAYERED | Native.WS_EX_TRANSPARENT | Native.WS_EX_TOPMOST | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE,
@@ -127,6 +127,7 @@ public sealed class WindowsScreenOverlay : IScreenOverlay, IDisposable
                 _logger.LogWarning("Could not create the overlay window ({Error})", Marshal.GetLastWin32Error());
                 return;
             }
+            Frames[_hwnd] = this;
 
             _excludedFromCapture = Native.SetWindowDisplayAffinity(_hwnd, Native.WDA_EXCLUDEFROMCAPTURE);
             if (_excludedFromCapture)
@@ -143,6 +144,66 @@ public sealed class WindowsScreenOverlay : IScreenOverlay, IDisposable
         {
             Native.TranslateMessage(ref msg);
             Native.DispatchMessage(ref msg);
+        }
+    }
+
+    private bool RegisterClass(IntPtr instance)
+    {
+        lock (ClassGate)
+        {
+            if (_classRegistered) return true;
+            var wc = new Native.WNDCLASSEX
+            {
+                cbSize = (uint)Marshal.SizeOf<Native.WNDCLASSEX>(),
+                lpfnWndProc = Marshal.GetFunctionPointerForDelegate(SharedWndProc),
+                hInstance = instance,
+                lpszClassName = ClassName,
+            };
+            if (Native.RegisterClassEx(ref wc) == 0)
+            {
+                var error = Marshal.GetLastWin32Error();
+                if (error == Native.ERROR_CLASS_ALREADY_EXISTS)
+                {
+                    // Left by an earlier version of this code in the same process: replace it, so its
+                    // procedure (which may be collected) is never called.
+                    Native.UnregisterClass(ClassName, instance);
+                    if (Native.RegisterClassEx(ref wc) == 0) error = Marshal.GetLastWin32Error();
+                    else error = 0;
+                }
+                if (error != 0)
+                {
+                    _logger.LogWarning("Could not register the overlay window class ({Error})", error);
+                    return false;
+                }
+            }
+            _classRegistered = true;
+            return true;
+        }
+    }
+
+    /// <summary>The class's window procedure: hands each message to the frame that owns the window.</summary>
+    private static IntPtr RouteMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
+        // An exception must not leave a window procedure: Windows would end the whole process.
+        try
+        {
+            if (msg == Native.WM_NCDESTROY)
+            {
+                Frames.TryRemove(hwnd, out _);
+                return Native.DefWindowProc(hwnd, msg, wParam, lParam);
+            }
+            return Frames.TryGetValue(hwnd, out var overlay)
+                ? overlay.WindowProc(hwnd, msg, wParam, lParam)
+                : Native.DefWindowProc(hwnd, msg, wParam, lParam); // messages sent while the window is being created
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                if (Frames.TryGetValue(hwnd, out var overlay)) overlay._logger.LogWarning(ex, "The screen frame failed to handle a message");
+            }
+            catch { /* nothing more can be done here */ }
+            return IntPtr.Zero;
         }
     }
 
@@ -307,6 +368,7 @@ public sealed class WindowsScreenOverlay : IScreenOverlay, IDisposable
         public const uint WS_EX_NOACTIVATE = 0x08000000;
 
         public const uint WM_DESTROY = 0x0002;
+        public const uint WM_NCDESTROY = 0x0082;
         public const uint WM_NCHITTEST = 0x0084;
         public const uint WM_DISPLAYCHANGE = 0x007E;
         public const uint WM_DPICHANGED = 0x02E0;
@@ -382,6 +444,9 @@ public sealed class WindowsScreenOverlay : IScreenOverlay, IDisposable
 
         [DllImport("user32.dll", EntryPoint = "RegisterClassExW", SetLastError = true, CharSet = CharSet.Unicode)]
         public static extern ushort RegisterClassEx(ref WNDCLASSEX wc);
+
+        [DllImport("user32.dll", EntryPoint = "UnregisterClassW", SetLastError = true, CharSet = CharSet.Unicode)]
+        public static extern bool UnregisterClass(string className, IntPtr instance);
 
         [DllImport("user32.dll", EntryPoint = "CreateWindowExW", SetLastError = true, CharSet = CharSet.Unicode)]
         public static extern IntPtr CreateWindowEx(uint exStyle, string className, string windowName, uint style,
