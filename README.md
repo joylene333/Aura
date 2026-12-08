@@ -1,6 +1,6 @@
 # FlowDesk
 
-FlowDesk is a Windows tray app that lets an AI agent operate desktop software that has no API, such as a
+FlowDesk is a Windows tray app (and, in preview, a Mac menu bar app; see [FlowDesk on a Mac](#flowdesk-on-a-mac)) that lets an AI agent operate desktop software that has no API, such as a
 legacy ERP. The agent runs on a LangGraph server and you talk to it in Agent Chat UI. It does the thinking
 and gathers the data. When a job needs the desktop, it sends FlowDesk the instructions and the data, and
 FlowDesk works the application the way a person would, using a computer-use agent built on
@@ -148,6 +148,43 @@ To use your own agent instead of the example, see
 [`integrations/langgraph/README.md`](integrations/langgraph/README.md): add `FlowDeskMiddleware()` to it
 and two lines to `langgraph.json`.
 
+## FlowDesk on a Mac
+
+FlowDesk also runs on macOS 12 or later, in the menu bar. This is a preview: it is built and unit-tested, but
+test it on your own Mac with your applications before you rely on it. It works like the Windows version, with
+these differences:
+
+* **Applications** are the ones in the Applications folders (`/Applications`, `~/Applications` and the
+  system's), by the name Finder shows ("Microsoft Excel", "Numbers"). A name such as "Excel" finds Microsoft Excel,
+  as on Windows. Terminals, script tools and system tools (Terminal, iTerm, Script Editor, Automator, Shortcuts,
+  Activity Monitor, System Settings, Keychain Access…) are never opened by name. On the admin page, a program
+  path for a Mac is an application bundle, for example `Billing = /Applications/Billing.app`.
+* **Shortcuts** use Command: the agent is told it is on a Mac and presses Cmd+N, Cmd+S and Cmd+A. With the window
+  limit on, only the system's own shortcuts are refused (Spotlight, Cmd+Tab, Mission Control, log out, force
+  quit, screenshots), not Command shortcuts in general.
+* **Screen only, for now.** FlowDesk works from screenshots with the mouse and keyboard. The control list (UI
+  Automation on Windows) and the frame around the screen are not on the Mac yet.
+* **Permissions.** On first start macOS asks for **Screen Recording** and **Accessibility** for FlowDesk. Turn both
+  on in **System Settings → Privacy & Security**, then quit and reopen FlowDesk. Until then tasks fail with a message
+  that says which permission is missing.
+* **Settings** are in `~/.config/FlowDesk`; the device token is kept in your login Keychain. **Start FlowDesk when
+  I log in to this Mac** adds a launch agent (`~/Library/LaunchAgents/com.flowdesk.agent.plist`). Logs are in
+  **Settings → Open log folder**.
+
+To build the app:
+
+```bash
+build/macos/package.sh          # or: build/macos/package.sh x64   for an Intel Mac
+open artifacts/macos-arm64/FlowDesk.app
+```
+
+Run the script on a Mac: it also makes the icon and signs the app ad hoc, so macOS remembers its permissions. To
+give it to other people, sign it with your Developer ID and notarize it. Move it to `/Applications` before you
+grant the permissions, because macOS ties them to the app's location and signature.
+
+For development, `dotnet run --project src/FlowDesk` works too; macOS then asks for the permissions for your
+terminal app instead.
+
 ## Upgrading from Aura
 
 FlowDesk was called Aura. Everything set up under the old name keeps working, so you can upgrade
@@ -205,7 +242,9 @@ The tests run on any OS. They cover the agent loop (scripted model, fake screen,
 the control tools and their fallbacks, the window limit, the plan, the completion check, retries,
 recordings, logging, coordinate scaling, key parsing, and the WebSocket host against an in-process server.
 Only the Windows layer (`src/FlowDesk.Agent/Windows`: input, screen capture, UI Automation, the window limit
-and the frame) needs a Windows machine to exercise. The LangGraph package has its own tests:
+and the frame) needs a Windows machine to exercise, and the Mac layer (`src/FlowDesk.Agent/MacOS`) a Mac.
+`WindowsTextUnchangedTests` compares everything the model reads on Windows with a saved reference, so Mac
+support cannot change it unnoticed. The LangGraph package has its own tests:
 
 ```bash
 cd integrations/langgraph
@@ -225,10 +264,11 @@ dotnet publish src\FlowDesk -c Release -r win-x64 --self-contained -p:PublishSin
 FlowDesk/
 ├── src/
 │   ├── FlowDesk/                  Avalonia tray app (UI, settings, pairing)
-│   ├── FlowDesk.Agent/            Computer-use agent, tools, UI Automation, Windows input, WebSocket host
+│   ├── FlowDesk.Agent/            Computer-use agent, tools, UI Automation, Windows and Mac input, WebSocket host
 │   └── FlowDesk.Contracts/        Messages exchanged with the server, pairing key format
 ├── integrations/langgraph/    The server side: Python package for LangGraph (tool, live chat card,
 │                              admin page) + an example deep agent
+├── build/macos/               Makes FlowDesk.app for a Mac
 ├── tests/FlowDesk.Agent.Tests/    .NET tests
 └── docs/ARCHITECTURE.md
 ```

@@ -9,7 +9,7 @@ public static class KeyChordParser
         ["alt"] = VirtualKey.Alt, ["option"] = VirtualKey.Alt,
         ["shift"] = VirtualKey.Shift,
         ["win"] = VirtualKey.LeftWindows, ["windows"] = VirtualKey.LeftWindows, ["super"] = VirtualKey.LeftWindows,
-        ["meta"] = VirtualKey.LeftWindows, ["cmd"] = VirtualKey.LeftWindows,
+        ["meta"] = VirtualKey.LeftWindows, ["cmd"] = VirtualKey.LeftWindows, ["command"] = VirtualKey.LeftWindows,
         ["enter"] = VirtualKey.Enter, ["return"] = VirtualKey.Enter,
         ["tab"] = VirtualKey.Tab, ["esc"] = VirtualKey.Escape, ["escape"] = VirtualKey.Escape,
         ["space"] = VirtualKey.Space, ["spacebar"] = VirtualKey.Space,

@@ -5,10 +5,13 @@ internal static class SystemPrompt
     /// <param name="controlTools">The control list and the control tools (UI Automation) are available.</param>
     /// <param name="windowLimit">FlowDesk may act only inside these applications' windows; null when there is no limit.</param>
     /// <param name="completionCheck">task_complete is checked against a fresh screenshot.</param>
+    /// <param name="platform">The kind of computer. The Windows wording is the original; other platforms get their own.</param>
     public static string Build(ScreenSize screenshotSize, ApplicationCatalog applications,
         bool canAskUser = false, bool approvalRequired = false,
-        bool controlTools = false, IReadOnlyList<string>? windowLimit = null, bool completionCheck = false, bool canSwitch = false)
+        bool controlTools = false, IReadOnlyList<string>? windowLimit = null, bool completionCheck = false, bool canSwitch = false,
+        DesktopPlatform platform = DesktopPlatform.Windows)
     {
+        var mac = platform == DesktopPlatform.MacOS;
         var canOpen = applications.CanOpen;
         canSwitch &= canOpen;
         string apps;
@@ -18,8 +21,12 @@ internal static class SystemPrompt
             apps = $"Applications you may open with open_application: {string.Join(", ", applications.Listed.Select(a => a.Name))}.";
         else
         {
-            apps = "Open applications with open_application, by the name the task uses or the name in the Start menu\n" +
-                   "  (for example \"Notepad\" or \"Excel\"). It finds the installed application; if several fit, it tells you their names.";
+            apps = (mac
+                       ? "Open applications with open_application, by the name the task uses or the name in the Applications folder\n" +
+                         "  (for example \"TextEdit\" or \"Excel\")."
+                       : "Open applications with open_application, by the name the task uses or the name in the Start menu\n" +
+                         "  (for example \"Notepad\" or \"Excel\").") +
+                   " It finds the installed application; if several fit, it tells you their names.";
             if (applications.Names.Count > 0)
                 apps += "\n  Names used on this computer: " + string.Join("; ", applications.Names.Select(n => $"\"{n.Alias}\" is {n.Application}")) + ".";
             var setUp = applications.Listed.Select(a => a.Name).Concat(applications.Programs.Select(p => p.Name)).ToList();
@@ -72,8 +79,11 @@ internal static class SystemPrompt
             : (windowLimit.Count > 0
                   ? $"\n- You may act only inside these applications, the ones you open for this task, and the dialogs they open: {string.Join(", ", windowLimit)}. "
                   : "\n- Once you open an application, you may act only inside the applications you opened for this task and the dialogs they open. ") +
-              "Clicks, typing and key presses anywhere else (the taskbar, the desktop, other programs, Windows prompts) " +
-              "are refused, and Windows-key shortcuts are disabled. Switch between applications with " +
+              (mac
+                  ? "Clicks, typing and key presses anywhere else (the Dock, the desktop, Spotlight, other applications, system " +
+                    "dialogs) are refused, and system shortcuts such as Cmd+Space and Cmd+Tab are disabled. Switch between applications with "
+                  : "Clicks, typing and key presses anywhere else (the taskbar, the desktop, other programs, Windows prompts) " +
+                    "are refused, and Windows-key shortcuts are disabled. Switch between applications with ") +
               (canSwitch ? "switch_to_application (or open_application if it is not open)." : "open_application.");
 
         var finishing = completionCheck
@@ -90,8 +100,13 @@ internal static class SystemPrompt
                      "  sign in again or repeat any work to check it (that creates duplicates); call task_complete." +
                      (canSwitch ? "\n- With each screenshot FlowDesk also tells you which of the applications you use have a window open." : "");
 
-        return $"""
-            You are FlowDesk, an agent that operates a Windows computer on behalf of a business user, usually to
+        var keyboard = mac
+            ? "\n- This is a Mac: shortcuts use Cmd where Windows uses Ctrl (cmd+s saves, cmd+n starts a new document, cmd+a\n" +
+              "  selects everything), and an application's menus are in the menu bar at the top of the screen, not in its window."
+            : "";
+
+        var prompt = $"""
+            You are FlowDesk, an agent that operates a {(mac ? "Mac" : "Windows computer")} on behalf of a business user, usually to
             enter data into older desktop applications (ERP, accounting, inventory) that have no API.
 
             How you work
@@ -102,7 +117,7 @@ internal static class SystemPrompt
             - You act through the tools. Each action ends your turn and you then get a new screenshot,
               so do one action, look at the result, and decide the next one.
             {acting.TrimEnd()}
-            - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
+            - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.{keyboard}
             - If something is still loading, use wait instead of acting repeatedly.
             - {apps}
 
@@ -123,5 +138,6 @@ internal static class SystemPrompt
             {asking.TrimEnd()}
             {finishing}
             """;
+        return PlatformText.For(platform, prompt);
     }
 }

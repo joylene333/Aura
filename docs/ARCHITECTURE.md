@@ -32,7 +32,7 @@ flowchart LR
 |---|---|
 | `integrations/langgraph` | The server side, a Python package for LangGraph servers: the WebSocket endpoint FlowDesk connects to, the `run_on_desktop` tool with a live chat card, approvals as LangGraph interrupts, and the admin page. Includes an example deep agent. |
 | `src/FlowDesk.Contracts` | The messages exchanged with FlowDesk (task, progress, questions, result) and the pairing key format. |
-| `src/FlowDesk.Agent` | The agent: the observe/act loop, the tools the model can call, UI Automation and the Windows input layer, the WebSocket host. |
+| `src/FlowDesk.Agent` | The agent: the observe/act loop, the tools the model can call, UI Automation and the Windows input layer (`Windows/`), the Mac layer (`MacOS/`), the WebSocket host. |
 | `src/FlowDesk` | The Avalonia tray app: pairing settings, a status window, Stop. |
 | `tests/FlowDesk.Agent.Tests` | Tests for the agent loop, tools, logging and the WebSocket host (against an in-process server). |
 
@@ -388,6 +388,30 @@ output-token limit to the server unless the task sets `maxOutputTokens`, since s
 have small context windows. The model must accept images and tool calls. Use a narrowly scoped key,
 rotate it, and set a spending limit with the provider. For per-user keys, give `FlowDeskMiddleware` an
 `llm=` function that returns the settings for the run's user.
+
+## FlowDesk on a Mac
+
+The agent loop, the tools and the server are the same on both systems. Each system has its own layer behind the
+same interfaces, chosen by `AgentRuntime` at start-up:
+
+| Interface | Windows (`Windows/`) | Mac (`MacOS/`) |
+|---|---|---|
+| `IComputer` (screen, mouse, keyboard) | GDI capture, `SendInput` | `screencapture`, Core Graphics events. Coordinates stay in physical pixels; FlowDesk converts them to the points macOS uses for input (Retina scale). |
+| `IInstalledApplications` | Start menu shortcuts and Store apps | `.app` bundles in the Applications folders; the program each runs comes from its `Info.plist` |
+| `IApplicationWindows` | Window enumeration, `SetForegroundWindow` | Window server list; the Accessibility API raises and un-minimises a window, `open` as fallback |
+| `IWindowGuard` (window limit) | Window under the point, its process and parent processes | The same, with the application identified by its bundle so its helper programs count as part of it. The menu bar belongs to the frontmost application. |
+| `IUiAutomation` (control list) | UI Automation | Not yet: the Mac works from screenshots |
+| `IScreenOverlay` (frame) | Layered window | Not yet |
+| Token storage, start at sign-in | DPAPI, the `Run` registry key | The login Keychain, a launch agent |
+
+`ComputerUseOptions.Platform` (Windows by default) decides what the model reads: on a Mac it is told it operates a
+Mac, with Cmd shortcuts, the Applications folder, the Dock and the menu bar. The wording goes through one place,
+`PlatformText`, which returns Windows text unchanged. `WindowsTextUnchangedTests` renders every variant of the
+instructions, every tool's description and parameters, and the guidance messages for Windows and compares them with
+`Golden/windows-model-text.txt`, taken from the code before Mac support. On a Mac, Command is the ordinary shortcut
+key, so with the window limit on only the system's own shortcuts are refused (`MacShortcuts`), where Windows refuses
+every Windows-key shortcut. macOS must grant FlowDesk Screen Recording and Accessibility; until it does, actions
+fail with a message naming the missing permission.
 
 ## Things to know before you deploy
 

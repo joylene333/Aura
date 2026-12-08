@@ -79,6 +79,15 @@ public partial class MainWindowViewModel : ViewModelBase
 
     public string LogFolder => AppLogging.Directory;
 
+    // Wording that differs on a Mac. On Windows each is the original text.
+    private static bool IsMac => OperatingSystem.IsMacOS();
+    public bool CanShowOverlay => !IsMac;
+    public string StartAtLoginText => IsMac ? "Start FlowDesk when I log in to this Mac" : "Start FlowDesk when I sign in to Windows";
+    public string ApplicationsHelpText => IsMac
+        ? "FlowDesk opens the applications in the Applications folder by name (Terminal and system tools excepted). Add others here, one per line:  Name = /Applications/App.app | optional arguments"
+        : "FlowDesk opens the applications in the Start menu by name (command shells and system tools excepted). Add others here, one per line:  Name = C:\\path\\app.exe | optional arguments";
+    public string ApplicationsPlaceholder => IsMac ? "Billing = /Applications/Billing.app" : "Billing = C:\\Tools\\billing.exe";
+
     public string Version => $"v{AgentInfo.Version.Split('+')[0]}";
 
     public string StatusLine => IsBusy ? $"FlowDesk: working on a task ({ConnectionText})" : $"FlowDesk: {ConnectionText}";
@@ -141,6 +150,7 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             _store.Save(settings);
             WindowsStartup.Apply(settings.StartWithWindows);
+            MacStartup.Apply(settings.StartWithWindows);
             AppLogging.Apply(settings);
         }
         catch (Exception ex)

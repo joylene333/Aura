@@ -1,5 +1,6 @@
 using FlowDesk.Agent;
 using FlowDesk.Agent.Hosting;
+using FlowDesk.Agent.MacOS;
 using FlowDesk.Agent.Windows;
 using FlowDesk.Contracts;
 using Microsoft.Extensions.Logging;
@@ -34,9 +35,16 @@ public sealed class AgentRuntime : IAsyncDisposable
             _computer = new WindowsComputer();
             _uiAutomation = new WindowsUiAutomation(_loggers.CreateLogger<WindowsUiAutomation>());
         }
+        else if (OperatingSystem.IsMacOS())
+        {
+            // macOS asks the person once for Screen Recording and Accessibility; until both are granted tasks
+            // fail with a message that says where to turn them on.
+            MacPermissions.RequestMissing();
+            _computer = new MacComputer();
+        }
         else
         {
-            _log.LogWarning("This is not Windows: FlowDesk can connect, but tasks will fail because it cannot control this screen");
+            _log.LogWarning("This is not Windows or macOS: FlowDesk can connect, but tasks will fail because it cannot control this screen");
             _computer = new UnsupportedComputer();
         }
     }
@@ -64,8 +72,9 @@ public sealed class AgentRuntime : IAsyncDisposable
 
         // FlowDesk opens what is in the Start menu (command shells and system tools left out) and what is listed in
         // its settings, or only the listed applications if the settings say so.
-        IInstalledApplications? installed = OperatingSystem.IsWindows() && !settings.OnlyListedApplications
-            ? new WindowsInstalledApplications(_loggers.CreateLogger<WindowsInstalledApplications>())
+        IInstalledApplications? installed = settings.OnlyListedApplications ? null
+            : OperatingSystem.IsWindows() ? new WindowsInstalledApplications(_loggers.CreateLogger<WindowsInstalledApplications>())
+            : OperatingSystem.IsMacOS() ? new MacInstalledApplications(_loggers.CreateLogger<MacInstalledApplications>())
             : null;
         var launcher = new ApplicationLauncher(settings.Applications, installed, settings.OnlyListedApplications,
             _loggers.CreateLogger<ApplicationLauncher>());
@@ -75,10 +84,12 @@ public sealed class AgentRuntime : IAsyncDisposable
         // FlowDesk may only click and type inside the listed applications and the ones the task opens.
         IWindowGuard? guard = OperatingSystem.IsWindows()
             ? new WindowsWindowGuard(settings.Applications, _loggers.CreateLogger<WindowsWindowGuard>())
+            : OperatingSystem.IsMacOS() ? new MacWindowGuard(settings.Applications, _loggers.CreateLogger<MacWindowGuard>())
             : null;
         // Started applications open behind the browser unless FlowDesk brings them forward.
         IApplicationWindows? appWindows = OperatingSystem.IsWindows()
             ? new WindowsApplicationWindows(_loggers.CreateLogger<WindowsApplicationWindows>())
+            : OperatingSystem.IsMacOS() ? new MacApplicationWindows(_loggers.CreateLogger<MacApplicationWindows>())
             : null;
         ISessionRecorder? recorder = settings.RecordSessions
             ? new FileSessionRecorder(RecordingsDirectory, _loggers.CreateLogger<FileSessionRecorder>())
@@ -93,7 +104,7 @@ public sealed class AgentRuntime : IAsyncDisposable
         var serverUrl = PairingKey.ToWebSocketUrl(settings.ServerUrl);
         _log.LogInformation("Connecting to {Server}", serverUrl);
         var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher,
-            new ComputerUseOptions { ReportScreenshots = true }, agentLogger, overlay, _uiAutomation, guard, recorder, appWindows);
+            new ComputerUseOptions { ReportScreenshots = true, Platform = CurrentPlatform }, agentLogger, overlay, _uiAutomation, guard, recorder, appWindows);
         var socketHost = new SocketAgentHost(new SocketAgentHostOptions
         {
             ServerUrl = serverUrl,
@@ -111,6 +122,9 @@ public sealed class AgentRuntime : IAsyncDisposable
     }
 
     public void CancelCurrentTask() => _host?.CancelCurrentTask();
+
+    /// <summary>The kind of computer this is, for the wording and shortcuts the agent uses (Windows unless it is a Mac).</summary>
+    public static DesktopPlatform CurrentPlatform => OperatingSystem.IsMacOS() ? DesktopPlatform.MacOS : DesktopPlatform.Windows;
 
     /// <summary>The frame shown around the screen while a task runs, like a meeting app's screen-share border.</summary>
     private IScreenOverlay? CreateOverlay(FlowDeskSettings settings)

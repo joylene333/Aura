@@ -107,7 +107,34 @@ internal sealed class ComputerTools(
                     "window or minimised. Same names as open_application. Use this instead of clicking the taskbar."));
         }
 
+        if (options.Platform != DesktopPlatform.Windows)
+            tools = tools.Select(t => t is AIFunction f && PlatformText.For(options.Platform, f.Description) is var d && d != f.Description
+                ? new DescribedFunction(f, d)
+                : t).ToList();
         return tools;
+    }
+
+    /// <summary>A tool with the wording for this platform; it works exactly as the original.</summary>
+    private sealed class DescribedFunction(AIFunction inner, string description) : DelegatingAIFunction(inner)
+    {
+        public override string Description => description;
+    }
+
+    /// <summary>
+    /// Why a key chord is refused while the window limit is on: it reaches outside the allowed applications. On
+    /// Windows that is every Windows-key shortcut. On a Mac, Command is the ordinary shortcut key, so only the
+    /// system's own shortcuts are refused (Spotlight, switching applications, logging out, Mission Control).
+    /// </summary>
+    private string? SystemShortcut(IReadOnlyList<VirtualKey> chord)
+    {
+        if (options.Platform != DesktopPlatform.MacOS)
+            return chord.Contains(VirtualKey.LeftWindows)
+                ? "Windows-key shortcuts are not allowed: they reach outside the applications FlowDesk may use."
+                : null;
+        return MacOS.MacShortcuts.IsSystemShortcut(chord)
+            ? "That is a system shortcut (Spotlight, switching applications, Mission Control, logging out or force quit): " +
+              "it reaches outside the applications FlowDesk may use."
+            : null;
     }
 
     [Description("Clicks at a point on the screen. Use clicks=2 for a double-click.")]
@@ -207,7 +234,7 @@ internal sealed class ComputerTools(
 
         if (clearFirst)
         {
-            computer.PressKeys([VirtualKey.Control, VirtualKey.A]);
+            computer.PressKeys(PlatformText.SelectAll(options.Platform));
             await Task.Delay(50, cancellationToken);
         }
 
@@ -225,8 +252,8 @@ internal sealed class ComputerTools(
     {
         if (!Begin(out var stop)) return stop;
         if (!KeyChordParser.TryParse(keys, out var chord, out var error)) return Refuse("press_keys", error!);
-        if (guard is { Active: true } && chord.Contains(VirtualKey.LeftWindows))
-            return Refuse("press_keys", "Windows-key shortcuts are not allowed: they reach outside the applications FlowDesk may use.");
+        if (guard is { Active: true } && SystemShortcut(chord) is { } refused)
+            return Refuse("press_keys", refused);
         if (guard?.CheckForeground() is { } elsewhere) return Refuse("press_keys", elsewhere);
 
         repeat = Math.Clamp(repeat, 1, 30);
@@ -370,7 +397,7 @@ internal sealed class ComputerTools(
             if (FallbackPoint(target, out var refusal) is not { } point) return Refuse("set_field", refusal!);
             computer.Click(point, MouseButton.Left, 1);
             await Task.Delay(150, cancellationToken);
-            computer.PressKeys([VirtualKey.Control, VirtualKey.A]);
+            computer.PressKeys(PlatformText.SelectAll(options.Platform));
             await Task.Delay(50, cancellationToken);
             computer.TypeText(text, options.TypingDelay);
             return await End($"Typed \"{Abbreviate(text)}\" into [{control}] {Label(target)} (it does not take values directly)", cancellationToken);

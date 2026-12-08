@@ -88,4 +88,7 @@ public sealed class AgentStatus
 
     /// <summary>FlowDesk may only open the applications listed in its own settings.</summary>
     public bool OnlyListedApplications { get; init; }
+
+    /// <summary>The kind of computer: "windows" or "macos" (empty from versions before Mac support, which ran on Windows only).</summary>
+    public string Platform { get; init; } = "";
 }
