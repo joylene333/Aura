@@ -7,6 +7,7 @@ import os
 import secrets
 from dataclasses import dataclass, field
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 logger = logging.getLogger("flowdesk_server")
 
@@ -63,6 +64,9 @@ class FlowDeskConfig:
     admin_token: str = field(default="", repr=False)
     # Shared state between processes (FLOWDESK_REDIS_URL). Empty keeps everything in this process.
     redis_url: str = ""
+    # Where people open Langflow, for the page that shows Langflow beside a live preview of the computer
+    # (FLOWDESK_LANGFLOW_URL). It may include a path, e.g. the flow's own page.
+    langflow_url: str = "http://localhost:7860"
     screenshot_ttl_seconds: int = 24 * 3600
     session_ttl_seconds: int = 24 * 3600
     # The model FlowDesk drives the computer with. The key goes to FlowDesk over the authenticated
@@ -96,6 +100,7 @@ class FlowDeskConfig:
             device_store_path=default_device_store(),
             admin_token=env("ADMIN_TOKEN"),
             redis_url=_redis_url(),
+            langflow_url=_langflow_url(),
             llm_provider=provider,
             llm_model=model,
             llm_api_key=env("LLM_API_KEY") or os.getenv(_API_KEY_FALLBACKS.get(provider, ""), ""),
@@ -113,6 +118,23 @@ class FlowDeskConfig:
         if self.llm_endpoint:
             settings["endpoint"] = self.llm_endpoint
         return settings
+
+
+def _langflow_url() -> str:
+    """FLOWDESK_LANGFLOW_URL if it is an http(s) address, else Langflow's own default."""
+    value = env("LANGFLOW_URL").strip().rstrip("/")
+    if value and not langflow_origin(value):
+        logger.warning("FLOWDESK_LANGFLOW_URL must start with http:// or https://; using http://localhost:7860.")
+        value = ""
+    return value or "http://localhost:7860"
+
+
+def langflow_origin(url: str) -> str:
+    """The scheme, host and port of a Langflow address ("" if it isn't an http(s) address)."""
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname or any(c in url for c in "\"'<>@ \t\n;"):
+        return ""
+    return f"{parts.scheme}://{parts.netloc}"
 
 
 def _redis_url() -> str:

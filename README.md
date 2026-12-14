@@ -206,6 +206,17 @@ Both links work for 24 hours.
 |---|---|
 | ![FlowDesk's steps and screenshots in the Langflow Playground](docs/images/langflow-steps.png) | ![FlowDesk's live task page](docs/images/flowdesk-task-page.png) |
 
+**Watch the screen next to the chat.** On the admin page, **Langflow + preview** beside a computer opens Langflow
+with a live preview of that computer on the right: its latest screen, what FlowDesk is doing, and every step below.
+Use Langflow there as usual (open the flow, then **Playground**). Drag the bar between them to resize the preview,
+or hide it with **›**. The preview follows whatever task the computer is on, so open it before you send the task.
+
+![Langflow's Playground with the live FlowDesk preview beside it](docs/images/langflow-preview.png)
+
+The page opens Langflow at `FLOWDESK_LANGFLOW_URL` (default `http://localhost:7860`). Open the admin page with the
+same host name as Langflow (both `localhost`, or both the same IP address), or the browser won't keep you signed in
+to Langflow inside the page. Langflow and the server must also both be `http` or both `https`.
+
 Good to know:
 
 * **The agent should never answer FlowDesk's questions itself.** The flow's instructions and FlowDesk's question both

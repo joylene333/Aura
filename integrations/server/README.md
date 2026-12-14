@@ -116,6 +116,12 @@ screenshot, questions, answers and the result, updated every 2 seconds while the
 opens it. Both links are signed with `FLOWDESK_SIGNING_KEY`, each for its own task or computer, and expire after 24
 hours. The pages load no outside content and send no referrer.
 
+**Langflow with a live preview.** `GET /flowdesk/computers/{id}/preview` (the admin page's **Langflow + preview**)
+shows Langflow, from `FLOWDESK_LANGFLOW_URL`, in a frame on the left and that computer's watch page in a compact view
+on the right: the latest screen on top, the steps below, with a bar between them to drag. It uses the watch page's
+signed link. Langflow keeps its own sign-in inside the frame, so the browser must see the two as the same site: open
+them with the same host name (ports may differ) and the same `http` or `https`.
+
 A blocking call gets a completed task, or a message for every other ending, so the agent can tell the person what
 happened instead of reporting a failed tool call. Clients that keep the task id, and streaming clients
 (`SendStreamingMessage`), get every step and screenshot link as a status update, and the task's real state. The
@@ -138,6 +144,7 @@ See `.env.example`.
 | `FLOWDESK_A2A_REQUIRE_APPROVAL` | `false` stops FlowDesk asking before it saves, submits or deletes. Questions about missing values still come. Default on. |
 | `FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_MODEL`, `FLOWDESK_LLM_API_KEY`, `FLOWDESK_LLM_ENDPOINT` | The model FlowDesk uses, if not entered on the admin page (which wins): `openai-compatible` (any OpenAI-compatible server; set the endpoint to its base URL; the key may be empty for a local one), `openai`, `azure-openai` or `anthropic`. |
 | `FLOWDESK_SIGNING_KEY` | A long random string that signs screenshot links and live-page links. Required with more than one server process. |
+| `FLOWDESK_LANGFLOW_URL` | Where people open Langflow, for **Langflow + preview**. Default `http://localhost:7860`; it may include a path, such as the flow's own page. |
 | `FLOWDESK_DEVICE_STORE` | JSON file of paired computers (hashes only). Default `.flowdesk/devices.json`. |
 | `FLOWDESK_REDIS_URL` | A `redis://` URL to share connections, task events and screenshots between processes (`pip install -e ".[redis]"`). Without it everything is kept in memory. |
 
@@ -165,8 +172,8 @@ pytest
 
 They cover the WebSocket route and pairing, the admin page and model settings, the `flowdesk-server` command, the
 watchdog, and the A2A endpoint with the official A2A client (blocking, streaming, 0.3, questions, stop, busy and
-offline computers). `test_task_log.py` covers the step log in replies, the live task and watch pages, and their
-signed links. `test_langflow_flow.py` checks the shipped Langflow flow, and `test_langflow_client.py` runs
+offline computers). `test_task_log.py` covers the step log in replies, the live task and watch pages, the Langflow
+preview page, and their signed links. `test_langflow_flow.py` checks the shipped Langflow flow, and `test_langflow_client.py` runs
 Langflow's own A2A Agent component, with the flow's settings, against the server when `lfx` is installed. The Redis
 broker is tested against a real `redis-server` when one is installed. In the .NET tests, `LiveServerTests` runs the
 real FlowDesk host against a running server when `FLOWDESK_LIVE_URL` and `FLOWDESK_LIVE_TOKEN` are set.

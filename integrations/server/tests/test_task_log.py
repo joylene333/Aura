@@ -142,3 +142,49 @@ async def test_watch_follows_whatever_task_the_computer_is_on(store, broker, mon
 
     other, _ = store.pair("Back office")
     assert http.get(f"/flowdesk/computers/{other.id}/watch/data?{query}").status_code == 403
+
+
+async def test_langflow_and_preview_open_side_by_side_from_the_admin_page(store, broker, monkeypatch):
+    monkeypatch.setenv("FLOWDESK_ADMIN_TOKEN", "admin-secret")
+    monkeypatch.setenv("FLOWDESK_LANGFLOW_URL", "http://lf.example:7860/flow/abc/")
+    get_config.cache_clear()
+    device, key, flowdesk = await computer(store, broker, questions=[APPROVAL])
+    http = TestClient(app)
+    listed = http.get("/flowdesk/devices", headers={"Authorization": "Bearer admin-secret"}).json()
+    preview = local(listed[0]["previewUrl"])
+    path, query = preview.split("?")
+    assert path == f"/flowdesk/computers/{device.id}/preview" and query == local(listed[0]["watchUrl"]).split("?")[1]
+
+    page = http.get(preview)
+    assert page.status_code == 200
+    assert 'src="http://lf.example:7860/flow/abc"' in page.text and '<script src="../../preview.js">' in page.text
+    csp = page.headers["content-security-policy"]
+    assert "frame-src 'self' http://lf.example:7860;" in csp and "frame-ancestors 'none'" in csp
+    assert "connect-src" not in csp and page.headers["referrer-policy"] == "no-referrer"
+    assert "'watch' + location.search + '&view=preview'" in http.get("/flowdesk/preview.js").text
+
+    # The preview is the watch page, which this server's own page may frame; other pages stay unframeable.
+    watch = http.get(f"/flowdesk/computers/{device.id}/watch?{query}&view=preview")
+    assert watch.status_code == 200 and "frame-ancestors 'self'" in watch.headers["content-security-policy"]
+    assert 'id="live"' in watch.text
+    await asyncio.wait_for(send(key, "Enter Ada"), 10)
+    task_id = flowdesk.task["taskId"]
+    task_page = http.get(local(task_page_url(get_config(), task_id)))
+    assert "frame-ancestors 'none'" in task_page.headers["content-security-policy"]
+    assert http.get(f"/flowdesk/computers/{device.id}/watch/data?{query}&view=preview").json()["task"]["taskId"] == task_id
+
+    assert http.get(f"{path}?exp=1&sig=x").status_code == 403
+    assert http.get(f"/flowdesk/computers/{device.id}/preview?{local(task_page_url(get_config(), task_id)).split('?')[1]}").status_code == 403
+    other, _ = store.pair("Back office")
+    assert http.get(f"/flowdesk/computers/{other.id}/preview?{query}").status_code == 403
+
+
+def test_the_langflow_address_must_be_a_plain_web_address(monkeypatch):
+    from flowdesk_server.config import FlowDeskConfig
+
+    assert FlowDeskConfig.from_env().langflow_url == "http://localhost:7860"
+    for bad in ("javascript:alert(1)", "ftp://lf", "http://lf/\"><script>", "http://user:pw@lf"):
+        monkeypatch.setenv("FLOWDESK_LANGFLOW_URL", bad)
+        assert FlowDeskConfig.from_env().langflow_url == "http://localhost:7860"
+    monkeypatch.setenv("FLOWDESK_LANGFLOW_URL", "https://langflow.example.com")
+    assert FlowDeskConfig.from_env().langflow_url == "https://langflow.example.com"

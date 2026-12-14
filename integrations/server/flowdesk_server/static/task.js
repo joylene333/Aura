@@ -1,6 +1,7 @@
 // The live page of a FlowDesk task (/flowdesk/tasks/{id}) or of a computer's tasks (/flowdesk/computers/{id}/watch).
 // It reads `<this page>/data` with the page's own signed query every two seconds while something can still change,
 // and shows every item: what was asked, each step with its screenshot, notes, questions, answers and the end.
+// With ?view=preview (beside Langflow, see preview.js) it is compact: the latest screen on top, the steps below.
 // Everything comes from FlowDesk and from what people typed, so it is only ever put on the page as text.
 'use strict';
 
@@ -8,6 +9,25 @@ const path = location.pathname.replace(/\/$/, '');
 const base = path.slice(0, path.indexOf('/flowdesk/') + '/flowdesk/'.length);  // works behind a path prefix
 const dataUrl = path + '/data' + location.search;
 const $ = id => document.getElementById(id);
+const preview = new URLSearchParams(location.search).get('view') === 'preview';
+if (preview) document.body.classList.add('preview');
+const scroller = preview ? $('main') : document.scrollingElement;
+
+// Follow new items while the person is at the end of the list; stop when they scroll back to read, and start
+// again when they return to the end. The page's own scrolling doesn't count.
+let pinned = true;
+let autoScrollUntil = 0;
+const nearEnd = () => scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 80;
+(preview ? scroller : window).addEventListener('scroll', () => {
+  if (Date.now() > autoScrollUntil) pinned = nearEnd();
+}, { passive: true });
+
+function followNewest(node) {
+  autoScrollUntil = Date.now() + 1500;
+  // A tall item (a question with its screenshot) is shown from its top, anything else to the end of the list.
+  if (node.offsetHeight > scroller.clientHeight * 0.8) node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  else scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+}
 
 const STATUS = {
   starting: 'Starting', running: 'Working', waiting: 'Waiting for an answer', succeeded: 'Finished',
@@ -41,6 +61,37 @@ function shot(screenshot, label) {
     el('img', { src, alt: label, loading: 'lazy' }));
 }
 
+function resultTitle(item) {
+  return item.outcome === 'succeeded' ? 'FlowDesk finished the task'
+    : item.outcome === 'rejected' ? 'FlowDesk did not start the task'
+    : ['cancelled', 'interrupted'].includes(item.outcome) ? 'FlowDesk stopped' : 'FlowDesk could not finish the task';
+}
+
+// One line about an item, under the latest screen in the compact view.
+function caption(item) {
+  switch (item.kind) {
+    case 'sent': return 'Task sent: ' + (item.text || '');
+    case 'step': return item.title + ': ' + (item.thoughts.join(' ') || item.actions.join('; ') || 'working');
+    case 'question': return (item.questionKind === 'approval' ? 'FlowDesk asks for approval: ' : 'FlowDesk asks: ') + item.prompt;
+    case 'answer': return 'Answer sent: ' + (ANSWER[item.reply] || 'Answered') + (item.text ? ': ' + item.text : '');
+    case 'result': return resultTitle(item) + (item.summary ? ': ' + item.summary : '');
+    default: return item.text || '';
+  }
+}
+
+function showLive(task) {
+  const live = $('live');
+  const latest = task && [...task.items].reverse().find(item => item.screenshot);
+  live.classList.toggle('on', Boolean(preview && latest));
+  if (!preview || !latest) return;
+  const src = base + latest.screenshot;
+  if ($('live-link').getAttribute('href') !== src) {
+    $('live-link').href = src;
+    $('live-img').src = src;
+  }
+  $('live-caption').textContent = caption(task.items[task.items.length - 1]);
+}
+
 function render(item) {
   switch (item.kind) {
     case 'sent': {
@@ -67,10 +118,7 @@ function render(item) {
         el('p', {}, (ANSWER[item.reply] || 'Answered') + (item.text ? ': ' + item.text : '')));
     case 'result': {
       const ok = item.outcome === 'succeeded';
-      const title = ok ? 'FlowDesk finished the task'
-        : item.outcome === 'rejected' ? 'FlowDesk did not start the task'
-        : ['cancelled', 'interrupted'].includes(item.outcome) ? 'FlowDesk stopped' : 'FlowDesk could not finish the task';
-      const node = el('li', { class: 'item result ' + (ok ? 'ok' : 'bad') }, el('h3', {}, title, time(item.at)));
+      const node = el('li', { class: 'item result ' + (ok ? 'ok' : 'bad') }, el('h3', {}, resultTitle(item), time(item.at)));
       if (item.summary) node.append(el('p', {}, item.summary));
       if (item.stepsTaken != null) node.append(el('p', { class: 'hint' }, `Steps taken: ${item.stepsTaken}`));
       return node;
@@ -95,15 +143,16 @@ function show(body) {
     ? 'This page follows whatever task FlowDesk is working on, and moves on to the next one by itself.'
     : (task.finished ? 'This task has ended.' : 'This page updates by itself while FlowDesk works.');
 
+  showLive(task);
   if (!task) {
+    $('timeline').replaceChildren(); shown = []; shownTask = null;
     $('empty').style.display = 'block';
     $('empty').textContent = `No task yet. FlowDesk's next task on ${body.computer} shows up here as soon as it starts.`;
     return;
   }
   $('empty').style.display = 'none';
   const list = $('timeline');
-  if (task.taskId !== shownTask) { list.replaceChildren(); shown = []; shownTask = task.taskId; }
-  const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
+  if (task.taskId !== shownTask) { list.replaceChildren(); shown = []; shownTask = task.taskId; pinned = true; }
   let added = false;
   task.items.forEach((item, i) => {
     const json = JSON.stringify(item);
@@ -113,8 +162,8 @@ function show(body) {
     shown[i] = json;
   });
   while (list.children.length > task.items.length) { list.lastElementChild.remove(); shown.pop(); }
-  if (added && $('follow').checked && (atBottom || shown.length <= 2)) {
-    list.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (added && $('follow').checked && pinned) {
+    followNewest(list.lastElementChild);
   }
 }
 
@@ -140,3 +189,8 @@ async function load() {
 }
 
 load();
+
+$('follow').addEventListener('change', () => {
+  pinned = $('follow').checked;
+  if (pinned && $('timeline').lastElementChild) followNewest($('timeline').lastElementChild);
+});

@@ -7,6 +7,7 @@ Routes
 - GET  /flowdesk/screenshots/{id}          Signed screenshot links in FlowDesk's answers
 - GET  /flowdesk/tasks/{id}                A task's live page (signed link in FlowDesk's answers): see taskpage.py
 - GET  /flowdesk/computers/{id}/watch      A computer's live page (signed link behind the admin page's Watch)
+- GET  /flowdesk/computers/{id}/preview    Langflow beside that live page (the admin page's "Langflow + preview")
 - GET  /flowdesk/devices                   Paired computers and who is online (admin token)
 - POST /flowdesk/devices {name}            Pair a computer, returns its key (admin token)
 - DELETE /flowdesk/devices/{id}            Unpair a computer (admin token)
@@ -43,7 +44,7 @@ from .broker import get_broker
 from .config import get_config
 from .devices import Device, DeviceStore, pairing_key, validate_app_names
 from . import settings as llm_settings
-from .screenshots import watch_page_url
+from .screenshots import preview_page_url, watch_page_url
 from .watchdog import watch_device
 
 logger = logging.getLogger("flowdesk_server")
@@ -191,7 +192,7 @@ async def list_devices(request: Request) -> Response:
         {"id": d.id, "name": d.name, "createdAt": d.created_at,
          "online": d.id in statuses, "status": statuses.get(d.id), "appNames": d.app_names,
          "hasA2aKey": bool(d.a2a_key_hash), "a2aKeyCreatedAt": d.a2a_key_created_at or None,
-         "watchUrl": watch_page_url(get_config(), d.id)}
+         "watchUrl": watch_page_url(get_config(), d.id), "previewUrl": preview_page_url(get_config(), d.id)}
         for d in get_device_store().list()
     ])
 
