@@ -55,8 +55,9 @@ internal static class SystemPrompt
               """
             : """
               - Aim clicks at the centre of buttons, fields and menu items.
-              - To fill a field: type_text with the field's x and y (it clicks the field first). Use clearFirst
-                when the field may already contain text.
+              - To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
+                what the field holds: use clearFirst when the field may already contain text, and to correct a
+                value you typed (typing it again would add a second copy).
               """;
 
         var asking = !canAskUser

@@ -216,7 +216,8 @@ internal sealed class ComputerTools(
     }
 
     [Description("Types text into the focused control. If x and y are given, clicks there first to focus the field. " +
-                 "Set clearFirst to replace the field's current content (Ctrl+A, then type).")]
+                 "Typing adds to what the field already holds. Set clearFirst to replace the field's current content (Ctrl+A, " +
+                 "then type), for example to correct a value: typing it again would add a second copy.")]
     private async Task<string> TypeText(
         [Description("The exact text to type.")] string text,
         [Description("Optional X of the field to click first.")] int? x = null,
@@ -240,15 +241,151 @@ internal sealed class ComputerTools(
 
         if (guard?.CheckForeground() is { } elsewhere) return Refuse("type_text", elsewhere);
 
+        text ??= "";
+        var field = ReadTypingField(x, y);
+        if (TypingProblem(field, text, clearFirst) is { } problem) return Refuse("type_text", problem);
+
         if (clearFirst)
         {
             computer.PressKeys(PlatformText.SelectAll(options.Platform));
             await Task.Delay(50, cancellationToken);
         }
 
-        computer.TypeText(text ?? "", options.TypingDelay);
+        computer.TypeText(text, options.TypingDelay);
+        RememberTyping(field, text, clearFirst);
         var where = x is not null && y is not null ? $" at ({x}, {y})" : "";
         return await End($"Typed \"{Abbreviate(text)}\"{where}", cancellationToken);
+    }
+
+    // ---- typing twice, and typing into someone else's text --------------------------------------
+    //
+    // Typing adds to what a field holds. Two mistakes follow from that, and the model makes both: it types a value
+    // again to correct it (the field then holds it twice), and it types into a document that was already open or
+    // that the application reopened (someone's work). Before typing, FlowDesk reads the field it is about to type
+    // into and refuses, once, typing that would do either; the model is told how to do it right. Repeating the same
+    // call goes ahead, for when the task really means it. Spreadsheet cells are left to type_rows' own checks:
+    // typing into a cell replaces it.
+
+    /// <summary>The field FlowDesk is about to type into: who it is (to tell fields apart) and what it holds.</summary>
+    private sealed record TypingField(string Key, string? Value);
+
+    private sealed class FieldHistory
+    {
+        public required string Before { get; init; }  // what it held when FlowDesk first typed into it in this task
+        public HashSet<string> Typed { get; } = new(StringComparer.Ordinal);
+    }
+
+    private readonly Dictionary<string, FieldHistory> _fields = new(StringComparer.Ordinal);
+    private readonly List<string> _typedAnywhere = [];
+    private string? _refusedTyping;
+
+    private string NewDocument => PlatformText.For(options.Platform, "(File > New or Ctrl+N)");
+
+    /// <summary>A document's whole text, rather than a field's value: it has more than one line, or it is long.</summary>
+    private static bool LooksLikeDocument(string value) => value.Contains('\n') || value.Trim().Length > 100;
+
+    private TypingField? ReadTypingField(int? x, int? y)
+    {
+        FocusedControl? control = null;
+        try
+        {
+            control = focus?.Read(options.FocusReadTimeout);
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "Could not read the field before typing");
+        }
+        if (control is { IsPassword: true } || control?.Row is not null || control?.Column is not null) return null;
+        if (control is not null && control.ProcessId != Environment.ProcessId)
+        {
+            // Fields of one window differ by name; unnamed ones by where they are.
+            var where = control.Name.Length > 0 || control.Bounds is not { } b ? "" : $"@{b.Left},{b.Top},{b.Width},{b.Height}";
+            return new TypingField($"{control.ProcessId}|{control.Role}|{control.Name}{where}", control.Value?.ReplaceLineEndings("\n"));
+        }
+        // Nothing readable: the point clicked is all there is to tell fields apart, and the value is unknown.
+        return x is not null && y is not null ? new TypingField($"point|{x},{y}", null) : null;
+    }
+
+    /// <summary>Why this typing would go wrong, or null to type. The same call again goes ahead.</summary>
+    private string? TypingProblem(TypingField? field, string text, bool clearFirst)
+    {
+        if (field is null) return null;
+        var call = $"{field.Key}\n{clearFirst}\n{text}";
+        if (_refusedTyping == call)
+        {
+            _log.LogInformation("type_text repeated after a refusal; typing as asked");
+            _refusedTyping = null;
+            return null;
+        }
+
+        var problem = clearFirst ? ErasesOthersWork(field) : TypesTwice(field, text) ?? AddsToOthersWork(field);
+        _refusedTyping = problem is null ? null : call;
+        return problem;
+    }
+
+    private string? TypesTwice(TypingField field, string text)
+    {
+        var trimmed = text.Trim();
+        if (trimmed.Length < 2) return null;
+        var inField = field.Value?.Contains(text.ReplaceLineEndings("\n").Trim(), StringComparison.Ordinal) == true;
+        var typedBefore = _fields.TryGetValue(field.Key, out var history) && history.Typed.Contains(text);
+        if (!inField && !typedBefore) return null;
+        var now = field.Value is { } value ? $" It now reads \"{Abbreviate(value, 120)}\"." : "";
+        return $"Nothing was typed: this field already has \"{Abbreviate(text)}\"" +
+               (inField ? "" : " (FlowDesk typed it there earlier in this task)") + $".{now} Typing it again would add a " +
+               "second copy after what is there. To correct the field, call type_text with clearFirst=true, which replaces " +
+               "everything in it, or select only the wrong part first. If you really mean to type it a second time, call " +
+               "type_text again with the same text.";
+    }
+
+    /// <summary>
+    /// Text the field held before FlowDesk first typed into it in this task, or null. A field FlowDesk doesn't
+    /// recognise (its name changed, say) holds someone's text only if more is left once FlowDesk's own typing is taken out.
+    /// </summary>
+    private string? OthersText(TypingField field)
+    {
+        if (_fields.TryGetValue(field.Key, out var history))
+            return history.Before.Trim().Length > 0 ? history.Before : null;
+        if (field.Value is not { } value || value.Trim().Length == 0) return null;
+        var rest = value;
+        foreach (var typed in _typedAnywhere)
+        {
+            var at = rest.IndexOf(typed, StringComparison.Ordinal);
+            if (at >= 0) rest = rest.Remove(at, typed.Length);
+        }
+        return rest.Trim().Length > 0 ? value : null;
+    }
+
+    private string? AddsToOthersWork(TypingField field)
+    {
+        // Once FlowDesk has typed into the field, it has been through this already.
+        if (_fields.ContainsKey(field.Key) || OthersText(field) is not { } before) return null;
+        return $"Nothing was typed: this field already holds text FlowDesk did not type: \"{Abbreviate(before, 120)}\". " +
+               (LooksLikeDocument(before)
+                   ? "It is a document someone wrote, or one the application reopened, so it is someone's work. Start a new " +
+                     $"document for this task first {NewDocument}, check on the screenshot that it is empty and in " +
+                     "front, and type there. "
+                   : "To replace it, call type_text with clearFirst=true. ") +
+               "If the task really means to add to this text, call type_text again with the same text.";
+    }
+
+    private string? ErasesOthersWork(TypingField field)
+    {
+        if (OthersText(field) is not { } before || !LooksLikeDocument(before)) return null;
+        return $"Nothing was typed: clearFirst would erase this whole document, which FlowDesk did not write: " +
+               $"\"{Abbreviate(before, 120)}\". It is someone's work, or a file the application reopened. Start a new " +
+               $"document for this task instead {NewDocument}, check on the screenshot that it is empty and in " +
+               "front, and type there. If the task really means to replace this text, call type_text again with the same text.";
+    }
+
+    private void RememberTyping(TypingField? field, string text, bool clearFirst)
+    {
+        _typedAnywhere.Add(text.ReplaceLineEndings("\n"));
+        if (field is null) return;
+        if (!_fields.TryGetValue(field.Key, out var history))
+            _fields[field.Key] = history = new FieldHistory { Before = field.Value ?? "" };
+        if (clearFirst) history.Typed.Clear();
+        history.Typed.Add(text);
     }
 
     /// <summary>The most rows and cells type_rows takes in one call.</summary>

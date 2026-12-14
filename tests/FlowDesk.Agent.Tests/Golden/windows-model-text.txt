@@ -10,8 +10,9 @@ How you work
 - You act through the tools. Each action ends your turn and you then get a new screenshot,
   so do one action, look at the result, and decide the next one.
 - Aim clicks at the centre of buttons, fields and menu items.
-- To fill a field: type_text with the field's x and y (it clicks the field first). Use clearFirst
-  when the field may already contain text.
+- To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
+  what the field holds: use clearFirst when the field may already contain text, and to correct a
+  value you typed (typing it again would add a second copy).
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -79,8 +80,9 @@ How you work
 - You act through the tools. Each action ends your turn and you then get a new screenshot,
   so do one action, look at the result, and decide the next one.
 - Aim clicks at the centre of buttons, fields and menu items.
-- To fill a field: type_text with the field's x and y (it clicks the field first). Use clearFirst
-  when the field may already contain text.
+- To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
+  what the field holds: use clearFirst when the field may already contain text, and to correct a
+  value you typed (typing it again would add a second copy).
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -149,8 +151,9 @@ How you work
 - You act through the tools. Each action ends your turn and you then get a new screenshot,
   so do one action, look at the result, and decide the next one.
 - Aim clicks at the centre of buttons, fields and menu items.
-- To fill a field: type_text with the field's x and y (it clicks the field first). Use clearFirst
-  when the field may already contain text.
+- To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
+  what the field holds: use clearFirst when the field may already contain text, and to correct a
+  value you typed (typing it again would add a second copy).
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -446,8 +449,9 @@ How you work
 - You act through the tools. Each action ends your turn and you then get a new screenshot,
   so do one action, look at the result, and decide the next one.
 - Aim clicks at the centre of buttons, fields and menu items.
-- To fill a field: type_text with the field's x and y (it clicks the field first). Use clearFirst
-  when the field may already contain text.
+- To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
+  what the field holds: use clearFirst when the field may already contain text, and to correct a
+  value you typed (typing it again would add a second copy).
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -522,8 +526,9 @@ How you work
 - You act through the tools. Each action ends your turn and you then get a new screenshot,
   so do one action, look at the result, and decide the next one.
 - Aim clicks at the centre of buttons, fields and menu items.
-- To fill a field: type_text with the field's x and y (it clicks the field first). Use clearFirst
-  when the field may already contain text.
+- To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
+  what the field holds: use clearFirst when the field may already contain text, and to correct a
+  value you typed (typing it again would add a second copy).
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -599,8 +604,9 @@ How you work
 - You act through the tools. Each action ends your turn and you then get a new screenshot,
   so do one action, look at the result, and decide the next one.
 - Aim clicks at the centre of buttons, fields and menu items.
-- To fill a field: type_text with the field's x and y (it clicks the field first). Use clearFirst
-  when the field may already contain text.
+- To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
+  what the field holds: use clearFirst when the field may already contain text, and to correct a
+  value you typed (typing it again would add a second copy).
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -924,8 +930,9 @@ How you work
 - You act through the tools. Each action ends your turn and you then get a new screenshot,
   so do one action, look at the result, and decide the next one.
 - Aim clicks at the centre of buttons, fields and menu items.
-- To fill a field: type_text with the field's x and y (it clicks the field first). Use clearFirst
-  when the field may already contain text.
+- To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
+  what the field holds: use clearFirst when the field may already contain text, and to correct a
+  value you typed (typing it again would add a second copy).
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -991,8 +998,9 @@ How you work
 - You act through the tools. Each action ends your turn and you then get a new screenshot,
   so do one action, look at the result, and decide the next one.
 - Aim clicks at the centre of buttons, fields and menu items.
-- To fill a field: type_text with the field's x and y (it clicks the field first). Use clearFirst
-  when the field may already contain text.
+- To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
+  what the field holds: use clearFirst when the field may already contain text, and to correct a
+  value you typed (typing it again would add a second copy).
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1059,8 +1067,9 @@ How you work
 - You act through the tools. Each action ends your turn and you then get a new screenshot,
   so do one action, look at the result, and decide the next one.
 - Aim clicks at the centre of buttons, fields and menu items.
-- To fill a field: type_text with the field's x and y (it clicks the field first). Use clearFirst
-  when the field may already contain text.
+- To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
+  what the field holds: use clearFirst when the field may already contain text, and to correct a
+  value you typed (typing it again would add a second copy).
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1348,8 +1357,9 @@ How you work
 - You act through the tools. Each action ends your turn and you then get a new screenshot,
   so do one action, look at the result, and decide the next one.
 - Aim clicks at the centre of buttons, fields and menu items.
-- To fill a field: type_text with the field's x and y (it clicks the field first). Use clearFirst
-  when the field may already contain text.
+- To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
+  what the field holds: use clearFirst when the field may already contain text, and to correct a
+  value you typed (typing it again would add a second copy).
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1422,8 +1432,9 @@ How you work
 - You act through the tools. Each action ends your turn and you then get a new screenshot,
   so do one action, look at the result, and decide the next one.
 - Aim clicks at the centre of buttons, fields and menu items.
-- To fill a field: type_text with the field's x and y (it clicks the field first). Use clearFirst
-  when the field may already contain text.
+- To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
+  what the field holds: use clearFirst when the field may already contain text, and to correct a
+  value you typed (typing it again would add a second copy).
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1497,8 +1508,9 @@ How you work
 - You act through the tools. Each action ends your turn and you then get a new screenshot,
   so do one action, look at the result, and decide the next one.
 - Aim clicks at the centre of buttons, fields and menu items.
-- To fill a field: type_text with the field's x and y (it clicks the field first). Use clearFirst
-  when the field may already contain text.
+- To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
+  what the field holds: use clearFirst when the field may already contain text, and to correct a
+  value you typed (typing it again would add a second copy).
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1815,7 +1827,7 @@ Presses the left button at one point, moves to another and releases it.
 Scrolls with the mouse wheel over a point.
 {"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"direction":{"description":"up, down, left or right.","type":"string"},"amount":{"description":"Number of wheel notches, 1 to 20. Default 3.","type":"integer","default":3}},"required":["x","y","direction"]}
 === tool: type_text
-Types text into the focused control. If x and y are given, clicks there first to focus the field. Set clearFirst to replace the field's current content (Ctrl+A, then type).
+Types text into the focused control. If x and y are given, clicks there first to focus the field. Typing adds to what the field already holds. Set clearFirst to replace the field's current content (Ctrl+A, then type), for example to correct a value: typing it again would add a second copy.
 {"type":"object","properties":{"text":{"description":"The exact text to type.","type":"string"},"x":{"description":"Optional X of the field to click first.","type":["integer","null"],"default":null},"y":{"description":"Optional Y of the field to click first.","type":["integer","null"],"default":null},"clearFirst":{"description":"Select all existing text in the field before typing.","type":"boolean","default":false}},"required":["text"]}
 === tool: type_rows
 Types a block of values into a spreadsheet or grid, starting at the current cell: the cells of each row with Tab between them and Enter after the row, which in spreadsheets moves to the first cell of the next row. Use it only after checking that the current cell is the block's top-left cell. Values are typed exactly as given, so start a value with an apostrophe where the spreadsheet would change it. When FlowDesk can read the current cell, it checks after each row that the next one starts in the right place, and stops if not; otherwise it types the first row only, and you check the screenshot and call it again with the rest.

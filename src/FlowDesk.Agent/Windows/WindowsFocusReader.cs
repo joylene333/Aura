@@ -18,12 +18,16 @@ public sealed class WindowsFocusReader : IFocusReader
     // Property IDs from UIAutomationClient.h (checked against the interop assembly).
     private const int BoundingRectangle = 30001, ProcessId = 30002, LocalizedControlType = 30004, Name = 30005,
         IsPassword = 30019, IsGridItemAvailable = 30029, IsValueAvailable = 30043, ValueValue = 30045,
-        GridItemRow = 30064, GridItemColumn = 30065, LegacyValue = 30093;
+        GridItemRow = 30064, GridItemColumn = 30065, LegacyValue = 30093, IsTextPatternAvailable = 30040;
+    private const int TextPatternId = 10014;
+
+    /// <summary>A document's text is read up to this length, as on Linux: the model sees 200 characters at most.</summary>
+    private const int MaxTextRead = 1000;
 
     private static readonly int[] CachedProperties =
     [
         BoundingRectangle, ProcessId, LocalizedControlType, Name, IsPassword, IsGridItemAvailable,
-        IsValueAvailable, ValueValue, GridItemRow, GridItemColumn, LegacyValue,
+        IsValueAvailable, ValueValue, GridItemRow, GridItemColumn, LegacyValue, IsTextPatternAvailable,
     ];
 
     private readonly ILogger _logger;
@@ -85,6 +89,9 @@ public sealed class WindowsFocusReader : IFocusReader
             // Older controls give their value through the MSAA bridge only.
             if (string.IsNullOrEmpty(value) && element.GetCachedPropertyValue(LegacyValue) is string legacy && legacy.Length > 0)
                 value = legacy;
+            // Document editors (Notepad, Word, WordPad and other rich text) give their text through the text pattern only.
+            if (string.IsNullOrEmpty(value) && element.GetCachedPropertyValue(IsTextPatternAvailable) is true)
+                value = DocumentText(element) ?? value;
         }
 
         int? row = null, column = null;
@@ -104,5 +111,20 @@ public sealed class WindowsFocusReader : IFocusReader
             Row: row,
             Column: column,
             Bounds: bounds.IsEmpty ? null : bounds);
+    }
+
+    private string? DocumentText(IUIAutomationElement element)
+    {
+        try
+        {
+            if (element.GetCurrentPattern(TextPatternId) is not IUIAutomationTextPattern pattern) return null;
+            // Rich text ends its last paragraph with a line break of its own; an empty document reads as "".
+            return pattern.DocumentRange?.GetText(MaxTextRead)?.TrimEnd('\r');
+        }
+        catch (COMException ex)
+        {
+            _logger.LogDebug(ex, "Could not read the focused document's text");
+            return null;
+        }
     }
 }

@@ -76,6 +76,57 @@ public class LinuxFocusTests
         }
     }
 
+    [LinuxAccessibilityFact]
+    public async Task Leaves_an_open_document_alone_and_does_not_type_the_same_text_twice()
+    {
+        var reader = LinuxFocusReader.Create();
+        reader.Read(Timeout);
+        var file = Path.Combine(Path.GetTempPath(), $"flowdesk-theirs-{Guid.NewGuid():N}.txt");
+        const string theirs = "Meeting notes\nCall Bob about the invoice\n";
+        File.WriteAllText(file, theirs);
+        using var editor = Start("mousepad", "--disable-server", file);
+        try
+        {
+            WaitForWindow(editor.Id);
+            WaitFor(() => reader.Read(Timeout), f => f?.Value?.Contains("Meeting notes") == true, seconds: 15);
+
+            var model = new ScriptedChatClient(
+                ScriptedChatClient.Call("type_text", new() { ["text"] = "Hello Jenifa!" }),
+                ScriptedChatClient.Call("press_keys", new() { ["keys"] = "ctrl+n" }),
+                ScriptedChatClient.Call("wait", new() { ["seconds"] = 2 }),
+                ScriptedChatClient.Call("type_text", new() { ["text"] = "Hello Jenifa!" }),
+                ScriptedChatClient.Call("type_text", new() { ["text"] = "Hello Jenifa!" }),
+                ScriptedChatClient.Call("task_failed", new() { ["reason"] = "stop" }));
+            var options = new ComputerUseOptions
+            {
+                Platform = DesktopPlatform.Linux, SettleDelay = TimeSpan.FromMilliseconds(400),
+                TypingDelay = TimeSpan.FromMilliseconds(5), FocusReadTimeout = Timeout,
+            };
+            var agent = new ComputerUseAgent(new LinuxComputer(), new FakeAgentFactory(model), new NoAppsLauncher(), options, focusReader: reader);
+            await agent.RunAsync(new ComputerUseTaskRequest
+            {
+                TaskId = "linux-typing", Instructions = "Type Hello Jenifa! in Mousepad.",
+                Llm = new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "test-model", ApiKey = "" },
+            });
+
+            var answers = model.Requests[^1].SelectMany(m => m.Contents.OfType<Microsoft.Extensions.AI.FunctionResultContent>())
+                .Select(c => c.Result?.ToString() ?? "").ToList();
+            Assert.StartsWith("Nothing was typed: this field already holds text FlowDesk did not type: \"Meeting notes", answers[0]);
+            Assert.Contains("Start a new document for this task first (File > New or Ctrl+N)", answers[0]);
+            Assert.StartsWith("Typed \"Hello Jenifa!\"", answers[3]);
+            Assert.StartsWith("Nothing was typed: this field already has \"Hello Jenifa!\"", answers[4]);
+
+            var typed = WaitFor(() => reader.Read(Timeout), f => f?.Value is not null, seconds: 5);
+            Assert.Equal("Hello Jenifa!", typed?.Value); // in the new document, once
+            Assert.Equal(theirs, File.ReadAllText(file)); // their file is as it was
+        }
+        finally
+        {
+            editor.Kill(entireProcessTree: true);
+            File.Delete(file);
+        }
+    }
+
     [LinuxAccessibilityFact(NeedsLibreOfficeGtk = true)]
     public void Reports_the_current_spreadsheet_cell_its_address_and_its_value()
     {

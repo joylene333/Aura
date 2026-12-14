@@ -295,7 +295,8 @@ public sealed class ComputerUseAgent(
                         [
                             new TextContent($"You called task_complete, but a check of the screen did not confirm it: {check.Reason} " +
                                             "If something is really missing or wrong, put it right (a value typed in the wrong cell or field must also be " +
-                                            "removed from there) and call task_complete again, or call task_failed if it " +
+                                            "removed from there; to correct text you typed, replace it with type_text and clearFirst=true, or select the " +
+                                            "wrong part first, because typing it again adds a second copy) and call task_complete again, or call task_failed if it " +
                                             "cannot be done. If the values are right but not on screen, bring them into view (scroll to them, " +
                                             "or select the cell or field) and call task_complete again. " +
                                             "Do not redo work you already saw saved: that would create duplicates. If you saw it " +
