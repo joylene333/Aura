@@ -164,9 +164,9 @@ To keep them, put the two lines (`LANGFLOW_SUPERUSER=admin`, `LANGFLOW_SUPERUSER
 
 Langflow opens on <http://localhost:7860>; sign in with that user name and password. Then:
 
-1. **Import the flow.** On the projects page, upload
-   [`integrations/langflow/flowdesk-flow.json`](integrations/langflow/flowdesk-flow.json) (the upload button next to
-   **New Flow**, or drag the file onto the page) and open **FlowDesk agent**.
+1. **Import the flow.** On Langflow's home page, click the upload icon (↑, "Upload a flow") beside **Projects** in the
+   left sidebar and pick [`integrations/langflow/flowdesk-flow.json`](integrations/langflow/flowdesk-flow.json), or drag
+   the file onto the list of flows. Then open **FlowDesk agent**.
 2. **Add the A2A key.** Open **Settings → Global Variables**, add a variable named `FLOWDESK_A2A_KEY`, type
    **Credential**, with the key from step 2. The flow's A2A Agent reads it from there, so the key is never saved in
    the flow.
