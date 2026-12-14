@@ -141,10 +141,28 @@ In a new terminal, outside the server's folder (Langflow is large, so give it it
 python -m venv langflow-env
 source langflow-env/bin/activate       # Windows: langflow-env\Scripts\activate
 pip install langflow                   # or: uv pip install langflow
+```
+
+Langflow asks for a sign-in. Give it a user name and a password of your own (not `langflow`) before you start it.
+These last for that terminal window only:
+
+```bash
+# Windows Command Prompt
+set LANGFLOW_SUPERUSER=admin
+set LANGFLOW_SUPERUSER_PASSWORD=choose-a-password
+# Windows PowerShell
+$env:LANGFLOW_SUPERUSER="admin"; $env:LANGFLOW_SUPERUSER_PASSWORD="choose-a-password"
+# Mac / Linux
+export LANGFLOW_SUPERUSER=admin LANGFLOW_SUPERUSER_PASSWORD=choose-a-password
+
 langflow run
 ```
 
-Langflow opens on <http://localhost:7860>. Then:
+To keep them, put the two lines (`LANGFLOW_SUPERUSER=admin`, `LANGFLOW_SUPERUSER_PASSWORD=...`) in a file such as
+`langflow.env` and run `langflow run --env-file langflow.env`. Without them Langflow stops with
+"Username and password must be set".
+
+Langflow opens on <http://localhost:7860>; sign in with that user name and password. Then:
 
 1. **Import the flow.** On the projects page, upload
    [`integrations/langflow/flowdesk-flow.json`](integrations/langflow/flowdesk-flow.json) (the upload button next to
