@@ -4,8 +4,8 @@ using System.Text.Json.Serialization;
 namespace FlowDesk.Contracts;
 
 /// <summary>
-/// The WebSocket protocol between FlowDesk and the server that hands it tasks (the LangGraph server,
-/// <c>integrations/langgraph</c>). Each WebSocket text frame holds one JSON <see cref="SocketMessage"/>
+/// The WebSocket protocol between FlowDesk and the server that hands it tasks (the FlowDesk server,
+/// <c>integrations/server</c>). Each WebSocket text frame holds one JSON <see cref="SocketMessage"/>
 /// in camelCase, with enums as strings.
 /// </summary>
 /// <remarks>

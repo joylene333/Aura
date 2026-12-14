@@ -1,23 +1,28 @@
 # How FlowDesk works
 
-FlowDesk is the desktop half of a two-part system. A LangGraph agent, used from Agent Chat UI, does the
-chatting, the data gathering and the deciding. When a request needs a desktop application that has no
-API, such as a legacy ERP, the agent hands the job to FlowDesk on the user's own Windows computer, and the
-chat shows FlowDesk's work live.
+FlowDesk is the desktop half of a two-part system. An agent (in the test setup, a Langflow agent used from its
+Playground) does the chatting, the data gathering and the deciding. When a request needs a desktop application that
+has no API, such as a legacy ERP, the agent hands the job over A2A to the FlowDesk server, which passes it to FlowDesk
+on the user's own Windows, Mac or Linux computer. FlowDesk's questions come back the same way, so a person answers
+them in the chat.
 
 ## The pieces
 
 ```mermaid
 flowchart LR
-    subgraph Server["LangGraph server (integrations/langgraph)"]
-        Chat["Your agent<br/>(e.g. a deep agent)"] -->|"needs the desktop"| Tool["run_on_desktop tool"]
-        Tool --> Socket["/flowdesk/ws<br/>(WebSocket)"]
-        Admin["/flowdesk/ admin page<br/>pairing + FlowDesk's model"]
+    subgraph Langflow["Langflow (integrations/langflow)"]
+        Chat["Agent<br/>(any model provider)"] -->|"needs the desktop"| Tool["A2A Agent tool<br/>run_on_flowdesk"]
     end
 
-    UI["Agent Chat UI"] <-->|"HTTP / SSE"| Chat
+    subgraph Server["FlowDesk server (integrations/server)"]
+        A2A["/flowdesk/a2a<br/>(A2A endpoint)"] --> Socket["/flowdesk/ws<br/>(WebSocket)"]
+        Admin["/flowdesk/ admin page<br/>pairing, A2A keys, FlowDesk's model"]
+    end
 
-    subgraph PC["User's Windows PC"]
+    Person["Person (Playground)"] <--> Chat
+    Tool -->|"HTTP, x-api-key"| A2A
+
+    subgraph PC["User's Windows, Mac or Linux computer"]
         Host["SocketAgentHost"] --> Agent["ComputerUseAgent<br/>(Microsoft Agent Framework)"]
         Agent --> Computer["UI Automation + screenshots<br/>+ mouse/keyboard"]
         Computer --> ERP["Legacy ERP"]
@@ -30,7 +35,8 @@ flowchart LR
 
 | Project | What it is |
 |---|---|
-| `integrations/langgraph` | The server side, a Python package for LangGraph servers: the WebSocket endpoint FlowDesk connects to, the `run_on_desktop` tool with a live chat card, approvals as LangGraph interrupts, and the admin page. Includes an example deep agent. |
+| `integrations/server` | The FlowDesk server (`flowdesk-server`): the WebSocket endpoint FlowDesk connects to, the A2A endpoint agents send tasks to, and the admin page. |
+| `integrations/langflow` | A Langflow flow: Chat Input, an Agent with the A2A Agent component as its FlowDesk tool, Chat Output. |
 | `src/FlowDesk.Contracts` | The messages exchanged with FlowDesk (task, progress, questions, result) and the pairing key format. |
 | `src/FlowDesk.Agent` | The agent: the observe/act loop, the tools the model can call, UI Automation and the Windows input layer (`Windows/`), the Mac layer (`MacOS/`), the Linux layer (`Linux/`), the WebSocket host. |
 | `src/FlowDesk` | The Avalonia tray app: pairing settings, a status window, Stop. |
@@ -39,22 +45,23 @@ flowchart LR
 ## Why FlowDesk dials out to the server
 
 The server cannot reach into a user's PC: it sits behind NAT, a firewall and often a proxy. So FlowDesk opens
-a WebSocket **out** to the LangGraph server (`wss://your-server/flowdesk/ws`) and keeps it open, reconnecting
+a WebSocket **out** to the FlowDesk server (`wss://your-server/flowdesk/ws`) and keeps it open, reconnecting
 by itself. Tasks travel down that connection, and progress, questions and results travel back up.
 Nothing listens on the PC, and no ports need to be opened.
 
 Each PC authenticates with a **pairing token**:
 
-1. On the server's admin page (`/flowdesk/`), or with `python -m flowdesk_langgraph pair`, you name the
+1. On the server's admin page (`/flowdesk/`), or with `flowdesk-devices pair`, you name the
    computer. The server generates a random token, stores only its SHA-256 hash, and shows a **pairing key**
    once: `flowdesk1.<base64url(server address)>.<token>`.
 2. You paste that key into FlowDesk's Settings. FlowDesk reads the address and the token from it, keeps the token
-   encrypted with DPAPI, and connects with it as a bearer token.
+   encrypted (DPAPI on Windows, the Keychain on a Mac, the desktop's keyring on Linux), and connects with it as a
+   bearer token.
 3. **Unpair** deletes the hash and drops the live connection. FlowDesk is told the pairing is no longer
    accepted and stops until it is given a new key.
 
-A PC paired with an owner is only used for that LangGraph user's runs, and the server only accepts
-progress and results from the PC a task was sent to. (A plain SHA-256 is the right hash here: unlike
+Agents reach a computer with its **A2A key**, a second random secret made on the admin page for that one computer
+(also stored only as a hash). The server only accepts progress and results from the computer a task was sent to. (A plain SHA-256 is the right hash here: unlike
 passwords, random tokens can't be guessed, so slow password hashing would only add cost to every
 connection.)
 
@@ -62,12 +69,14 @@ connection.)
 
 ```mermaid
 sequenceDiagram
-    participant U as Person (Agent Chat UI)
-    participant G as LangGraph server (run_on_desktop)
+    participant U as Person (Langflow Playground)
+    participant F as Langflow agent
+    participant G as FlowDesk server
     participant A as FlowDesk (PC)
     participant L as LLM
-    U->>G: "Enter these customers in my ERP"
-    G->>G: the agent gathers the data, then calls run_on_desktop(instructions, data)
+    U->>F: "Enter these customers in my ERP"
+    F->>F: gathers the data, then calls its FlowDesk tool
+    F->>G: A2A SendMessage (x-api-key, instructions + data)
     G->>A: task.start {taskId, instructions, data, application, applicationNames, llm}
     A->>A: open "ERP" (mapped to an installed application) and bring it to the front
     loop until task_complete / task_failed / limit
@@ -76,10 +85,10 @@ sequenceDiagram
         L-->>A: one tool call, e.g. set_field(3, "Ada")
         A->>A: perform it (UI Automation, or SendInput)
         A->>G: task.progress {step, action, screenshot}
-        G-->>U: live card update
     end
     A->>G: task.result {Succeeded, summary, steps, tokens}
-    G-->>U: "Done: entered 12 customers into the ERP"
+    G-->>F: completed task + FlowDesk's summary
+    F-->>U: "Done: entered 12 customers into the ERP"
 ```
 
 ## The agent loop
@@ -230,10 +239,10 @@ the application itself, so every change goes through the same screens and valida
   a spreadsheet would change as they are typed (leading zeros, numbers over 15 digits, values that look like
   dates, text starting with =, + or -) are typed after an apostrophe. The model never works out a number to
   enter: in a spreadsheet a calculated value goes in as a formula, elsewhere it asks for the value (or fails
-  the task). The server's `run_on_desktop` description asks the chat agent for cell addresses and formulas too.
+  the task). The server's agent card and the shipped Langflow flow ask the calling agent for cell addresses and formulas too.
 * **Retries.** Rate limits, overloaded or failing provider servers (408, 409, 425, 429, 5xx, 529),
   dropped connections and timeouts are retried up to 3 times, waiting 2, 4, then 8 seconds (with a little
-  jitter); the chat sees a short warning. Errors that won't fix themselves, such as a wrong key (401),
+  jitter); the progress stream shows a short warning. Errors that won't fix themselves, such as a wrong key (401),
   fail the task at once.
 
 How it stays reliable:
@@ -290,13 +299,11 @@ How it stays reliable:
   in the summary. The window limit is the backstop if it is fooled anyway.
 * **The person stays in charge.** If the mouse moves between FlowDesk's own actions, someone has taken over:
   FlowDesk stops at once and reports `InterruptedByUser`. There is also a Stop button in the window and the
-  tray menu, and cancelling the run in the chat stops FlowDesk too.
-* **No task runs for nobody.** The `run_on_desktop` tool sends `task.cancel` when its run is cancelled.
-  As a backstop, the server checks each connected computer's current task every 10 seconds
-  (`watchdog.py`) against the chat thread that asked for it: a task whose run has ended (thread idle,
-  errored or deleted), or that waits for an answer while the chat has moved on, is cancelled after two
-  checks in a row, and so is a task the server has no record of (it restarted). A new request from the
-  same chat replaces its own unanswered one at once; another chat is told what the computer is waiting for.
+  tray menu, and replying `stop` in the chat (an A2A `CancelTask`) stops FlowDesk too.
+* **No task runs for nobody.** The server checks each connected computer's current task every 10 seconds
+  (`watchdog.py`). A task the server has no record of (it restarted, or lost the task) is cancelled after two
+  checks in a row, and a new request finds the computer free. A request while FlowDesk waits for an answer is told
+  what it is waiting for, and FlowDesk gives up on a question nobody answers within 30 minutes.
 
 ### The frame around the screen
 
@@ -306,7 +313,7 @@ a borderless, topmost window covering the primary monitor, drawn by `OverlayRend
 | State | Frame | Tab text |
 |---|---|---|
 | Working | Green or blue (Settings) | "FlowDesk is controlling this computer", the last action, "Move the mouse to take over" |
-| Waiting for the chat (`ask_user`) | Amber | "FlowDesk is waiting for your answer in the chat", the question, "You can use the computer" |
+| Waiting for an answer (`ask_user`) | Amber | "FlowDesk is waiting for your answer in the chat", the question, "You can use the computer" |
 
 The frame is hidden when the task ends, whether it finished, failed or was cancelled.
 
@@ -331,7 +338,7 @@ The frame is hidden when the task ends, whether it finished, failed or was cance
 
 FlowDesk and the server exchange JSON messages over the WebSocket (`AgentSocketProtocol`): `task.start`,
 `task.cancel` and `task.reply` from the server; `hello`/`status`, `task.progress`, `task.input_request`
-and `task.result` from FlowDesk. Two things make the chat experience:
+and `task.result` from FlowDesk. Two things let a person follow and steer a task:
 
 * **Screenshots in the progress stream.** With each step FlowDesk sends a reduced JPEG of the screen
   (`ProgressKind.Screenshot`), so people can watch.
@@ -341,33 +348,13 @@ and `task.result` from FlowDesk. Two things make the chat experience:
   stops the task). Time spent waiting doesn't count against the task's timeout. If nobody answers within
   30 minutes, the task fails. Pending questions are re-sent after a reconnect.
 
-```mermaid
-sequenceDiagram
-    participant U as Person (Agent Chat UI)
-    participant G as LangGraph server (run_on_desktop)
-    participant A as FlowDesk (PC)
-    G->>A: task.start (instructions, data, model + key)
-    loop each step
-        A->>G: task.progress (thought, action, screenshot)
-        G-->>U: live card update
-    end
-    A->>G: task.input_request "Save customer Ada?"
-    G-->>U: interrupt: Accept / Respond / Ignore
-    U->>G: Accept (resume)
-    G->>A: task.reply approved
-    A->>G: task.result succeeded
-    G-->>U: final card + agent's reply
-```
-
 ### Tasks from A2A clients (Langflow)
 
-The server also takes tasks over A2A at `/flowdesk/a2a` (`flowdesk_langgraph/a2a.py`, on the official
-`a2a-sdk`), for agents that aren't LangGraph graphs, such as a deep agent in a Langflow playground using
-Langflow's A2A Agent component. It is a second front door to the same machinery, not a relay: the task goes
-to FlowDesk over the same WebSocket, with the same `task.start` / `task.input_request` / `task.reply`
-messages, so nothing changes in FlowDesk on Windows, Mac or Linux. `desktop_task.py` holds what both doors
-share (choosing the computer, one task at a time, starting the task, following its events, forwarding
-answers).
+Agents send tasks over A2A to `/flowdesk/a2a` (`flowdesk_server/a2a.py`, on the official `a2a-sdk`), for example a
+Langflow agent with Langflow's A2A Agent component as a tool. The server is not a relay: the task goes to FlowDesk
+over the WebSocket as `task.start`, and questions and answers travel as `task.input_request` and `task.reply`, the
+same on Windows, Mac and Linux. `desktop_task.py` holds the task plumbing (one task per computer, starting the task,
+following its events, turning an answer into a reply).
 
 * **One key per computer.** The admin page (or `flowdesk-devices a2a-key`) makes an A2A key for a paired
   computer. Only its hash is stored. A request with that key can only reach that computer.
@@ -376,11 +363,14 @@ answers).
   each turn as a new message without a task id, so the server keeps a pointer to each computer's current A2A
   task and treats a message to a waiting task as its answer.
 * **Blocking and streaming.** A blocking `SendMessage` returns at the question, at the end, or after
-  `FLOWDESK_A2A_WAIT_SECONDS` with the last step; `SendStreamingMessage` streams every step.
+  `FLOWDESK_A2A_WAIT_SECONDS` with the last step; `SendStreamingMessage` streams every step. A blocking call that
+  ends any way but completed (stopped, failed, refused because the computer is offline or busy) gets a message
+  saying why, plus a data part with the task id and state, because Langflow treats a task that isn't completed as
+  a failed tool call. `GetTask` and streaming still give the real state.
 
 ```mermaid
 sequenceDiagram
-    participant P as Person (Langflow playground)
+    participant P as Person (Langflow Playground)
     participant L as Langflow agent (A2A Agent tool)
     participant G as FlowDesk server (/flowdesk/a2a)
     participant A as FlowDesk (PC)
@@ -406,7 +396,7 @@ the agent: lines are queued and written by a background task. A new file starts 
 10 MB. Files older than 14 days are deleted. Crashes are recorded too: unhandled exceptions on any
 thread, unobserved task errors, errors in the window, and the UI framework's own warnings. An error in the
 window, the screen frame, a menu or a settings command is logged and FlowDesk keeps running; an error in a
-task ends only that task, which reports it to the chat as failed. If the log simply stops, the process was
+task ends only that task, which reports it to the server as failed. If the log simply stops, the process was
 ended below .NET (Windows Event Viewer, Application log, has the details).
 
 All of this is set up in one place, `CrashGuard` (in the app), with `Guard` (in the agent library) for code that
@@ -417,7 +407,7 @@ again by itself, in the tray, with `--restarted-after-crash`: it starts a new co
 Windows restarts it after a native crash (`RegisterApplicationRestart`, once FlowDesk has run for a minute). It
 gives up after 3 restarts in 10 minutes (`%LocalAppData%\FlowDesk\restarts.txt`), so a fault at start-up cannot
 loop, and it never restarts while a debugger is attached. A task that was running when FlowDesk crashed is lost;
-the chat shows it as failed when the computer drops off.
+the server stops waiting for it when the computer drops off.
 
 ```
 2026-12-07 10:42:13.512 +01:00 [INF] SocketAgentHost: Received task 7f3a… (anthropic claude-opus-5-5)
@@ -469,22 +459,21 @@ guard rails above narrow that; the way the PC is set up decides what is left. Fo
   and system tools, which is convenient but wider than most production use needs.
 * **No signed-in browser or password manager** in that session, and no saved credentials beyond the ERP's
   own login.
-* **Limit network egress** from that machine to the ERP's servers, the LangGraph server and the LLM provider.
+* **Limit network egress** from that machine to the ERP's servers, the FlowDesk server and the LLM provider.
 * **Use an ERP account with only the rights the tasks need**, not an administrator account.
 * **Scoped, rotated LLM keys with a spending limit**, or the proxy described under Credentials.
-* **Require approval for changes that matter.** Keep `FlowDeskMiddleware(require_approval=True)` (the
-  default) so the chat asks a person before FlowDesk saves, submits or deletes, and leave questions on so it
-  asks rather than guesses.
+* **Require approval for changes that matter.** Keep `FLOWDESK_A2A_REQUIRE_APPROVAL` on (the default) so a person
+  is asked before FlowDesk saves, submits or deletes. Questions about missing values are always on, so it asks
+  rather than guesses.
 * **Turn on recordings** where an audit trail is needed, and keep the step and time limits low.
 
 ## Credentials
 
-There are two models. The **agent's own model** is configured in the LangGraph server like any LangChain
-model (the example agent reads `AGENT_BASE_URL`, `AGENT_MODEL` and `AGENT_API_KEY` for an OpenAI-compatible
-server, or `ANTHROPIC_API_KEY`). **FlowDesk's model**, the one that looks at the screen, travels to the PC
+There are two models. The **agent's own model** is chosen in Langflow (any provider Langflow supports), with its key
+in Langflow. **FlowDesk's model**, the one that looks at the screen, travels to the PC
 with each task, over the authenticated WebSocket. FlowDesk keeps it in memory for that task only: it is never
 written to disk, progress messages or the window, and the log masks it (see above). The server never puts
-it in graph state, interrupts or the chat card.
+it in A2A messages.
 
 FlowDesk's model comes from one of two places:
 
@@ -502,8 +491,7 @@ FlowDesk's model comes from one of two places:
 For OpenAI-compatible servers FlowDesk accepts an empty key (local servers often need none) and leaves the
 output-token limit to the server unless the task sets `maxOutputTokens`, since self-hosted models often
 have small context windows. The model must accept images and tool calls. Use a narrowly scoped key,
-rotate it, and set a spending limit with the provider. For per-user keys, give `FlowDeskMiddleware` an
-`llm=` function that returns the settings for the run's user.
+rotate it, and set a spending limit with the provider.
 
 ## FlowDesk on a Mac and on Linux
 

@@ -10,7 +10,7 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
   </ItemGroup>
   <ItemGroup>
-    <!-- A small in-process WebSocket server stands in for the LangGraph server in the host tests. -->
+    <!-- A small in-process WebSocket server stands in for the FlowDesk server in the host tests. -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>

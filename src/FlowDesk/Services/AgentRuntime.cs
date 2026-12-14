@@ -125,7 +125,7 @@ public sealed class AgentRuntime : IAsyncDisposable
             recorder is null ? "off" : "on");
         var overlay = CreateOverlay(settings);
 
-        // The LangGraph server shows the run in its chat, so send it what the screen looks like at each step.
+        // The server passes the run on to whoever asked for it, so send it what the screen looks like at each step.
         var serverUrl = PairingKey.ToWebSocketUrl(settings.ServerUrl);
         _log.LogInformation("Connecting to {Server}", serverUrl);
         var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher,

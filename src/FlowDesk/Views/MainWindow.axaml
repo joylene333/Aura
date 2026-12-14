@@ -91,7 +91,7 @@
       <TabItem Header="Settings">
         <ScrollViewer>
           <StackPanel Margin="0,4,8,16">
-            <TextBlock Classes="label" Text="Pairing key (from the FlowDesk admin page of your LangGraph server, /flowdesk/)" />
+            <TextBlock Classes="label" Text="Pairing key (from the admin page of your FlowDesk server, /flowdesk/)" />
             <TextBox Text="{Binding PairingKeyInput}" PasswordChar="●" PlaceholderText="flowdesk1.…" />
             <TextBlock Text="{Binding PairedWith}" FontSize="12" Opacity="0.7" Margin="0,6,0,0" />
 

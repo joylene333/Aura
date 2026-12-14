@@ -16,7 +16,7 @@ public static class AgentInfo
 }
 
 /// <summary>
-/// The connection from this computer to the server that hands FlowDesk tasks (the LangGraph server):
+/// The connection from this computer to the server that hands FlowDesk tasks (the FlowDesk server):
 /// <see cref="SocketAgentHost"/>, over a WebSocket.
 /// </summary>
 public interface IAgentHost : IAsyncDisposable
