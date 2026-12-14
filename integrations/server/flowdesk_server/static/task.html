@@ -53,6 +53,23 @@
     .result.bad, .error { border-left: 4px solid var(--red); background: var(--red-bg); }
     .note { background: transparent; border-style: dashed; color: var(--muted); padding: 8px 14px; }
     .hint { color: var(--muted); font-size: 13px; }
+    /* The compact view beside Langflow (?view=preview): the latest screen on top, the steps scrolling below it. */
+    #live { display: none; }
+    body.preview { height: 100vh; display: flex; flex-direction: column; overflow: hidden; font-size: 14px; }
+    body.preview header { position: static; padding: 10px 14px; gap: 10px; }
+    body.preview header strong { font-size: 16px; }
+    body.preview header .who { min-width: 120px; }
+    body.preview #live.on { display: block; flex: none; padding: 10px 12px; background: var(--card);
+                            border-bottom: 1px solid var(--line); }
+    body.preview #live .shot { margin: 0; background: #000; }
+    body.preview #live img { max-height: 46vh; object-fit: contain; }
+    body.preview #live p { margin: 8px 0 0; font-size: 13px; overflow-wrap: anywhere; max-height: 4.4em; overflow: hidden; }
+    body.preview main { flex: 1; overflow: auto; margin: 0; max-width: none; padding: 12px; }
+    body.preview #info { display: none; }
+    body.preview ol#timeline { gap: 8px; }
+    body.preview .item { padding: 10px 12px; }
+    body.preview .item.step { flex-direction: row; gap: 10px; }
+    body.preview .item.step .shot { width: 32%; max-width: 200px; }
   </style>
 </head>
 <body>
@@ -62,7 +79,9 @@
   <span class="pill" id="status"></span>
   <label><input type="checkbox" id="follow" checked> Follow new steps</label>
 </header>
-<main>
+<section id="live" aria-live="polite"><a class="shot" id="live-link" target="_blank" rel="noopener"
+  title="Open full size"><img id="live-img" alt="FlowDesk's latest screen"></a><p id="live-caption"></p></section>
+<main id="main">
   <p id="info"></p>
   <div id="problem" role="alert"></div>
   <div id="empty"></div>

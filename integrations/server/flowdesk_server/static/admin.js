@@ -126,6 +126,12 @@ async function loadComputers() {
       + 'the questions and answers. Its link works for 24 hours without signing in.';
     watchBtn.onclick = () => window.open(d.watchUrl, '_blank', 'noopener');
     td.appendChild(watchBtn);
+    const previewBtn = document.createElement('button');
+    previewBtn.className = 'secondary'; previewBtn.textContent = 'Langflow + preview';
+    previewBtn.title = 'Open Langflow with a live preview of this computer beside it. Use the same host name for '
+      + 'Langflow and this server (both localhost, say), or Langflow cannot keep you signed in there.';
+    previewBtn.onclick = () => window.open(d.previewUrl, '_blank', 'noopener');
+    td.appendChild(previewBtn);
     const namesBtn = document.createElement('button');
     namesBtn.className = 'secondary'; namesBtn.textContent = 'Names';
     namesBtn.onclick = () => openNames(d);

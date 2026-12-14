@@ -41,6 +41,12 @@ def watch_page_url(config: FlowDeskConfig, device_id: str) -> str:
     return f"{config.public_url}/flowdesk/computers/{device_id}/watch?{signed_query(config, 'watch:' + device_id)}"
 
 
+def preview_page_url(config: FlowDeskConfig, device_id: str) -> str:
+    """Langflow beside a live preview of the computer's screen. It shows what the watch page shows, so it uses the
+    same signature."""
+    return f"{config.public_url}/flowdesk/computers/{device_id}/preview?{signed_query(config, 'watch:' + device_id)}"
+
+
 def verify(config: FlowDeskConfig, blob_id: str, expires: str | None, signature: str | None) -> bool:
     try:
         exp = int(expires or "")

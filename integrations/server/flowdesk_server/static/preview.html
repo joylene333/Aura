@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Langflow + FlowDesk preview</title>
+  <style>
+    :root { --accent: #512BD4; --line: #e3e0ee; --bg: #f7f6fb; }
+    @media (prefers-color-scheme: dark) { :root { --line: #34313f; --bg: #16151b; } }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin: 0; display: flex; background: var(--bg); font: 14px/1.4 system-ui, "Segoe UI", sans-serif; overflow: hidden; }
+    iframe { border: 0; display: block; height: 100%; }
+    #langflow { flex: 1; min-width: 0; }
+    #bar { flex: none; width: 10px; cursor: col-resize; background: var(--line); position: relative; touch-action: none; }
+    #bar:hover, #bar:focus-visible, body.dragging #bar { background: var(--accent); outline: none; }
+    #hide, #show { position: absolute; border: 0; border-radius: 6px; background: var(--accent); color: #fff;
+                   font: inherit; cursor: pointer; }
+    #hide { top: 50%; left: -7px; width: 24px; height: 48px; transform: translateY(-50%); }
+    #side { flex: none; width: 40%; min-width: 0; }
+    #preview { width: 100%; }
+    #show { display: none; right: 0; top: 50%; transform: translateY(-50%); padding: 10px 6px; border-radius: 6px 0 0 6px;
+            writing-mode: vertical-rl; }
+    body.collapsed #bar, body.collapsed #side { display: none; }
+    body.collapsed #show { display: block; }
+    body.dragging iframe { pointer-events: none; }  /* the frames would swallow the drag */
+    body.dragging { cursor: col-resize; user-select: none; }
+  </style>
+</head>
+<body>
+  <iframe id="langflow" title="Langflow" src="{{langflow}}" allow="clipboard-read; clipboard-write"></iframe>
+  <div id="bar" role="separator" aria-orientation="vertical" aria-label="Resize the preview" tabindex="0"
+       title="Drag to resize the preview">
+    <button id="hide" type="button" title="Hide the preview" aria-label="Hide the preview">›</button>
+  </div>
+  <aside id="side"><iframe id="preview" title="What FlowDesk is doing"></iframe></aside>
+  <button id="show" type="button" title="Show what FlowDesk is doing">‹ FlowDesk preview</button>
+  <script src="../../preview.js"></script>
+</body>
+</html>

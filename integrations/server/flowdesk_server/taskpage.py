@@ -5,6 +5,9 @@
                                                              A2A caller links to it.
 - GET /flowdesk/computers/{device_id}/watch?exp=..&sig=..    Whatever task a computer is on, following it to the next.
                                                              The admin page's Watch button opens it.
+- GET /flowdesk/computers/{device_id}/preview?exp=..&sig=..  Langflow (FLOWDESK_LANGFLOW_URL) on the left and the watch
+                                                             page, as a compact live preview, on the right, with a bar
+                                                             between them to drag. Same signature as the watch page.
 
 Each page is the same static page (static/task.html, task.js), which reads `.../data` with the same signature every
 two seconds while something can still change. A link opens only the task or computer it was made for, for as long as
@@ -13,6 +16,7 @@ screenshots are kept (24 hours).
 
 from __future__ import annotations
 
+import html
 from pathlib import Path
 
 from starlette.requests import Request
@@ -20,7 +24,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .broker import get_broker
-from .config import get_config
+from .config import get_config, langflow_origin
 from .report import TaskReport, in_order, step_title, timeline
 from .screenshots import screenshot_path, verify
 from .watchdog import dispatched_event
@@ -41,9 +45,13 @@ def _allowed(request: Request, scope: str) -> bool:
     return verify(get_config(), scope, request.query_params.get("exp"), request.query_params.get("sig"))
 
 
-def _page(script: str) -> Response:
-    html = (_STATIC / "task.html").read_text(encoding="utf-8").replace("{{script}}", script)
-    return Response(html, media_type="text/html; charset=utf-8", headers=_HEADERS)
+def _page(script: str, *, framed: bool = False) -> Response:
+    page = (_STATIC / "task.html").read_text(encoding="utf-8").replace("{{script}}", script)
+    headers = dict(_HEADERS)
+    if framed:  # the watch page is also the preview inside this server's own Langflow page
+        headers["Content-Security-Policy"] = headers["Content-Security-Policy"].replace(
+            "frame-ancestors 'none'", "frame-ancestors 'self'")
+    return Response(page, media_type="text/html; charset=utf-8", headers=headers)
 
 
 def _denied() -> Response:
@@ -94,7 +102,7 @@ async def task_data(request: Request) -> Response:
 
 async def watch_page(request: Request) -> Response:
     device_id = request.path_params["device_id"]
-    return _page("../../task.js") if _allowed(request, "watch:" + device_id) else _denied()
+    return _page("../../task.js", framed=True) if _allowed(request, "watch:" + device_id) else _denied()
 
 
 async def watch_data(request: Request) -> Response:
@@ -117,14 +125,34 @@ async def watch_data(request: Request) -> Response:
                         headers=_HEADERS)
 
 
-async def task_script(request: Request) -> Response:
-    return Response((_STATIC / "task.js").read_bytes(), media_type="text/javascript; charset=utf-8", headers=_HEADERS)
+async def preview_page(request: Request) -> Response:
+    device_id = request.path_params["device_id"]
+    if not _allowed(request, "watch:" + device_id):
+        return _denied()
+    langflow = get_config().langflow_url
+    origin = langflow_origin(langflow)
+    page = ((_STATIC / "preview.html").read_text(encoding="utf-8")
+            .replace("{{langflow}}", html.escape(langflow, quote=True)))
+    headers = dict(_HEADERS)
+    headers["Content-Security-Policy"] = (
+        "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; "
+        f"frame-src 'self' {origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+    # Langflow keeps its own sign-in cookies and copy buttons inside the frame; nothing else is shared.
+    return Response(page, media_type="text/html; charset=utf-8", headers=headers)
+
+
+def _script(name: str):
+    async def serve(request: Request) -> Response:
+        return Response((_STATIC / name).read_bytes(), media_type="text/javascript; charset=utf-8", headers=_HEADERS)
+    return serve
 
 
 routes = [
-    Route("/flowdesk/task.js", task_script, methods=["GET"]),
+    Route("/flowdesk/task.js", _script("task.js"), methods=["GET"]),
+    Route("/flowdesk/preview.js", _script("preview.js"), methods=["GET"]),
     Route("/flowdesk/tasks/{task_id:str}", task_page, methods=["GET"]),
     Route("/flowdesk/tasks/{task_id:str}/data", task_data, methods=["GET"]),
     Route("/flowdesk/computers/{device_id:str}/watch", watch_page, methods=["GET"]),
     Route("/flowdesk/computers/{device_id:str}/watch/data", watch_data, methods=["GET"]),
+    Route("/flowdesk/computers/{device_id:str}/preview", preview_page, methods=["GET"]),
 ]

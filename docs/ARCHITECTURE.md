@@ -378,6 +378,12 @@ following its events, turning an answer into a reply).
   link is signed (HMAC with the signing key) for one task or one computer and expires after 24 hours, the same as
   screenshot links; screenshot links inside the page are signed from the step's time so they don't change between
   polls.
+* **Langflow with a live preview.** `/flowdesk/computers/{id}/preview` frames Langflow (`FLOWDESK_LANGFLOW_URL`) on
+  the left and the computer's watch page, in a compact view (`?view=preview`), on the right. Langflow's Playground
+  has no way to add a panel, so the preview sits beside it instead of inside it. The page's CSP allows frames from
+  this server and Langflow's origin only; the watch page may be framed by this server, and no other page may be
+  framed at all. Langflow's sign-in cookie is `SameSite=Lax`, so it reaches the frame only when the browser sees
+  Langflow and this server as the same site (same host name and scheme).
 
 ```mermaid
 sequenceDiagram
