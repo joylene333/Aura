@@ -1,4 +1,4 @@
-"""Paired computers. Only a SHA-256 hash of each device token is stored."""
+"""Paired computers. Only a SHA-256 hash of each device token, and of each computer's A2A key, is stored."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 TOKEN_PREFIX = "flowdesk_dt_"
+A2A_KEY_PREFIX = "flowdesk_a2a_"
 PAIRING_PREFIX = "flowdesk1."
 
 
@@ -30,6 +31,11 @@ class Device:
     """The names people use for applications on this computer -> the application's name as FlowDesk found it
     installed, or the full path of a program on that computer (for applications the Start menu does not
     have), set on the admin page."""
+    a2a_key_hash: str = ""
+    """The hash of the key A2A clients use to send this computer tasks (empty: none). It is a different secret from
+    the device token: FlowDesk connects with the token, A2A clients send tasks with the key, and neither works as
+    the other."""
+    a2a_key_created_at: str = ""
 
 
 MAX_APP_NAMES = 200
@@ -182,6 +188,41 @@ class DeviceStore:
             device.app_names = dict(names)
             self._save()
             return device
+
+    def create_a2a_key(self, device_id: str) -> tuple[Device, str] | None:
+        """Gives the computer a new A2A key, replacing any earlier one, and returns it. The key is shown once and
+        never stored."""
+        key = A2A_KEY_PREFIX + secrets.token_urlsafe(32)
+        with self._lock:
+            self._load()
+            device = next((d for d in self._devices if d.id == device_id), None)
+            if device is None:
+                return None
+            device.a2a_key_hash = hash_token(key)
+            device.a2a_key_created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            self._save()
+            return device, key
+
+    def revoke_a2a_key(self, device_id: str) -> bool:
+        with self._lock:
+            self._load()
+            device = next((d for d in self._devices if d.id == device_id), None)
+            if device is None or not device.a2a_key_hash:
+                return False
+            device.a2a_key_hash, device.a2a_key_created_at = "", ""
+            self._save()
+            return True
+
+    def find_by_a2a_key(self, key: str | None) -> Device | None:
+        if not key or not key.startswith(A2A_KEY_PREFIX):
+            return None
+        wanted = hash_token(key)
+        with self._lock:
+            self._load()
+            for device in self._devices:
+                if device.a2a_key_hash and hmac.compare_digest(device.a2a_key_hash, wanted):
+                    return device
+        return None
 
     def revoke(self, device_id: str) -> bool:
         with self._lock:

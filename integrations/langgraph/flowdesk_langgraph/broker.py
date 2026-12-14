@@ -31,6 +31,8 @@ class Broker(Protocol):
     async def read_events(self, task_id: str, start: int) -> list[dict]: ...
     async def wait_events(self, task_id: str, start: int, timeout: float) -> list[dict]: ...
     async def mark_once(self, key: str) -> bool: ...
+    async def set_value(self, key: str, value: str) -> None: ...
+    async def get_value(self, key: str) -> str | None: ...
 
     # Screenshots
     async def put_blob(self, blob_id: str, data: bytes, media_type: str) -> None: ...
@@ -52,6 +54,7 @@ class MemoryBroker:
         self._events: dict[str, list[dict]] = {}
         self._touched: dict[str, float] = {}
         self._once: dict[str, float] = {}
+        self._values: dict[str, tuple[str, float]] = {}
         self._blobs: dict[str, tuple[bytes, str, float]] = {}
         # Waiters may sit on another event loop (a graph run in a worker thread), so each one is
         # woken through its own loop.
@@ -142,6 +145,14 @@ class MemoryBroker:
         self._once[key] = time.monotonic()
         return True
 
+    async def set_value(self, key: str, value: str) -> None:
+        self._sweep()
+        self._values[key] = (value, time.monotonic())
+
+    async def get_value(self, key: str) -> str | None:
+        entry = self._values.get(key)
+        return entry[0] if entry and time.monotonic() - entry[1] <= self._ttl else None
+
     async def put_blob(self, blob_id: str, data: bytes, media_type: str) -> None:
         self._sweep()
         self._blobs[blob_id] = (data, media_type, time.monotonic())
@@ -165,6 +176,9 @@ class MemoryBroker:
         for key, at in list(self._once.items()):
             if now - at > self._ttl:
                 del self._once[key]
+        for key, (_, at) in list(self._values.items()):
+            if now - at > self._ttl:
+                del self._values[key]
         for blob_id, (_, _, at) in list(self._blobs.items()):
             if now - at > self._blob_ttl:
                 del self._blobs[blob_id]
@@ -298,6 +312,13 @@ class RedisBroker:
 
     async def mark_once(self, key: str) -> bool:
         return bool(await self._redis.set(self._k("once", key), "1", nx=True, ex=self._ttl))
+
+    async def set_value(self, key: str, value: str) -> None:
+        await self._redis.set(self._k("value", key), value, ex=self._ttl)
+
+    async def get_value(self, key: str) -> str | None:
+        raw = await self._redis.get(self._k("value", key))
+        return raw.decode() if isinstance(raw, bytes) else raw
 
     async def put_blob(self, blob_id: str, data: bytes, media_type: str) -> None:
         await self._redis.set(self._k("blob", blob_id), media_type.encode() + b"\n" + data, ex=self._blob_ttl)

@@ -11,6 +11,9 @@ Routes
 - GET  /flowdesk/devices                   Paired computers and who is online (admin token)
 - POST /flowdesk/devices {name, owner}     Pair a computer, returns its key (admin token)
 - DELETE /flowdesk/devices/{id}            Unpair a computer (admin token)
+- POST/DELETE /flowdesk/devices/{id}/a2a-key  Create (or replace) / delete the key A2A clients use for it (admin token)
+- GET  /flowdesk/a2a/.well-known/agent-card.json  The A2A agent card
+- POST /flowdesk/a2a                       A2A (JSON-RPC), with a computer's A2A key: see a2a.py
 - PUT /flowdesk/devices/{id}/applications  Names people use for its applications, or program paths (admin token)
 - GET/PUT/DELETE /flowdesk/llm             The model FlowDesk uses, never the key (admin token)
 - WS /aura/ws, GET /aura/                  The addresses from before the rename to FlowDesk, still served
@@ -36,6 +39,7 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import protocol as p
+from .a2a import routes as a2a_routes
 from .broker import get_broker
 from .config import get_config
 from .devices import Device, DeviceStore, pairing_key, validate_app_names
@@ -185,7 +189,8 @@ async def list_devices(request: Request) -> Response:
     statuses = await get_broker().list_statuses()
     return JSONResponse([
         {"id": d.id, "name": d.name, "owner": d.owner, "createdAt": d.created_at,
-         "online": d.id in statuses, "status": statuses.get(d.id), "appNames": d.app_names}
+         "online": d.id in statuses, "status": statuses.get(d.id), "appNames": d.app_names,
+         "hasA2aKey": bool(d.a2a_key_hash), "a2aKeyCreatedAt": d.a2a_key_created_at or None}
         for d in get_device_store().list()
     ])
 
@@ -234,6 +239,27 @@ async def revoke_device(request: Request) -> Response:
         return JSONResponse({"error": "not found"}, 404)
     # Disconnect it now, wherever it is connected; it then stops retrying.
     await get_broker().send_to_device(device_id, {"type": p.SERVER_CLOSE, "code": 4401})
+    return Response(status_code=204)
+
+
+async def create_a2a_key(request: Request) -> Response:
+    """Creates (or replaces) the key A2A clients use to send this computer tasks. Shown once."""
+    if (denied := _admin(request)) is not None:
+        return denied
+    created = get_device_store().create_a2a_key(request.path_params["device_id"])
+    if created is None:
+        return JSONResponse({"error": "not found"}, 404)
+    device, key = created
+    logger.info("New A2A key for %s", device.name)
+    return JSONResponse({"id": device.id, "a2aKey": key, "a2aKeyCreatedAt": device.a2a_key_created_at},
+                        status_code=201, headers={"Cache-Control": "no-store"})
+
+
+async def delete_a2a_key(request: Request) -> Response:
+    if (denied := _admin(request)) is not None:
+        return denied
+    if not get_device_store().revoke_a2a_key(request.path_params["device_id"]):
+        return JSONResponse({"error": "not found"}, 404)
     return Response(status_code=204)
 
 
@@ -322,6 +348,9 @@ routes = [
     Route("/flowdesk/devices", pair_device, methods=["POST"]),
     Route("/flowdesk/devices/{device_id:str}", revoke_device, methods=["DELETE"]),
     Route("/flowdesk/devices/{device_id:str}/applications", put_app_names, methods=["PUT"]),
+    Route("/flowdesk/devices/{device_id:str}/a2a-key", create_a2a_key, methods=["POST"]),
+    Route("/flowdesk/devices/{device_id:str}/a2a-key", delete_a2a_key, methods=["DELETE"]),
+    *a2a_routes,
     # The addresses from before the product was renamed FlowDesk: computers not yet updated still
     # connect to /aura/ws, and old bookmarks of the admin page are sent on.
     WebSocketRoute("/aura/ws", device_socket),
