@@ -167,11 +167,14 @@ Langflow opens on <http://localhost:7860>; sign in with that user name and passw
 1. **Import the flow.** On Langflow's home page, click the upload icon (↑, "Upload a flow") beside **Projects** in the
    left sidebar and pick [`integrations/langflow/flowdesk-flow.json`](integrations/langflow/flowdesk-flow.json), or drag
    the file onto the list of flows. Then open **FlowDesk agent**.
-2. **Add the A2A key.** Open **Settings → Global Variables**, add a variable named `FLOWDESK_A2A_KEY`, type
-   **Credential**, with the key from step 2. The flow's A2A Agent reads it from there, so the key is never saved in
+2. **Add the A2A key.** Open **Settings → Global Variables → Add New**, choose type **Credential**, name it
+   `FLOWDESK_A2A_KEY` and paste the key from step 2 as its value. The flow's A2A Agent reads it from there, so the key is never saved in
    the flow.
-3. **Pick the agent's model.** In the **Agent** node, choose any provider and model under **Language Model** and give
-   it its key. It must support tool calls. This is the agent's own model; FlowDesk uses the one from the admin page.
+3. **Pick the agent's model.** Open <http://localhost:7860/settings> (or your picture at the top right, then
+   **Settings**), go to **Model Providers**, click **+** next to any provider (OpenAI, Anthropic, Google, Ollama,
+   OpenRouter, an OpenAI-compatible server, ...) and enter its API key. Then, in the flow's **Agent** node, choose a
+   model under **Language Model**. It must support tool calls. This is the agent's own model; FlowDesk uses the one
+   from the admin page.
 4. If the FlowDesk server isn't on `localhost:2024`, change **Agent URL** in the **A2A Agent (FlowDesk)** node to
    `http://<server>:<port>/flowdesk/a2a`.
 
