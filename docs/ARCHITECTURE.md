@@ -367,6 +367,17 @@ following its events, turning an answer into a reply).
   ends any way but completed (stopped, failed, refused because the computer is offline or busy) gets a message
   saying why, plus a data part with the task id and state, because Langflow treats a task that isn't completed as
   a failed tool call. `GetTask` and streaming still give the real state.
+* **Every step reaches the person.** The server keeps each task's events (`task.progress` steps with their
+  screenshots, questions, answers, the result) with the time they arrived. `report.py` turns them into a timeline.
+  A blocking reply appends, in Markdown, every step since the previous reply on that task (the server remembers
+  how far it got), each with a screenshot image, and ends with a link to the task's live page. The shipped flow
+  tells the agent to show all of it unchanged.
+* **Live pages.** `taskpage.py` serves `/flowdesk/tasks/{id}`, the task's timeline, and
+  `/flowdesk/computers/{id}/watch`, which follows that computer's current task (the admin page's **Watch**). The
+  page polls a JSON view of the timeline every 2 seconds and builds the page from it as text, never as HTML. Each
+  link is signed (HMAC with the signing key) for one task or one computer and expires after 24 hours, the same as
+  screenshot links; screenshot links inside the page are signed from the step's time so they don't change between
+  polls.
 
 ```mermaid
 sequenceDiagram

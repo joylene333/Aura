@@ -5,6 +5,8 @@ Routes
 - GET  /flowdesk/                          The admin page: pair computers, set FlowDesk's model.
 - WS   /flowdesk/ws                        FlowDesk connects here with its device token.
 - GET  /flowdesk/screenshots/{id}          Signed screenshot links in FlowDesk's answers
+- GET  /flowdesk/tasks/{id}                A task's live page (signed link in FlowDesk's answers): see taskpage.py
+- GET  /flowdesk/computers/{id}/watch      A computer's live page (signed link behind the admin page's Watch)
 - GET  /flowdesk/devices                   Paired computers and who is online (admin token)
 - POST /flowdesk/devices {name}            Pair a computer, returns its key (admin token)
 - DELETE /flowdesk/devices/{id}            Unpair a computer (admin token)
@@ -36,10 +38,12 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import protocol as p
 from .a2a import routes as a2a_routes
+from .taskpage import routes as task_page_routes
 from .broker import get_broker
 from .config import get_config
 from .devices import Device, DeviceStore, pairing_key, validate_app_names
 from . import settings as llm_settings
+from .screenshots import watch_page_url
 from .watchdog import watch_device
 
 logger = logging.getLogger("flowdesk_server")
@@ -148,7 +152,7 @@ async def handle_device_message(device: Device, machine: str, message: dict) -> 
             await broker.put_blob(blob_id, data, media_type)
             payload["screenshotId"] = blob_id
 
-    await broker.append_event(task_id, {"type": kind, payload_key: payload})
+    await broker.append_event(task_id, {"type": kind, payload_key: payload, "at": time.time()})
 
 
 # ---- screenshots ---------------------------------------------------------------------------
@@ -186,7 +190,8 @@ async def list_devices(request: Request) -> Response:
     return JSONResponse([
         {"id": d.id, "name": d.name, "createdAt": d.created_at,
          "online": d.id in statuses, "status": statuses.get(d.id), "appNames": d.app_names,
-         "hasA2aKey": bool(d.a2a_key_hash), "a2aKeyCreatedAt": d.a2a_key_created_at or None}
+         "hasA2aKey": bool(d.a2a_key_hash), "a2aKeyCreatedAt": d.a2a_key_created_at or None,
+         "watchUrl": watch_page_url(get_config(), d.id)}
         for d in get_device_store().list()
     ])
 
@@ -347,6 +352,7 @@ routes = [
     Route("/flowdesk/devices/{device_id:str}/a2a-key", create_a2a_key, methods=["POST"]),
     Route("/flowdesk/devices/{device_id:str}/a2a-key", delete_a2a_key, methods=["DELETE"]),
     *a2a_routes,
+    *task_page_routes,
     # The addresses from before the product was renamed FlowDesk: computers not yet updated still
     # connect to /aura/ws, and old bookmarks of the admin page are sent on.
     WebSocketRoute("/aura/ws", device_socket),

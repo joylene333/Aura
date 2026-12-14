@@ -120,6 +120,12 @@ async function loadComputers() {
       tr.appendChild(td);
     });
     const td = document.createElement('td');
+    const watchBtn = document.createElement('button');
+    watchBtn.textContent = 'Watch';
+    watchBtn.title = 'Open a live page of what FlowDesk does on this computer: every step with its screenshot, '
+      + 'the questions and answers. Its link works for 24 hours without signing in.';
+    watchBtn.onclick = () => window.open(d.watchUrl, '_blank', 'noopener');
+    td.appendChild(watchBtn);
     const namesBtn = document.createElement('button');
     namesBtn.className = 'secondary'; namesBtn.textContent = 'Names';
     namesBtn.onclick = () => openNames(d);

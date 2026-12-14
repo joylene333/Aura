@@ -196,6 +196,16 @@ its summary. A long task answers "FlowDesk is still working" after 10 minutes; a
 *Captured from the Langflow Playground with the flow above, talking to `flowdesk-server` and the real FlowDesk host.
 The screen and the models were test stand-ins, so the "ERP" is a drawn form.*
 
+**See every step.** Each reply from FlowDesk also lists what it did since its last reply: every step's thinking and
+actions with a screenshot, and the answers it was given. The agent shows all of it in the Playground. Each reply
+ends with a link to the task's **live page**, a timeline of the whole task that updates itself as FlowDesk works.
+On the admin page, **Watch** beside a computer opens a live page that follows whatever task that computer is doing.
+Both links work for 24 hours.
+
+| Steps in the Playground | The live page |
+|---|---|
+| ![FlowDesk's steps and screenshots in the Langflow Playground](docs/images/langflow-steps.png) | ![FlowDesk's live task page](docs/images/flowdesk-task-page.png) |
+
 Good to know:
 
 * **The agent should never answer FlowDesk's questions itself.** The flow's instructions and FlowDesk's question both
