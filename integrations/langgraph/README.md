@@ -132,7 +132,7 @@ FlowDesk step by step. In short:
 ```bash
 cd integrations/langgraph
 cp .env.example .env            # set AGENT_BASE_URL / AGENT_MODEL / AGENT_API_KEY and FLOWDESK_ADMIN_TOKEN
-pip install -e ".[example]" "langgraph-cli[inmem]"
+pip install -e ".[example,a2a]" "langgraph-cli[inmem]"
 langgraph dev                   # http://localhost:2024 (on Windows: langgraph dev --no-reload)
 ```
 
@@ -144,6 +144,66 @@ an event loop that cannot start that bundler, and startup fails with `NotImpleme
 The example agent (`examples/deep_agent.py`) uses an OpenAI-compatible server when `AGENT_BASE_URL` is set
 (with `AGENT_MODEL` and `AGENT_API_KEY`), and otherwise `AGENT_MODEL` as a LangChain model id, by default
 `anthropic:claude-opus-5-5` with `ANTHROPIC_API_KEY`.
+
+## Use it from Langflow, or any A2A client
+
+The same server also takes tasks over [A2A](https://a2a-protocol.org), so an agent in a Langflow playground
+(or any other A2A client) can hand desktop work to FlowDesk. Nothing changes on the PC: FlowDesk stays
+connected to this server, and the A2A endpoint sits next to the chat tools.
+
+```
+ Langflow agent ── A2A Agent tool ──HTTP (x-api-key)──▶ LangGraph server /flowdesk/a2a ◀──WebSocket── FlowDesk
+ (playground)                                          (no LangGraph run, no chat needed)
+```
+
+1. **Install the A2A extra.** The example `langgraph.json` already does (`".[example,a2a]"`). Elsewhere:
+   `pip install "flowdesk-langgraph[a2a]"`.
+2. **Pair the computer** on the admin page (`/flowdesk/`) as usual, then press **A2A key** on its row. The key
+   is shown once; it belongs to that one computer. Pressing **New A2A key** replaces it; **Remove A2A key** turns
+   A2A off for that computer. The server keeps only a hash. From a shell:
+   `flowdesk-devices a2a-key <computer id>` (add `--revoke` to remove it).
+3. **In Langflow,** add the **A2A Agent** component and set:
+   * **Agent URL:** `http://<server>:2024/flowdesk/a2a` (the card URL,
+     `.../flowdesk/a2a/.well-known/agent-card.json`, works too).
+   * **API key:** the computer's A2A key. It is sent in the `x-api-key` header.
+   * **Timeout:** more than `FLOWDESK_A2A_WAIT_SECONDS` (600 by default), for example 900.
+
+   Switch the component to **tool mode** and connect it to the deep agent as a tool. In the agent's
+   instructions, tell it to show FlowDesk's questions to the person and pass their answer back word for word.
+4. Ask the agent in the playground to do something on the computer.
+
+**How a conversation goes.** Langflow sends one message per turn, without a task id. The server ties each
+message to the computer's current A2A task:
+
+* The first message starts a task. The reply comes back when FlowDesk **asks something** (a message that starts
+  "FlowDesk on PC asks for approval: ..." with a link to the current screen), when it **finishes** (a completed
+  task with FlowDesk's summary), or after `FLOWDESK_A2A_WAIT_SECONDS` with "FlowDesk is still working ... Last
+  step: ...".
+* While FlowDesk waits, **the next message is the answer**: `yes` approves, other text rejects with that note
+  (or answers a question), `stop` ends the task. The reply again comes when FlowDesk asks, finishes or the wait
+  runs out.
+* While FlowDesk works, any message checks on it (it does not start a new task), and `stop` stops it.
+
+Clients that keep the task id, and streaming clients (`SendStreamingMessage`), get every step and screenshot
+link as a status update. The endpoint speaks A2A 1.0 (`SendMessage`, `SendStreamingMessage`, `GetTask`,
+`CancelTask`, `SubscribeToTask`) and the 0.3 method names (`message/send`, `message/stream`, `tasks/get`, ...).
+A data part in the first message is passed to FlowDesk as the task's data (`application` names the app).
+
+Good to know:
+
+* **Nothing is answered for the person.** The question asks the agent not to answer it itself, but whether it
+  does so is up to the agent's model and instructions, so say it in the instructions too.
+  `FLOWDESK_A2A_REQUIRE_APPROVAL=false` turns off asking before saving for A2A tasks (questions about missing
+  values still come).
+* **One task per computer,** shared with the chat. A request while another is running (from either side) is
+  rejected and says where the other one is waiting. An unanswered A2A question is not stopped by the chat's
+  watchdog; FlowDesk gives up on it after 30 minutes, or `stop` ends it at once.
+* **Addresses.** Screenshot links use `FLOWDESK_PUBLIC_URL`, so set it to an address Langflow's users can
+  open. The agent card names the endpoint from the request; behind a proxy set `FLOWDESK_A2A_URL` to the
+  public endpoint URL. Langflow's SSRF protection blocks private network addresses; add the server's host to
+  `LANGFLOW_SSRF_ALLOWED_HOSTS` if Langflow refuses it.
+* **FlowDesk's model** comes from the admin page (or `FLOWDESK_LLM_*`), as for the chat. Keys never go into
+  A2A messages.
 
 ## Good to know
 
@@ -172,12 +232,14 @@ The example agent (`examples/deep_agent.py`) uses an OpenAI-compatible server wh
 ## Tests
 
 ```bash
-pip install -e ".[test,example]"
+pip install -e ".[test,example,a2a]"
 pytest
 ```
 
 They cover the WebSocket route and pairing, the admin page and model settings, and a full agent run (plain and inside `create_deep_agent`)
 against a simulated FlowDesk: interrupts, answers, ignore, ownership, choosing a PC, and graphs running on
-another event loop. The Redis broker is tested against a real `redis-server` when one is installed. In
+another event loop. `test_a2a.py` covers the A2A endpoint with the official A2A client (blocking, streaming,
+0.3, questions, stop, busy and offline computers), and `test_langflow_client.py` runs Langflow's own A2A
+client code against it when `lfx` is installed. The Redis broker is tested against a real `redis-server` when one is installed. In
 the .NET tests, `LiveLangGraphTests` runs the real FlowDesk host against a running server when
 `FLOWDESK_LIVE_URL` and `FLOWDESK_LIVE_TOKEN` are set.

@@ -1,6 +1,6 @@
 {
   "$schema": "https://langgra.ph/schema.json",
-  "dependencies": [".[example]"],
+  "dependencies": [".[example,a2a]"],
   "graphs": {
     "agent": "./examples/deep_agent.py:agent"
   },

@@ -359,6 +359,45 @@ sequenceDiagram
     G-->>U: final card + agent's reply
 ```
 
+### Tasks from A2A clients (Langflow)
+
+The server also takes tasks over A2A at `/flowdesk/a2a` (`flowdesk_langgraph/a2a.py`, on the official
+`a2a-sdk`), for agents that aren't LangGraph graphs, such as a deep agent in a Langflow playground using
+Langflow's A2A Agent component. It is a second front door to the same machinery, not a relay: the task goes
+to FlowDesk over the same WebSocket, with the same `task.start` / `task.input_request` / `task.reply`
+messages, so nothing changes in FlowDesk on Windows, Mac or Linux. `desktop_task.py` holds what both doors
+share (choosing the computer, one task at a time, starting the task, following its events, forwarding
+answers).
+
+* **One key per computer.** The admin page (or `flowdesk-devices a2a-key`) makes an A2A key for a paired
+  computer. Only its hash is stored. A request with that key can only reach that computer.
+* **Questions go back to the caller.** When FlowDesk asks, the A2A task goes to `input-required` and the
+  question (with a link to the screen) is returned. The caller's next message is the answer. Langflow sends
+  each turn as a new message without a task id, so the server keeps a pointer to each computer's current A2A
+  task and treats a message to a waiting task as its answer.
+* **Blocking and streaming.** A blocking `SendMessage` returns at the question, at the end, or after
+  `FLOWDESK_A2A_WAIT_SECONDS` with the last step; `SendStreamingMessage` streams every step.
+
+```mermaid
+sequenceDiagram
+    participant P as Person (Langflow playground)
+    participant L as Langflow agent (A2A Agent tool)
+    participant G as FlowDesk server (/flowdesk/a2a)
+    participant A as FlowDesk (PC)
+    P->>L: "Create customer Ada in the ERP"
+    L->>G: SendMessage (x-api-key)
+    G->>A: task.start
+    A->>G: task.progress ... task.input_request "Save customer Ada?"
+    G-->>L: question (input-required)
+    L-->>P: FlowDesk asks: Save customer Ada?
+    P->>L: yes
+    L->>G: SendMessage "yes"
+    G->>A: task.reply approved
+    A->>G: task.result succeeded
+    G-->>L: completed task + summary
+    L-->>P: Done
+```
+
 ## Logging
 
 Every part of FlowDesk logs through `Microsoft.Extensions.Logging`. The app (`AppLogging`) sends everything to

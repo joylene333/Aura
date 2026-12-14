@@ -11,6 +11,9 @@ FlowDesk works the application the way a person would, using a computer-use agen
 * **No inbound ports.** FlowDesk connects out to the LangGraph server over a WebSocket and reconnects by itself.
 * **Works from the chat.** The chat shows FlowDesk's screen and steps live, and asks you there before FlowDesk
   saves anything or when it needs a value.
+* **Also from Langflow, over A2A.** Other agents, such as a deep agent in a Langflow playground using the A2A
+  Agent component, can send FlowDesk tasks at `/flowdesk/a2a` with a per-computer key, and get FlowDesk's
+  questions back to show the person. See [Use it from Langflow](integrations/langgraph/README.md#use-it-from-langflow-or-any-a2a-client).
 * **One admin page.** The LangGraph server serves `/flowdesk/`, where you pair computers and enter the model
   FlowDesk uses: any OpenAI-compatible endpoint (OpenAI, OpenRouter, vLLM, Ollama, LM Studio, ...).
 * **Controls first, the screen last.** FlowDesk reads the active window's controls through Windows UI
@@ -69,7 +72,7 @@ PC, the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 cd integrations/langgraph
 python -m venv .venv
 source .venv/bin/activate              # Windows: .venv\Scripts\activate
-pip install -e ".[example]" "langgraph-cli[inmem]"
+pip install -e ".[example,a2a]" "langgraph-cli[inmem]"
 cp .env.example .env                   # Windows: copy .env.example .env
 ```
 
@@ -335,7 +338,7 @@ and Linux support cannot change it unnoticed. The LangGraph package has its own 
 
 ```bash
 cd integrations/langgraph
-pip install -e ".[test,example]"
+pip install -e ".[test,example,a2a]"
 pytest
 ```
 

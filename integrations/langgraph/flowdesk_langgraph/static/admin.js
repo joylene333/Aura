@@ -103,7 +103,7 @@ async function loadComputers() {
     const installed = (s.installedApplications || []).length;
     const names = Object.keys(d.appNames || {}).length;
     const cells = [
-      d.name + (s.machineName ? ` (${s.machineName})` : ''),
+      d.name + (s.machineName ? ` (${s.machineName})` : '') + (d.hasA2aKey ? ' · A2A key' : ''),
       null,
       d.owner || 'shared',
       s.onlyListedApplications
@@ -125,6 +125,21 @@ async function loadComputers() {
     namesBtn.className = 'secondary'; namesBtn.textContent = 'Names';
     namesBtn.onclick = () => openNames(d);
     td.appendChild(namesBtn);
+    const a2aBtn = document.createElement('button');
+    a2aBtn.className = 'secondary'; a2aBtn.textContent = d.hasA2aKey ? 'New A2A key' : 'A2A key';
+    a2aBtn.title = 'The key A2A clients (such as Langflow) use to send this computer tasks';
+    a2aBtn.onclick = () => createA2aKey(d);
+    td.appendChild(a2aBtn);
+    if (d.hasA2aKey) {
+      const removeA2a = document.createElement('button');
+      removeA2a.className = 'danger'; removeA2a.textContent = 'Remove A2A key';
+      removeA2a.onclick = async () => {
+        if (!confirm(`Remove the A2A key of ${d.name}? A2A clients using it can no longer send it tasks.`)) return;
+        await api('DELETE', `devices/${encodeURIComponent(d.id)}/a2a-key`);
+        loadComputers();
+      };
+      td.appendChild(removeA2a);
+    }
     const btn = document.createElement('button');
     btn.className = 'danger'; btn.textContent = 'Unpair';
     btn.onclick = async () => {
@@ -139,6 +154,23 @@ async function loadComputers() {
   body.innerHTML = '';
   if (rows.length) rows.forEach(tr => body.appendChild(tr));
   else body.innerHTML = '<tr><td colspan="5" class="hint">No computers paired yet.</td></tr>';
+}
+
+async function createA2aKey(d) {
+  if (d.hasA2aKey && !confirm(`Replace the A2A key of ${d.name}? A2A clients using the old key stop working.`)) return;
+  const r = await api('POST', `devices/${encodeURIComponent(d.id)}/a2a-key`);
+  if (!r.ok) { message('pairMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
+  showKey('A2A key', d.name, r.data.a2aKey,
+    `A2A clients send it in the x-api-key header (or as a bearer token). Agent URL: ${new URL('a2a', location.href)}`);
+  loadComputers();
+}
+
+function showKey(kind, name, value, hint) {
+  $('newKeyKind').textContent = kind;
+  $('newKeyName').textContent = name;
+  $('newKeyValue').textContent = value;
+  $('newKeyHint').textContent = hint || '';
+  $('newKey').style.display = 'block';
 }
 
 // ---- application names ----
@@ -212,9 +244,7 @@ $('pairBtn').onclick = async () => {
   const r = await api('POST', 'devices', { name, owner: $('pcOwner').value.trim() || null });
   if (!r.ok) { message('pairMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
   message('pairMsg', '', true);
-  $('newKeyName').textContent = r.data.name;
-  $('newKeyValue').textContent = r.data.pairingKey;
-  $('newKey').style.display = 'block';
+  showKey('Pairing key', r.data.name, r.data.pairingKey, 'Paste it into FlowDesk on that PC (tray icon → Settings → Pairing key).');
   $('pcName').value = ''; $('pcOwner').value = '';
   loadComputers();
 };

@@ -39,6 +39,7 @@
     .dot.on { background: #1e9e4a; }
     #newKey { display: none; margin-top: 14px; padding: 12px; border-radius: 8px; background: #e7f6ec; font-size: 14px; }
     #newKey code { display: block; margin: 6px 0; padding: 8px; font-size: 13px; background: #fff; }
+    #newKey .hint { display: block; margin: 0 0 6px; overflow-wrap: anywhere; }
     #signin { max-width: 460px; }
     .hidden { display: none !important; }
     #pcs td button + button { margin-left: 6px; }
@@ -125,8 +126,9 @@
     </div>
     <span id="pairMsg" class="msg" role="status"></span>
     <div id="newKey">
-      <strong>Pairing key for <span id="newKeyName"></span></strong>. Copy it now: it is shown only once.
+      <strong><span id="newKeyKind">Pairing key</span> for <span id="newKeyName"></span></strong>. Copy it now: it is shown only once.
       <code id="newKeyValue"></code>
+      <span id="newKeyHint" class="hint"></span>
       <button id="copyKey" class="secondary">Copy</button>
     </div>
     <table>
