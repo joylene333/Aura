@@ -43,6 +43,8 @@ def test_the_agent_is_told_to_pass_flowdesks_questions_to_the_person_and_no_mode
     t = by_type["Agent"]["data"]["node"]["template"]
     prompt = t["system_prompt"]["value"]
     assert "Never answer FlowDesk's question yourself" in prompt and "exactly their reply" in prompt
+    # Langflow shows nothing between tool calls, so the agent passes on every step FlowDesk reports, with its pictures.
+    assert "every screenshot as an image" in prompt and "Do not shorten" in prompt and "live page link" in prompt
     assert t["model"]["value"] in ("", None, [])     # any provider: the person picks it in Langflow
     assert not t["api_key"]["value"]
 

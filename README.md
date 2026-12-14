@@ -141,19 +141,40 @@ In a new terminal, outside the server's folder (Langflow is large, so give it it
 python -m venv langflow-env
 source langflow-env/bin/activate       # Windows: langflow-env\Scripts\activate
 pip install langflow                   # or: uv pip install langflow
+```
+
+Langflow asks for a sign-in. Give it a user name and a password of your own (not `langflow`) before you start it.
+These last for that terminal window only:
+
+```bash
+# Windows Command Prompt
+set LANGFLOW_SUPERUSER=admin
+set LANGFLOW_SUPERUSER_PASSWORD=choose-a-password
+# Windows PowerShell
+$env:LANGFLOW_SUPERUSER="admin"; $env:LANGFLOW_SUPERUSER_PASSWORD="choose-a-password"
+# Mac / Linux
+export LANGFLOW_SUPERUSER=admin LANGFLOW_SUPERUSER_PASSWORD=choose-a-password
+
 langflow run
 ```
 
-Langflow opens on <http://localhost:7860>. Then:
+To keep them, put the two lines (`LANGFLOW_SUPERUSER=admin`, `LANGFLOW_SUPERUSER_PASSWORD=...`) in a file such as
+`langflow.env` and run `langflow run --env-file langflow.env`. Without them Langflow stops with
+"Username and password must be set".
 
-1. **Import the flow.** On the projects page, upload
-   [`integrations/langflow/flowdesk-flow.json`](integrations/langflow/flowdesk-flow.json) (the upload button next to
-   **New Flow**, or drag the file onto the page) and open **FlowDesk agent**.
-2. **Add the A2A key.** Open **Settings → Global Variables**, add a variable named `FLOWDESK_A2A_KEY`, type
-   **Credential**, with the key from step 2. The flow's A2A Agent reads it from there, so the key is never saved in
+Langflow opens on <http://localhost:7860>; sign in with that user name and password. Then:
+
+1. **Import the flow.** On Langflow's home page, click the upload icon (↑, "Upload a flow") beside **Projects** in the
+   left sidebar and pick [`integrations/langflow/flowdesk-flow.json`](integrations/langflow/flowdesk-flow.json), or drag
+   the file onto the list of flows. Then open **FlowDesk agent**.
+2. **Add the A2A key.** Open **Settings → Global Variables → Add New**, choose type **Credential**, name it
+   `FLOWDESK_A2A_KEY` and paste the key from step 2 as its value. The flow's A2A Agent reads it from there, so the key is never saved in
    the flow.
-3. **Pick the agent's model.** In the **Agent** node, choose any provider and model under **Language Model** and give
-   it its key. It must support tool calls. This is the agent's own model; FlowDesk uses the one from the admin page.
+3. **Pick the agent's model.** Open <http://localhost:7860/settings> (or your picture at the top right, then
+   **Settings**), go to **Model Providers**, click **+** next to any provider (OpenAI, Anthropic, Google, Ollama,
+   OpenRouter, an OpenAI-compatible server, ...) and enter its API key. Then, in the flow's **Agent** node, choose a
+   model under **Language Model**. It must support tool calls. This is the agent's own model; FlowDesk uses the one
+   from the admin page.
 4. If the FlowDesk server isn't on `localhost:2024`, change **Agent URL** in the **A2A Agent (FlowDesk)** node to
    `http://<server>:<port>/flowdesk/a2a`.
 
@@ -174,6 +195,16 @@ its summary. A long task answers "FlowDesk is still working" after 10 minutes; a
 
 *Captured from the Langflow Playground with the flow above, talking to `flowdesk-server` and the real FlowDesk host.
 The screen and the models were test stand-ins, so the "ERP" is a drawn form.*
+
+**See every step.** Each reply from FlowDesk also lists what it did since its last reply: every step's thinking and
+actions with a screenshot, and the answers it was given. The agent shows all of it in the Playground. Each reply
+ends with a link to the task's **live page**, a timeline of the whole task that updates itself as FlowDesk works.
+On the admin page, **Watch** beside a computer opens a live page that follows whatever task that computer is doing.
+Both links work for 24 hours.
+
+| Steps in the Playground | The live page |
+|---|---|
+| ![FlowDesk's steps and screenshots in the Langflow Playground](docs/images/langflow-steps.png) | ![FlowDesk's live task page](docs/images/flowdesk-task-page.png) |
 
 Good to know:
 

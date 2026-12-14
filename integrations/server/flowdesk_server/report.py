@@ -81,3 +81,112 @@ class TaskReport:
         elif kind == "error":
             self.status = "failed"
             self.summary = event.get("message")
+
+
+# ---- the whole conversation, in order ---------------------------------------------------------
+
+
+def in_order(events: list[dict]) -> list[tuple[int, dict]]:
+    """The events with their positions, each answer moved to right after its question. The answer is recorded once
+    FlowDesk has it, so FlowDesk's next events (even its result) can be stored before it."""
+    replies = {}
+    for index, event in enumerate(events):
+        if event.get("type") == "reply":
+            replies.setdefault((event.get("reply") or {}).get("requestId"), (index, event))
+    ordered = []
+    for index, event in enumerate(events):
+        if event.get("type") == "reply":
+            continue
+        ordered.append((index, event))
+        if event.get("type") == p.INPUT_REQUEST:
+            answer = replies.pop((event.get("request") or {}).get("requestId"), None)
+            if answer:
+                ordered.append(answer)
+    return ordered + sorted(replies.values(), key=lambda item: item[0])
+
+
+def timeline(events: list[dict]) -> list[dict]:
+    """Everything that passed between the caller and FlowDesk, in order: what was sent, each step (what FlowDesk's
+    model said, what it did, its screenshot), notes, questions, answers and the end. Each item keeps the position
+    (`index`) of the event it starts at; screenshots are given by id (`screenshotId`)."""
+    items: list[dict] = []
+    step_item: dict | None = None
+    for index, event in in_order(events):
+        kind = event.get("type")
+        at = event.get("at")
+        if kind == "dispatched":
+            items.append({"kind": "sent", "index": index, "at": at, "text": event.get("message") or "",
+                          "data": event.get("data"), "application": event.get("application")})
+            step_item = None
+        elif kind == p.PROGRESS:
+            progress = event.get("progress") or {}
+            number, message, pkind = int(progress.get("step") or 0), (progress.get("message") or "").strip(), progress.get("kind")
+            if pkind not in ("screenshot", "thought", "action", "warning"):
+                if message:
+                    items.append({"kind": "note", "index": index, "at": at, "text": message})
+                continue
+            if step_item is None or step_item["step"] != number:
+                step_item = {"kind": "step", "index": index, "at": at, "step": number, "thoughts": [], "actions": [],
+                             "screenshotId": None}
+                items.append(step_item)
+            step_item["last"] = index
+            if pkind == "screenshot":
+                step_item["screenshotId"] = progress.get("screenshotId") or step_item["screenshotId"]
+            elif message and pkind == "thought":
+                step_item["thoughts"].append(message)
+            elif message:
+                step_item["actions"].append(("⚠ " if pkind == "warning" else "") + message)
+        elif kind == p.INPUT_REQUEST:
+            request = event.get("request") or {}
+            items.append({"kind": "question", "index": index, "at": at, "questionKind": request.get("kind"),
+                          "prompt": request.get("prompt") or "", "screenshotId": request.get("screenshotId")})
+            step_item = None
+        elif kind == "reply":
+            reply = event.get("reply") or {}
+            items.append({"kind": "answer", "index": index, "at": at, "reply": reply.get("kind"), "text": reply.get("text")})
+            step_item = None
+        elif kind == p.RESULT:
+            result = event.get("result") or {}
+            items.append({"kind": "result", "index": index, "at": at, "outcome": result.get("outcome"),
+                          "summary": result.get("summary"), "stepsTaken": result.get("stepsTaken")})
+            step_item = None
+        elif kind == "error":
+            items.append({"kind": "error", "index": index, "at": at, "text": event.get("message") or ""})
+            step_item = None
+    return items
+
+
+_ANSWER_WORDS = {p.REPLY_APPROVED: "Approved", p.REPLY_REJECTED: "Not approved", p.REPLY_ANSWERED: "Answered",
+                 p.REPLY_DISMISSED: "Stopped the task"}
+
+
+def step_title(step: int) -> str:
+    return f"Step {step}" if step else "Before the first step"
+
+
+def answer_text(item: dict) -> str:
+    word = _ANSWER_WORDS.get(item.get("reply"), "Answered")
+    return f"{word}: {item['text']}" if item.get("text") else word
+
+
+def log_markdown(items: list[dict], config: FlowDeskConfig) -> str:
+    """The steps and answers in `items` as Markdown, each screenshot as an image."""
+    lines: list[str] = []
+    for item in items:
+        kind = item["kind"]
+        if kind == "step":
+            said = " ".join(item["thoughts"])
+            lines.append(f"**{step_title(item['step'])}**" + (f" — {said}" if said else ""))
+            lines.extend(f"- {action}" for action in item["actions"])
+            if item.get("screenshotId"):
+                lines.append(f"![{step_title(item['step'])}]({screenshot_url(config, item['screenshotId'])})")
+        elif kind == "note":
+            lines.append(f"*{item['text']}*")
+        elif kind == "question":
+            lines.append(f"**FlowDesk asked:** {item['prompt']}")
+        elif kind == "answer":
+            lines.append(f"**Answer sent to FlowDesk:** {answer_text(item)}")
+        else:
+            continue
+        lines.append("")
+    return "\n".join(lines).strip()

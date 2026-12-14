@@ -74,8 +74,8 @@ from .desktop_task import (
     reply_from_answer,
     start_task,
 )
-from .report import TaskReport
-from .screenshots import screenshot_url
+from .report import TaskReport, in_order, log_markdown, timeline
+from .screenshots import screenshot_url, task_page_url
 from .watchdog import dispatched_event
 
 logger = logging.getLogger("flowdesk_server")
@@ -184,7 +184,7 @@ def _question_text(request: dict, computer: str, screenshot: str | None) -> str:
                  + ("Reply yes to approve, or say what to do instead." if request.get("kind") == p.KIND_APPROVAL
                     else "Reply with the answer.")
                  + " Reply stop to end the task.")
-    return "\n".join(lines)
+    return "\n\n".join(lines)  # paragraphs, as Markdown chats (Langflow's) join single line breaks
 
 
 def _result_text(card: TaskReport) -> str:
@@ -201,7 +201,7 @@ def _result_text(card: TaskReport) -> str:
     parts.append(f"Steps taken: {steps}.")
     if card.latest_screenshot:
         parts.append(f"Last screenshot: {card.latest_screenshot}")
-    return "\n".join(parts)
+    return "\n\n".join(parts)
 
 
 def _terminal_state(event: dict) -> int:
@@ -216,32 +216,13 @@ def _terminal_state(event: dict) -> int:
     }.get(outcome, pb.TaskState.TASK_STATE_FAILED)
 
 
-def _in_order(events: list[dict]) -> list[tuple[int, dict]]:
-    """The events with their positions, each answer moved to right after its question. The answer is recorded once
-    FlowDesk has it, so FlowDesk's next events (even its result) can be stored before it."""
-    replies = {}
-    for index, event in enumerate(events):
-        if event.get("type") == "reply":
-            replies.setdefault((event.get("reply") or {}).get("requestId"), (index, event))
-    ordered = []
-    for index, event in enumerate(events):
-        if event.get("type") == "reply":
-            continue
-        ordered.append((index, event))
-        if event.get("type") == p.INPUT_REQUEST:
-            answer = replies.pop((event.get("request") or {}).get("requestId"), None)
-            if answer:
-                ordered.append(answer)
-    return ordered + sorted(replies.values(), key=lambda item: item[0])
-
-
 class TaskView:
     """A task's broker events, read the A2A way."""
 
     def __init__(self, task_id: str, events: list[dict]):
         self.task_id = task_id
         self.events = events
-        self.ordered = _in_order(events)
+        self.ordered = in_order(events)
         sent = dispatched_event(events)
         self.context_id = sent.get("contextId") or task_id
         self.computer = sent.get("computer") or "the computer"
@@ -261,12 +242,13 @@ class TaskView:
         if shot:
             parts.append(pb.Part(url=shot, media_type="image/jpeg", filename="screenshot.jpg"))
         parts.append(new_data_part({"taskId": self.task_id, "state": "input-required", "kind": request.get("kind"),
-                                    "prompt": request.get("prompt"), "requestId": request.get("requestId")}))
+                                    "prompt": request.get("prompt"), "requestId": request.get("requestId"),
+                                    "taskPage": task_page_url(get_config(), self.task_id)}))
         return self._message(index, pb.Role.ROLE_AGENT, parts)
 
     def result_artifact(self) -> "pb.Artifact":
         data = {"outcome": self.card.outcome, "summary": self.card.summary, "stepsTaken": self.card.steps_taken,
-                "screenshot": self.card.latest_screenshot}
+                "screenshot": self.card.latest_screenshot, "taskPage": task_page_url(get_config(), self.task_id)}
         return pb.Artifact(artifact_id=f"{self.task_id}-result", name="result",
                            parts=[new_text_part(_result_text(self.card)), new_data_part(data)])
 
@@ -512,7 +494,8 @@ class FlowDeskRequestHandler(RequestHandler):
             "metadata": {"via": VIA_A2A, "contextId": context_id},
         }
         await start_task(broker, get_config(), device_id, status, request,
-                         {"via": VIA_A2A, "contextId": context_id, "message": text, "messageId": message.message_id})
+                         {"via": VIA_A2A, "contextId": context_id, "message": text, "messageId": message.message_id,
+                          "data": request["data"], "application": request["application"]})
         await broker.set_value(_current_key(device_id), task_id)
         logger.info("A2A task %s sent to %s", task_id, name)
         return _Sent("started", task_id, 0)
@@ -531,7 +514,33 @@ class FlowDeskRequestHandler(RequestHandler):
 
     # -- A2A methods -----------------------------------------------------------------------
 
+    async def _with_log(self, broker: Broker, view: TaskView, reply, asking: int | None = None):
+        """A blocking reply with what FlowDesk did since the caller's previous reply added: each step with its
+        screenshot, and the answers given, then the link to the task's live page. Such callers (Langflow) see
+        nothing of the task between replies. `asking` is the position of the question the reply itself asks."""
+        key = f"a2a-logged:{view.task_id}"
+        start = int(await broker.get_value(key) or 0)
+        items = [item for item in timeline(view.events)
+                 if item.get("last", item["index"]) >= start and item["index"] != asking
+                 and item["kind"] in ("step", "note", "question", "answer")]
+        await broker.set_value(key, str(len(view.events)))
+        log = log_markdown(items, get_config())
+        # A paragraph of its own after the reply's text, which clients join to this part with one line break.
+        text = (f"\nWhat FlowDesk did{' since the last update' if start else ''}:\n\n{log}\n\n" if log else "\n")
+        text += f"Every step, live: {task_page_url(get_config(), view.task_id)}"
+        parts = reply.artifacts[0].parts if isinstance(reply, pb.Task) and reply.artifacts else reply.parts
+        parts.append(new_text_part(text))
+        return reply
+
     async def on_message_send(self, params, context):
+        reply = await self._blocking_reply(params, context)
+        if params.configuration.return_immediately or not isinstance(reply, tuple):
+            return reply[0] if isinstance(reply, tuple) else reply
+        reply, view, asking = reply
+        return await self._with_log(get_broker(), view, reply, asking)
+
+    async def _blocking_reply(self, params, context):
+        """The reply to SendMessage, with the task's view (and the question's position) for the step log."""
         broker = get_broker()
         device_id = self._device(context)
         sent = await self._send(params, context)
@@ -542,7 +551,7 @@ class FlowDeskRequestHandler(RequestHandler):
             if view.finished:
                 await self._mark_delivered(broker, view.task_id)
                 if not params.configuration.return_immediately:
-                    return _ended(view.task(self._history_length(params)))
+                    return _ended(view.task(self._history_length(params))), view, None
             return view.task(self._history_length(params))
 
         deadline = time.monotonic() + (CANCEL_WAIT_SECONDS if sent.kind == "stopped" else wait_seconds())
@@ -552,16 +561,16 @@ class FlowDeskRequestHandler(RequestHandler):
             if event is not None and event.get("type") in (p.INPUT_REQUEST, p.RESULT, "error"):
                 view = await self._view(broker, view.task_id, device_id)
                 if event.get("type") == p.INPUT_REQUEST:
-                    return view.question_message(index, event)
+                    return view.question_message(index, event), view, index
                 await self._mark_delivered(broker, view.task_id)
-                return _ended(view.task(self._history_length(params)))
+                return _ended(view.task(self._history_length(params))), view, None
             if time.monotonic() > deadline:
                 break
         view = await self._view(broker, view.task_id, device_id)
         if view.finished:
             await self._mark_delivered(broker, view.task_id)
-            return _ended(view.task(self._history_length(params)))
-        return self._still_working(view, sent.note)
+            return _ended(view.task(self._history_length(params))), view, None
+        return self._still_working(view, sent.note), view, None
 
     def _still_working(self, view: TaskView, note: str = ""):
         steps = view.card.steps
@@ -569,13 +578,14 @@ class FlowDeskRequestHandler(RequestHandler):
         doing = ""
         if last and (last["actions"] or last["thoughts"]):
             doing = f" Last step ({last['step']}): {(last['actions'] or last['thoughts'])[-1]}"
-        text = (f"{note}FlowDesk is still working on {view.computer}.{doing}\n"
+        text = (f"{note}FlowDesk is still working on {view.computer}.{doing}\n\n"
                 "Send another message to check on it again, or stop to end it.")
         if view.card.latest_screenshot:
-            text += f"\nLatest screenshot: {view.card.latest_screenshot}"
+            text += f"\n\nLatest screenshot: {view.card.latest_screenshot}"
         return pb.Message(message_id=uuid.uuid4().hex, role=pb.Role.ROLE_AGENT, task_id=view.task_id,
                           context_id=view.context_id,
-                          parts=[new_text_part(text), new_data_part({"taskId": view.task_id, "state": "working"})])
+                          parts=[new_text_part(text), new_data_part({"taskId": view.task_id, "state": "working",
+                                                                     "taskPage": task_page_url(get_config(), view.task_id)})])
 
     @staticmethod
     def _history_length(params) -> int | None:
