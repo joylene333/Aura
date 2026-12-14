@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 
 namespace FlowDesk.Agent.Tests;
 
-/// <summary>A minimal server speaking <see cref="AgentSocketProtocol"/>, standing in for the LangGraph server.</summary>
+/// <summary>A minimal server speaking <see cref="AgentSocketProtocol"/>, standing in for the FlowDesk server.</summary>
 internal sealed class FakeSocketServer : IAsyncDisposable
 {
     private readonly WebApplication _app;

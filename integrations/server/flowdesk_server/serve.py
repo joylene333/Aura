@@ -1,0 +1,55 @@
+"""Runs the FlowDesk server:
+
+    flowdesk-server                       # http://127.0.0.1:2024, settings from .env and the environment
+    flowdesk-server --host 0.0.0.0        # reachable from other computers on the network
+    flowdesk-server --port 2025 --env-file prod.env
+
+FlowDesk computers connect to /flowdesk/ws, the admin page is at /flowdesk/, and A2A clients (Langflow's A2A Agent
+component) send tasks to /flowdesk/a2a.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="flowdesk-server", description="Run the FlowDesk server.")
+    parser.add_argument("--host", default=None, help="Address to listen on (FLOWDESK_HOST, default 127.0.0.1). "
+                                                     "Use 0.0.0.0 to accept other computers.")
+    parser.add_argument("--port", type=int, default=None, help="Port (FLOWDESK_PORT, default 2024).")
+    parser.add_argument("--env-file", default=".env", help="Settings file read before starting, if it exists (default .env).")
+    parser.add_argument("--log-level", default="info", choices=["debug", "info", "warning", "error"])
+    args = parser.parse_args(argv)
+
+    if args.env_file and os.path.isfile(args.env_file):
+        from dotenv import load_dotenv
+
+        load_dotenv(args.env_file, override=False)  # the real environment wins
+
+    host = args.host or os.getenv("FLOWDESK_HOST") or "127.0.0.1"
+    port = args.port or int(os.getenv("FLOWDESK_PORT") or 2024)
+
+    logging.basicConfig(level=args.log_level.upper(), format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    import uvicorn
+
+    from .config import get_config
+    from .server import app
+
+    config = get_config()
+    shown = "localhost" if host in ("127.0.0.1", "0.0.0.0", "::") else host
+    print(f"FlowDesk server on http://{shown}:{port}\n"
+          f"  Admin page:  http://{shown}:{port}/flowdesk/\n"
+          f"  A2A agent:   http://{shown}:{port}/flowdesk/a2a\n"
+          f"  Pairing keys point FlowDesk at {config.socket_url()}"
+          + ("" if config.admin_token else "\n  FLOWDESK_ADMIN_TOKEN is not set: the admin page is off (use flowdesk-devices)."),
+          flush=True)
+    uvicorn.run(app, host=host, port=port, log_level=args.log_level, ws_ping_interval=20, ws_ping_timeout=20)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

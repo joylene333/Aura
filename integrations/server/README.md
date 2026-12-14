@@ -1,0 +1,159 @@
+# FlowDesk server
+
+The server side of FlowDesk. FlowDesk on each computer connects **out** to it over a WebSocket, and agents send
+FlowDesk tasks through it over [A2A](https://a2a-protocol.org). The test setup is a Langflow agent with the
+**A2A Agent** component as its tool ([`../langflow/flowdesk-flow.json`](../langflow/flowdesk-flow.json)), but any
+A2A client works.
+
+It serves:
+
+* `/flowdesk/` — the admin page: pair computers, give each one an A2A key, enter the model FlowDesk uses, and map
+  application names.
+* `/flowdesk/a2a` — the A2A endpoint (A2A 1.0 and 0.3, on the official `a2a-sdk`). Its agent card is at
+  `/flowdesk/a2a/.well-known/agent-card.json`.
+* `/flowdesk/ws` — where FlowDesk connects with its device token.
+* `/flowdesk/screenshots/...` — signed links to FlowDesk's screen, kept for 24 hours.
+
+```
+ Langflow agent ── A2A Agent tool ──HTTP (x-api-key)──▶ FlowDesk server ◀──WebSocket (device token)── FlowDesk
+ (Playground)                                          /flowdesk/a2a        /flowdesk/ws              (Windows, Mac
+       ▲  question + screenshot link ◀──────────────── task.input_request ◀────────────────────────── or Linux)
+       └─ the person's answer ────────────────────────▶ task.reply ─────────────────────────────────▶
+          FlowDesk's summary ◀───────────────────────── task.result ◀────────────────────────────────
+```
+
+## Run it
+
+Python 3.11 or later, on Windows, macOS or Linux:
+
+```bash
+cd integrations/server
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e .
+cp .env.example .env               # Windows: copy .env.example .env
+```
+
+Set `FLOWDESK_ADMIN_TOKEN` in `.env` to any long random string (your password for the admin page), then:
+
+```bash
+flowdesk-server
+```
+
+It prints the admin page (<http://localhost:2024/flowdesk/>) and the A2A agent URL
+(`http://localhost:2024/flowdesk/a2a`). Options: `--host` (default `127.0.0.1`, this computer only; `0.0.0.0` lets
+other computers connect), `--port` (default `2024`), `--env-file` (default `.env`) and `--log-level`. `FLOWDESK_HOST`
+and `FLOWDESK_PORT` do the same. Settings already in the environment win over the `.env` file.
+
+`flowdesk-server` is a plain [Starlette](https://www.starlette.io) app run with uvicorn. To host it another way,
+serve `flowdesk_server.server:app`, or call `include_flowdesk_routes(app)` on your own Starlette app.
+
+## Pair a computer and give it an A2A key
+
+On the admin page, sign in with `FLOWDESK_ADMIN_TOKEN`, then:
+
+1. **Model FlowDesk uses:** the OpenAI-compatible base URL, model and key FlowDesk drives the computer with (it
+   must accept images and tool calls), then **Save**. OpenAI, Azure OpenAI and Anthropic go in `FLOWDESK_LLM_*`. It is kept in the server's memory and sent to FlowDesk with each task over the
+   authenticated socket. It is never put in A2A messages and never shown again. After a restart enter it again, or
+   set `FLOWDESK_LLM_*` in `.env`.
+2. **Computers:** type a name, click **Create pairing key**, and paste the key into FlowDesk (tray icon, Settings,
+   Pairing key). The key is shown once.
+3. On that computer's row, press **A2A key**. The key is shown once and belongs to that one computer. **New A2A key**
+   replaces it; **Remove A2A key** turns A2A off for that computer. The server keeps only hashes of pairing tokens
+   and A2A keys.
+4. **Names** (optional): map what people call an application to what the computer has installed
+   (`ERP = LegacyERP Client 7`), or to the full path of a program the menu doesn't list
+   (`Billing = C:\Apps\Billing\billing.exe`, `/Applications/Billing.app`, `/opt/billing/billing`). FlowDesk checks a
+   path on the computer before opening it, and never opens command shells or system tools.
+
+The same from a shell:
+
+```bash
+flowdesk-devices pair "Front desk PC"     # prints the pairing key
+flowdesk-devices list
+flowdesk-devices a2a-key <id>             # prints the A2A key; --revoke removes it
+flowdesk-devices revoke <id>              # unpairs and disconnects
+```
+
+Or the API, with `Authorization: Bearer $FLOWDESK_ADMIN_TOKEN`: `POST /flowdesk/devices {"name": "..."}` returns
+`pairingKey`; `GET /flowdesk/devices` lists computers and which are online; `DELETE /flowdesk/devices/{id}` unpairs;
+`POST` and `DELETE /flowdesk/devices/{id}/a2a-key` create and remove the A2A key; `GET`, `PUT` and
+`DELETE /flowdesk/llm` read, set and remove the model (never returning its key).
+
+## Use it from Langflow
+
+The repository's main [README](../../README.md#run-it) walks through it step by step. In short: import
+[`../langflow/flowdesk-flow.json`](../langflow/flowdesk-flow.json), add the computer's A2A key as a Langflow global
+variable named `FLOWDESK_A2A_KEY` (type Credential), choose the Agent's model (any provider), and chat in the
+Playground.
+
+To build the flow yourself instead: add the **A2A Agent** component with **Agent URL**
+`http://<server>:2024/flowdesk/a2a`, **API key** the computer's A2A key (sent in the `x-api-key` header) and
+**Timeout** above `FLOWDESK_A2A_WAIT_SECONDS` (600 by default), for example 900. Switch it to **Tool mode**, connect
+it to an Agent's **Tools**, and tell the agent in its instructions to show FlowDesk's questions to the person and pass
+their answer back word for word.
+
+**How a conversation goes.** Langflow sends one message per turn, without a task id. The server ties each message
+to the computer's current A2A task:
+
+* The first message starts a task. The reply comes back when FlowDesk **asks something** (a message that starts
+  "FlowDesk on PC asks for approval: ..." with a link to the current screen), when it **finishes** (FlowDesk's
+  summary), when it **stops or can't start** (and why, for example "FlowDesk on PC is not connected"), or after
+  `FLOWDESK_A2A_WAIT_SECONDS` with "FlowDesk is still working ... Last step: ...".
+* While FlowDesk waits, **the next message is the answer**: `yes` approves, other text rejects with that note (or
+  answers a question), `stop` ends the task.
+* While FlowDesk works, any message checks on it (it does not start a new task), and `stop` stops it.
+
+A blocking call gets a completed task, or a message for every other ending, so the agent can tell the person what
+happened instead of reporting a failed tool call. Clients that keep the task id, and streaming clients
+(`SendStreamingMessage`), get every step and screenshot link as a status update, and the task's real state. The
+endpoint speaks A2A 1.0 (`SendMessage`, `SendStreamingMessage`, `GetTask`, `CancelTask`, `SubscribeToTask`) and the
+0.3 method names (`message/send`, `message/stream`, `tasks/get`, ...). A data part in the first message is passed to
+FlowDesk as the task's data (`application` names the app).
+
+## Settings
+
+See `.env.example`.
+
+| Variable | What it is |
+|---|---|
+| `FLOWDESK_ADMIN_TOKEN` | Your password for the admin page and its APIs. Empty turns them off. |
+| `FLOWDESK_HOST`, `FLOWDESK_PORT` | Where `flowdesk-server` listens. Default `127.0.0.1` and `2024`. |
+| `FLOWDESK_PUBLIC_URL` | The server's address **as people and FlowDesk reach it**. Screenshot links and pairing keys use it, so set it to an address the person using Langflow can open, e.g. `http://192.168.1.20:2024`. |
+| `FLOWDESK_DEVICE_URL` | Where FlowDesk connects, if different from `FLOWDESK_PUBLIC_URL`. |
+| `FLOWDESK_A2A_URL` | The public A2A endpoint URL for the agent card, behind a proxy. By default it comes from the request. |
+| `FLOWDESK_A2A_WAIT_SECONDS` | How long a call waits for FlowDesk before answering "still working". Default 600; keep it below the client's timeout. |
+| `FLOWDESK_A2A_REQUIRE_APPROVAL` | `false` stops FlowDesk asking before it saves, submits or deletes. Questions about missing values still come. Default on. |
+| `FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_MODEL`, `FLOWDESK_LLM_API_KEY`, `FLOWDESK_LLM_ENDPOINT` | The model FlowDesk uses, if not entered on the admin page (which wins): `openai-compatible` (any OpenAI-compatible server; set the endpoint to its base URL; the key may be empty for a local one), `openai`, `azure-openai` or `anthropic`. |
+| `FLOWDESK_SIGNING_KEY` | A long random string that signs screenshot links. Required with more than one server process. |
+| `FLOWDESK_DEVICE_STORE` | JSON file of paired computers (hashes only). Default `.flowdesk/devices.json`. |
+| `FLOWDESK_REDIS_URL` | A `redis://` URL to share connections, task events and screenshots between processes (`pip install -e ".[redis]"`). Without it everything is kept in memory. |
+
+## Good to know
+
+* **Nothing is answered for the person.** FlowDesk's question tells the agent not to answer it, and so do the
+  instructions in the shipped flow, but whether the agent obeys is up to its model. Pick a model that follows
+  instructions, and keep `FLOWDESK_A2A_REQUIRE_APPROVAL` on.
+* **One task per computer.** A new request while FlowDesk waits for an answer is told what it is waiting for;
+  while it works, a message checks on it. A task the server no longer knows (it restarted mid-task) is stopped on
+  the computer, so FlowDesk never keeps working for nobody, and a new task can start.
+* **If FlowDesk drops off the network,** it reconnects and carries on, and its questions are re-sent. A task gives
+  up after 10 minutes without the computer, and FlowDesk gives up on an unanswered question after 30 minutes.
+  `stop` ends a task at once.
+* **The person at the computer can always take over:** moving the mouse, or FlowDesk's Stop button, stops the task.
+* **Langflow's SSRF protection** blocks private network addresses. If Langflow refuses the server's address, add its
+  host to `LANGFLOW_SSRF_ALLOWED_HOSTS` where Langflow runs.
+
+## Tests
+
+```bash
+pip install -e ".[test]"
+pytest
+```
+
+They cover the WebSocket route and pairing, the admin page and model settings, the `flowdesk-server` command, the
+watchdog, and the A2A endpoint with the official A2A client (blocking, streaming, 0.3, questions, stop, busy and
+offline computers). `test_langflow_flow.py` checks the shipped Langflow flow, and `test_langflow_client.py` runs
+Langflow's own A2A Agent component, with the flow's settings, against the server when `lfx` is installed. The Redis
+broker is tested against a real `redis-server` when one is installed. In the .NET tests, `LiveServerTests` runs the
+real FlowDesk host against a running server when `FLOWDESK_LIVE_URL` and `FLOWDESK_LIVE_TOKEN` are set.

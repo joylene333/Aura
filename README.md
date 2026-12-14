@@ -2,20 +2,22 @@
 
 FlowDesk is a Windows tray app (and, in preview, a Mac menu bar app and a Linux tray app; see [FlowDesk on a Mac](#flowdesk-on-a-mac)
 and [FlowDesk on Linux](#flowdesk-on-linux)) that lets an AI agent operate desktop software that has no API, such as a
-legacy ERP. The agent runs on a LangGraph server and you talk to it in Agent Chat UI. It does the thinking
-and gathers the data. When a job needs the desktop, it sends FlowDesk the instructions and the data, and
-FlowDesk works the application the way a person would, using a computer-use agent built on
-[Microsoft Agent Framework](https://learn.microsoft.com/agent-framework/), while the chat shows each step.
+legacy ERP. You talk to an agent (in the test setup, a Langflow agent in its Playground, with any model provider).
+It does the thinking and gathers the data. When a job needs the desktop, it sends FlowDesk the instructions and the
+data over [A2A](https://a2a-protocol.org) through the FlowDesk server, and FlowDesk works the application the way a
+person would, using a computer-use agent built on
+[Microsoft Agent Framework](https://learn.microsoft.com/agent-framework/).
 
 * **Lives in the system tray.** Click the icon to see what it's doing; otherwise it stays out of the way.
-* **No inbound ports.** FlowDesk connects out to the LangGraph server over a WebSocket and reconnects by itself.
-* **Works from the chat.** The chat shows FlowDesk's screen and steps live, and asks you there before FlowDesk
-  saves anything or when it needs a value.
-* **Also from Langflow, over A2A.** Other agents, such as a deep agent in a Langflow playground using the A2A
-  Agent component, can send FlowDesk tasks at `/flowdesk/a2a` with a per-computer key, and get FlowDesk's
-  questions back to show the person. See [Use it from Langflow](integrations/langgraph/README.md#use-it-from-langflow-or-any-a2a-client).
-* **One admin page.** The LangGraph server serves `/flowdesk/`, where you pair computers and enter the model
-  FlowDesk uses: any OpenAI-compatible endpoint (OpenAI, OpenRouter, vLLM, Ollama, LM Studio, ...).
+* **No inbound ports.** FlowDesk connects out to the FlowDesk server over a WebSocket and reconnects by itself.
+* **Any agent that speaks A2A.** Agents send FlowDesk tasks at the server's `/flowdesk/a2a` with a per-computer key.
+  The repository ships a ready-made Langflow flow ([`integrations/langflow`](integrations/langflow/flowdesk-flow.json))
+  whose agent has FlowDesk as a tool.
+* **Asks the person, never guesses.** Before FlowDesk saves anything, or when it needs a value, its question comes
+  back to the chat with a picture of its screen, and the person's answer goes back to FlowDesk.
+* **One admin page.** The FlowDesk server serves `/flowdesk/`, where you pair computers, give each an A2A key, and
+  enter the model FlowDesk uses: any OpenAI-compatible endpoint (OpenAI, OpenRouter, vLLM, Ollama, LM Studio, ...).
+  OpenAI, Azure OpenAI and Anthropic can be set in the server's environment.
 * **Controls first, the screen last.** FlowDesk reads the active window's controls through Windows UI
   Automation and fills fields, ticks boxes, picks drop-down entries and presses buttons by reference.
   Only where an application doesn't expose a control does it fall back to clicking and typing on the
@@ -44,10 +46,10 @@ FlowDesk works the application the way a person would, using a computer-use agen
 * **Optional task recordings.** Turn on recordings to keep each task's screenshots and steps on the PC
   for 7 days, for audits and troubleshooting.
 * **You stay in control.** Move the mouse and FlowDesk stops at once. There's also a Stop button, and
-  cancelling the run in the chat stops FlowDesk too.
+  replying `stop` in the chat stops FlowDesk too.
 * **You can see when FlowDesk is in charge.** While a task runs, a green (or blue) frame goes around the screen
   with a tab at the top saying "FlowDesk is controlling this computer", much like the border a meeting app
-  draws when you share your screen. It turns amber when FlowDesk is waiting for an answer in the chat. The
+  draws when you share your screen. It turns amber when FlowDesk is waiting for an answer from the chat. The
   frame lets clicks through and stays out of FlowDesk's own screenshots. You can turn it off or change its
   colour in Settings.
 
@@ -59,69 +61,56 @@ in its own Windows VM or user account with only the ERP.
 
 ## Run it
 
-You need three things running: the **LangGraph server** (the agent and FlowDesk's admin page), **Agent Chat
-UI** (the chat in your browser) and **FlowDesk** on a Windows PC. The server and the chat can run on the same
-Windows PC as FlowDesk, or on another machine FlowDesk can reach.
+You need three things running: the **FlowDesk server** (FlowDesk's admin page and A2A endpoint), **Langflow** (the
+agent and the chat in your browser) and **FlowDesk** on the computer it should work on. The server and Langflow can
+run on that same computer, or on another machine FlowDesk can reach. Every step works on Windows, macOS and Linux.
 
-Prerequisites: Python 3.11+, Node.js 20+ (LangGraph uses it to build the chat card) and, on the Windows
-PC, the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+Prerequisites: Python 3.11+ for the server, Python 3.10–3.13 for Langflow, and the
+[.NET 10 SDK](https://dotnet.microsoft.com/download) to run FlowDesk from source.
 
-### 1. Start the LangGraph server
+### 1. Start the FlowDesk server
 
 ```bash
-cd integrations/langgraph
+cd integrations/server
 python -m venv .venv
 source .venv/bin/activate              # Windows: .venv\Scripts\activate
-pip install -e ".[example,a2a]" "langgraph-cli[inmem]"
+pip install -e .
 cp .env.example .env                   # Windows: copy .env.example .env
 ```
 
-Edit `.env`:
-
-```ini
-# The chat agent's own model, here an OpenAI-compatible server
-AGENT_BASE_URL=https://api.openai.com/v1
-AGENT_MODEL=gpt-4.1
-AGENT_API_KEY=sk-...
-
-# Any long random string: your password for the admin page
-FLOWDESK_ADMIN_TOKEN=change-me-to-something-long
-```
-
-Then start it:
+Set `FLOWDESK_ADMIN_TOKEN` in `.env` to any long random string: your password for the admin page. Then:
 
 ```bash
-langgraph dev               # on Windows: langgraph dev --no-reload
+flowdesk-server
 ```
 
-On Windows, always add `--no-reload`. Auto-reload makes the server use an event loop that can't start
-Node.js, which LangGraph needs to build the chat card, and startup fails with `NotImplementedError`. Without
-auto-reload, restart the server yourself after changing Python code.
+It serves on <http://localhost:2024> and prints the admin page and the A2A agent URL. If that port is taken, run
+`flowdesk-server --port 2030` and set `FLOWDESK_PUBLIC_URL=http://localhost:2030` in `.env`. To let a computer
+elsewhere on the network connect, run `flowdesk-server --host 0.0.0.0` and set
+`FLOWDESK_PUBLIC_URL=http://<this machine's IP>:2024`. See [integrations/server](integrations/server/README.md)
+for every setting.
 
-It serves on <http://localhost:2024>. If that port is taken it picks another and prints it; then set
-`FLOWDESK_PUBLIC_URL` in `.env` to that address and restart. To let a PC elsewhere on the network connect,
-run `langgraph dev --host 0.0.0.0` and set `FLOWDESK_PUBLIC_URL=http://<this machine's IP>:2024`.
-
-### 2. Enter FlowDesk's model and pair the PC
+### 2. Enter FlowDesk's model, pair the computer and get its A2A key
 
 Open <http://localhost:2024/flowdesk/> and sign in with your `FLOWDESK_ADMIN_TOKEN`.
 
-* **Model FlowDesk uses:** enter the OpenAI-compatible base URL, model and API key, then **Save**. The model
-  must accept images and tool calls. `localhost` here means the PC running FlowDesk, because FlowDesk calls
-  the model itself. This is kept in the server's memory, so after restarting the server enter it again,
-  or put it in `.env` as `FLOWDESK_LLM_PROVIDER=openai-compatible`, `FLOWDESK_LLM_ENDPOINT`, `FLOWDESK_LLM_MODEL` and
-  `FLOWDESK_LLM_API_KEY`.
+* **Model FlowDesk uses:** enter the OpenAI-compatible base URL, model and API key, then **Save**. The model must accept images and
+  tool calls. `localhost` here means the computer running FlowDesk, because FlowDesk
+  calls the model itself. This is kept in the server's memory, so after restarting the server enter it again, or put
+  it in `.env` as `FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_ENDPOINT`, `FLOWDESK_LLM_MODEL` and `FLOWDESK_LLM_API_KEY`.
 * **Computers:** type a name and click **Create pairing key**. Copy the key; it is shown only once.
+* Once the computer is paired, press **A2A key** on its row and copy that key too. It is also shown only once, and
+  lets an agent send tasks to that one computer.
 
-### 3. Start FlowDesk on the Windows PC
+### 3. Start FlowDesk
 
-```powershell
-dotnet run --project src\FlowDesk
+```bash
+dotnet run --project src/FlowDesk
 ```
 
-On first run the Settings tab opens. Paste the pairing key and click **Save and connect**: the badge
-turns green and the admin page shows the computer as online, with the number of applications FlowDesk found
-installed.
+(Or the app you built for a [Mac](#flowdesk-on-a-mac) or [Linux](#flowdesk-on-linux).) On first run the Settings tab
+opens. Paste the pairing key and click **Save and connect**: the badge turns green and the admin page shows the
+computer as online, with the number of applications FlowDesk found installed.
 
 **Applications.** FlowDesk opens what is in the PC's Start menu by name ("Excel", "Notepad", "Tally Prime"),
 brings its window to the front, and switches to it instead of starting a second copy if it is already
@@ -144,25 +133,59 @@ Command shells, script hosts and system tools (Command Prompt, PowerShell, Termi
 Manager…) are never opened by name. Applications that start through a launcher or updater are handled:
 FlowDesk follows the window that appears after it starts them.
 
-### 4. Start Agent Chat UI and send a task
+### 4. Start Langflow and import the FlowDesk flow
+
+In a new terminal, outside the server's folder (Langflow is large, so give it its own environment):
 
 ```bash
-git clone https://github.com/langchain-ai/agent-chat-ui
-cd agent-chat-ui
-npm install
-NEXT_PUBLIC_API_URL=http://localhost:2024 NEXT_PUBLIC_ASSISTANT_ID=agent npm run dev
-# Windows PowerShell: $env:NEXT_PUBLIC_API_URL="http://localhost:2024"; $env:NEXT_PUBLIC_ASSISTANT_ID="agent"; npm run dev
+python -m venv langflow-env
+source langflow-env/bin/activate       # Windows: langflow-env\Scripts\activate
+pip install langflow                   # or: uv pip install langflow
+langflow run
 ```
 
-Open <http://localhost:3000> and ask, for example: *"Open Notepad and type these customers, one per line:
-Ada Lovelace, ada@example.com; Alan Turing, alan@example.com. Don't save."* Hands off the mouse while FlowDesk
-works. The chat shows a live card with FlowDesk's screen and steps, and asks you before anything is saved.
+Langflow opens on <http://localhost:7860>. Then:
 
-![FlowDesk's live card in Agent Chat UI](docs/images/langgraph-live-card.png)
+1. **Import the flow.** On the projects page, upload
+   [`integrations/langflow/flowdesk-flow.json`](integrations/langflow/flowdesk-flow.json) (the upload button next to
+   **New Flow**, or drag the file onto the page) and open **FlowDesk agent**.
+2. **Add the A2A key.** Open **Settings → Global Variables**, add a variable named `FLOWDESK_A2A_KEY`, type
+   **Credential**, with the key from step 2. The flow's A2A Agent reads it from there, so the key is never saved in
+   the flow.
+3. **Pick the agent's model.** In the **Agent** node, choose any provider and model under **Language Model** and give
+   it its key. It must support tool calls. This is the agent's own model; FlowDesk uses the one from the admin page.
+4. If the FlowDesk server isn't on `localhost:2024`, change **Agent URL** in the **A2A Agent (FlowDesk)** node to
+   `http://<server>:<port>/flowdesk/a2a`.
 
-To use your own agent instead of the example, see
-[`integrations/langgraph/README.md`](integrations/langgraph/README.md): add `FlowDeskMiddleware()` to it
-and two lines to `langgraph.json`.
+![The FlowDesk flow in Langflow](docs/images/langflow-flow.png)
+
+### 5. Send a task
+
+Open **Playground** and ask, for example: *"Open Notepad and type these customers, one per line: Ada Lovelace,
+ada@example.com; Alan Turing, alan@example.com. Don't save."* Hands off the mouse while FlowDesk works.
+
+When FlowDesk needs a go-ahead before saving, or a value it doesn't have, the agent shows its question with a picture
+of FlowDesk's screen. Reply `yes`, say what to do instead, or reply `stop`. When FlowDesk finishes, the agent shows
+its summary. A long task answers "FlowDesk is still working" after 10 minutes; any message then checks on it.
+
+| FlowDesk asks before saving | Finished |
+|---|---|
+| ![FlowDesk's question in the Langflow Playground](docs/images/langflow-question.png) | ![FlowDesk's summary](docs/images/langflow-done.png) |
+
+*Captured from the Langflow Playground with the flow above, talking to `flowdesk-server` and the real FlowDesk host.
+The screen and the models were test stand-ins, so the "ERP" is a drawn form.*
+
+Good to know:
+
+* **The agent should never answer FlowDesk's questions itself.** The flow's instructions and FlowDesk's question both
+  say so, but it is up to the agent's model to obey. Use a model that follows instructions well.
+* **Screenshot links** use `FLOWDESK_PUBLIC_URL`, so set it to an address the person using Langflow can open.
+* **Langflow refuses private addresses** other than localhost (its SSRF protection). If Langflow runs in Docker or
+  calls the server by a private IP, set `LANGFLOW_SSRF_ALLOWED_HOSTS` to the server's host before `langflow run`.
+* **Timeouts.** The flow's A2A Agent waits up to 900 seconds; keep the server's `FLOWDESK_A2A_WAIT_SECONDS` (600)
+  below that.
+* **Any other A2A client works too:** point it at `http://<server>:2024/flowdesk/a2a` with the computer's A2A key in
+  the `x-api-key` header. See [integrations/server](integrations/server/README.md#use-it-from-langflow).
 
 ## FlowDesk on a Mac
 
@@ -263,16 +286,16 @@ normally have; on a minimal system, `sudo apt install libxtst6 libxrandr2 libxre
 FlowDesk was called Aura. Everything set up under the old name keeps working, so you can upgrade
 without pairing computers again:
 
-1. **Update the LangGraph server first.** It still accepts computers on the old address (`/aura/ws`),
+1. **Update the FlowDesk server first.** It still accepts computers on the old address (`/aura/ws`),
    reads `AURA_*` environment variables when the `FLOWDESK_*` one is not set (and logs a warning),
    keeps using `.aura/devices.json` until there is a `.flowdesk/devices.json`, and sends `/aura/` to the
    new admin page `/flowdesk/`. Pairing keys and tokens issued before the rename stay valid.
 2. **Then update FlowDesk on each PC.** On first start it moves its settings, including the pairing
    token, from `%AppData%\Aura` to `%AppData%\FlowDesk`, and replaces the old start-at-sign-in entry.
    Uninstall or delete the old Aura app afterwards.
-3. **Update your own agent code**: the Python package is now `flowdesk_langgraph` (install name
-   `flowdesk-langgraph`), the middleware `FlowDeskMiddleware`, and the CLI `flowdesk-devices`. Rename the
-   `AURA_*` variables to `FLOWDESK_*` when convenient.
+3. **On the server**, the Python package is now `flowdesk_server` (install name `flowdesk-server`), started with
+   `flowdesk-server`, and the CLI is `flowdesk-devices`. Rename the `AURA_*` variables to `FLOWDESK_*` when
+   convenient.
 
 Logs and recordings start fresh in `%LocalAppData%\FlowDesk`; the old ones stay in `%LocalAppData%\Aura`
 until you delete the folder.
@@ -334,11 +357,12 @@ DISPLAY=:99 FLOWDESK_X11_TESTS=1 FLOWDESK_ATSPI_TESTS=1 dbus-run-session -- dotn
 ```
 
 `WindowsTextUnchangedTests` compares everything the model reads on Windows with a saved reference, so Mac
-and Linux support cannot change it unnoticed. The LangGraph package has its own tests:
+and Linux support cannot change it unnoticed. The server has its own tests, including one that checks the shipped
+Langflow flow:
 
 ```bash
-cd integrations/langgraph
-pip install -e ".[test,example,a2a]"
+cd integrations/server
+pip install -e ".[test]"
 pytest
 ```
 
@@ -356,8 +380,8 @@ FlowDesk/
 │   ├── FlowDesk/                  Avalonia tray app (UI, settings, pairing)
 │   ├── FlowDesk.Agent/            Computer-use agent, tools, UI Automation, Windows, Mac and Linux input, WebSocket host
 │   └── FlowDesk.Contracts/        Messages exchanged with the server, pairing key format
-├── integrations/langgraph/    The server side: Python package for LangGraph (tool, live chat card,
-│                              admin page) + an example deep agent
+├── integrations/server/       The FlowDesk server: WebSocket for FlowDesk, A2A endpoint, admin page
+├── integrations/langflow/     A Langflow flow whose agent uses FlowDesk as a tool
 ├── build/macos/               Makes FlowDesk.app for a Mac
 ├── tests/FlowDesk.Agent.Tests/    .NET tests
 └── docs/ARCHITECTURE.md

@@ -114,7 +114,7 @@ public partial class MainWindowViewModel : ViewModelBase
         {
             if (!PairingKey.TryParse(PairingKeyInput, out var keyServer, out var keyToken))
             {
-                SettingsMessage = "That isn't a FlowDesk pairing key. Copy it again from the FlowDesk admin page of your LangGraph server (/flowdesk/).";
+                SettingsMessage = "That isn't a FlowDesk pairing key. Copy it again from the admin page of your FlowDesk server (/flowdesk/).";
                 return;
             }
             ServerUrl = keyServer;
@@ -130,7 +130,7 @@ public partial class MainWindowViewModel : ViewModelBase
         if (!string.IsNullOrWhiteSpace(ServerUrl) &&
             (!Uri.TryCreate(ServerUrl.Trim(), UriKind.Absolute, out var uri) || !PairingKey.IsSupportedScheme(uri.Scheme)))
         {
-            SettingsMessage = "The server address must look like https://app.example.com (or wss://agents.example.com for a LangGraph server).";
+            SettingsMessage = "The server address must look like https://flowdesk.example.com (or wss://flowdesk.example.com).";
             return;
         }
 
