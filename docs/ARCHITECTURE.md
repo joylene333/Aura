@@ -169,13 +169,34 @@ the screen.
 
 The line comes from the system's accessibility interface, so it works the same in every application that supports
 accessibility, with nothing specific to one application: `IFocusReader`, with `WindowsFocusReader` (UI Automation:
-the focused element, its value or MSAA value, and the GridItem row and column of a cell), `MacFocusReader` (the
+the focused element, its value or MSAA value, or for a document without either its text through the text
+pattern, and the GridItem row and column of a cell), `MacFocusReader` (the
 Accessibility API: `AXFocusedUIElement`, its value, and the row and column index range of a cell, or the single
 selected cell of a focused table) and `LinuxFocusReader` (AT-SPI). Values are cut to 200 characters on one line,
 password fields are never read, nothing is said when the focus is in FlowDesk itself or cannot be read (an
 application without accessibility support, or one too slow: reading has a 500 ms limit), and older focus lines are
 removed from the history like older control lists. Values do not go to the log. `ComputerUseOptions.ReadFocus`
 turns it off.
+
+### Typing twice, and typing into someone's document
+
+Typing adds to what a field holds, and that causes two mistakes: typing a value again to correct it (the field then
+holds it twice), and typing into a document that was already open, or that the application reopened (someone's
+work). Telling the model isn't enough, so `type_text` also checks before it types, with the same focus reading, on
+every platform. It refuses, once, to:
+
+* **type a value again into the same field**, when the field already holds it or FlowDesk typed it there earlier
+  in this task. The model is told to replace the field (`clearFirst`) or select only the wrong part. The completion
+  check's feedback and the instructions say the same, because a check that finds a typo is when it happens.
+* **type into a field that held text before FlowDesk first typed there.** For a document (more than one line, or
+  long) the model is told it is someone's work and to start a new document (File > New, Ctrl+N or Cmd+N) and check
+  that it is empty and in front. For a short field it is told to replace the value with `clearFirst`.
+* **erase such a document with `clearFirst`.**
+
+The same call again goes ahead, for when the task really means it ("add a line to notes.txt"). FlowDesk tells its
+own text from what was there by remembering what each field held before it first typed into it, and what it
+typed. Fields are told apart by process, kind and name (or position, when unnamed). Spreadsheet cells, password
+fields and fields that can't be read are typed as asked: typing replaces a cell, and type_rows has its own checks.
 
 On Linux, libatspi is not thread-safe and delivers events through a GLib main loop, so `LinuxFocusReader` runs all
 of its calls on one thread of its own with its own GLib context. It listens for focus changes and for tables naming
@@ -275,7 +296,8 @@ How it stays reliable:
   task's application before the first step, in the open_application result, and with every screenshot
   next to the application's state ("Notepad++ open (it was already open when the task began: …)").
   An application the task started itself is not called someone else's work, but if it reopens its last
-  files the model is told to start a new one too.
+  files the model is told to start a new one too. If the model types into such a document anyway, `type_text` refuses (see
+  [Typing twice, and typing into someone's document](#typing-twice-and-typing-into-someones-document)).
 * **Window limit.** FlowDesk's clicks, scrolls, typing and key presses may only go to windows of the
   applications listed in its settings and those the current task opened, and the dialogs they open
   (`WindowsWindowGuard`, with the task's `TaskApplications`). Before each action FlowDesk finds the top-level
