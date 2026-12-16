@@ -105,11 +105,13 @@ class FakeFlowDesk:
         await self._progress("action", f"Continued after {reply['kind']}")
         await self._next()
 
-    async def _finish(self, outcome: str, summary: str) -> None:
+    async def _finish(self, outcome: str, summary: str, timing: dict | None = None) -> None:
         if self.finished:
             return
         self.finished = True
         result = {"taskId": self.task["taskId"], "outcome": outcome, "summary": summary, "stepsTaken": self._step}
+        if timing:
+            result["timing"] = timing
         self.results.append(result)
         await self.send({"type": p.RESULT, "result": result})
         await self.report_status()

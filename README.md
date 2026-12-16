@@ -35,8 +35,16 @@ person would, using a computer-use agent built on
   that a value went in exactly, without reading pixels. It works in any application that supports accessibility;
   password fields are never read.
 * **Looks closer when it needs to.** When text, digits or a cell address are too small to read for sure, the agent
-  asks for a close-up of that part of the screen at full resolution instead of guessing.
+  asks for a close-up of that part of the screen at full resolution instead of guessing. To help the model aim,
+  FlowDesk numbers the controls it can read on the model's copy of each screenshot, and can draw a coordinate grid
+  on screens it can't read (games, drawings, remote desktops). The screenshots you see stay unmarked.
   Temporary provider errors (rate limits, overload, dropped connections) are retried.
+* **Quick at forms, and checks what it typed.** FlowDesk fills the fields of a form in one step, reads each value
+  back from the field and retypes one that lost characters, checks the task's data for missing values while it
+  starts, and skips its final check once every entry read back right and the save was seen. Each result says where
+  the time went (the model, FlowDesk acting, reading the screen, waiting for people).
+* **Notices when it's going round in circles.** If an action changes nothing on the screen, FlowDesk won't repeat
+  it; after six steps that changed nothing, it asks you in the chat what to do (or stops, when nobody can be asked).
 * **Opens applications by name.** Ask for Excel, Outlook or Notepad and FlowDesk finds them in the PC's Start
   menu: there's nothing to set up per application. For in-house applications people call something else
   ("the ERP"), map that name to the installed application once, on the server's admin page.

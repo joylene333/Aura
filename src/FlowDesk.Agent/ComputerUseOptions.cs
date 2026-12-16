@@ -12,11 +12,30 @@ public sealed class ComputerUseOptions
     public int DefaultMaxSteps { get; set; } = 60;
     public TimeSpan DefaultTimeout { get; set; } = TimeSpan.FromMinutes(15);
 
-    /// <summary>Pause after each action so the UI can repaint before the next screenshot.</summary>
-    public TimeSpan SettleDelay { get; set; } = TimeSpan.FromMilliseconds(700);
+    /// <summary>
+    /// The longest pause after an action, for the application to react before the next screenshot. With
+    /// <see cref="WaitForStillScreen"/> FlowDesk goes on as soon as the screen stops changing; otherwise it always
+    /// waits this long. Zero: no pause.
+    /// </summary>
+    public TimeSpan SettleDelay { get; set; } = TimeSpan.FromMilliseconds(1500);
 
-    /// <summary>Delay between typed characters. Some legacy apps drop keys that arrive too fast.</summary>
-    public TimeSpan TypingDelay { get; set; } = TimeSpan.FromMilliseconds(15);
+    /// <summary>
+    /// After an action, look at the screen every <see cref="SettleCheckInterval"/> (after at least
+    /// <see cref="MinSettleDelay"/>) and go on once two looks in a row are alike, instead of always waiting
+    /// <see cref="SettleDelay"/>: a quick application is not waited for, a slow one gets longer.
+    /// </summary>
+    public bool WaitForStillScreen { get; set; } = true;
+    public TimeSpan MinSettleDelay { get; set; } = TimeSpan.FromMilliseconds(150);
+    public TimeSpan SettleCheckInterval { get; set; } = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>Delay between typed characters.</summary>
+    public TimeSpan TypingDelay { get; set; } = TimeSpan.FromMilliseconds(5);
+
+    /// <summary>
+    /// Some older applications drop keys that arrive fast. When a field FlowDesk filled reads back with characters
+    /// missing, it types the value again with this delay between characters.
+    /// </summary>
+    public TimeSpan SlowTypingDelay { get; set; } = TimeSpan.FromMilliseconds(40);
 
     /// <summary>
     /// If the mouse pointer moves further than this (physical pixels) between FlowDesk's own actions,
@@ -28,10 +47,27 @@ public sealed class ComputerUseOptions
     /// How many of the most recent screenshots stay in the conversation. Older ones become a short
     /// text note, which keeps long runs affordable. 0 keeps every screenshot (no history edits).
     /// </summary>
-    public int KeepRecentScreenshots { get; set; } = 0;
+    /// <remarks>
+    /// Screenshots are removed in batches (once there are <see cref="KeepRecentScreenshots"/> + 3, down to
+    /// <see cref="KeepRecentScreenshots"/>), so the start of the conversation stays the same for a few steps and a
+    /// model server that caches it (prompt or prefix caching) can reuse it.
+    /// </remarks>
+    public int KeepRecentScreenshots { get; set; } = 3;
 
     /// <summary>How often the model may answer without acting before the task is failed.</summary>
     public int MaxIdleTurns { get; set; } = 3;
+
+    /// <summary>
+    /// Refuse the same action again right after it changed nothing on the screen (the same click, keys or text), with a
+    /// hint to try something else.
+    /// </summary>
+    public bool RepeatCheck { get; set; } = true;
+
+    /// <summary>
+    /// After this many steps in a row whose actions changed nothing on the screen, FlowDesk is stuck: it asks the
+    /// person in the chat what to do, or stops when nobody can be asked. 0 turns this off.
+    /// </summary>
+    public int StuckAfterUnchangedSteps { get; set; } = 6;
 
     /// <summary>
     /// Report a reduced JPEG of the screen with each step (<see cref="FlowDesk.Contracts.ProgressKind.Screenshot"/>),
@@ -72,6 +108,18 @@ public sealed class ComputerUseOptions
     /// reporting success.
     /// </summary>
     public bool VerifyCompletion { get; set; } = true;
+
+    /// <summary>
+    /// Skip the completion check when FlowDesk already has proof: every value it entered read back as intended, and
+    /// the model noted a screen showing the work saved after the last of them.
+    /// </summary>
+    public bool SkipCheckWhenProven { get; set; } = true;
+
+    /// <summary>
+    /// When the person can be asked, check the task's instructions and data for missing or contradictory values with a
+    /// separate model call while the first steps run, and ask about them early rather than halfway through.
+    /// </summary>
+    public bool CheckDataFirst { get; set; } = true;
 
     /// <summary>After this many unconfirmed task_complete calls, the task ends anyway, with a note in the summary.</summary>
     public int MaxRejectedCompletions { get; set; } = 2;

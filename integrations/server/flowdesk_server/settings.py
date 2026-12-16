@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from .config import FlowDeskConfig
+from .config import SCREEN_MARKS, FlowDeskConfig
 
 OPENAI_COMPATIBLE = "openai-compatible"
 PROVIDERS = (OPENAI_COMPATIBLE,)
@@ -28,16 +28,18 @@ class LlmSettings:
     endpoint: str
     model: str
     api_key: str = field(default="", repr=False)
+    screen_marks: str = SCREEN_MARKS[0]
     updated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
     def to_wire(self) -> dict:
         """The `llm` part of a task request, in FlowDesk's wire format."""
-        return {"provider": self.provider, "model": self.model, "apiKey": self.api_key, "endpoint": self.endpoint}
+        return {"provider": self.provider, "model": self.model, "apiKey": self.api_key, "endpoint": self.endpoint,
+                "screenMarks": self.screen_marks}
 
     def public(self) -> dict:
         """What the page may see: everything but the key."""
         return {"provider": self.provider, "endpoint": self.endpoint, "model": self.model,
-                "hasKey": bool(self.api_key), "updatedAt": self.updated_at}
+                "hasKey": bool(self.api_key), "screenMarks": self.screen_marks, "updatedAt": self.updated_at}
 
     def __str__(self) -> str:
         return f"{self.provider} {self.model} at {self.endpoint}"
@@ -129,6 +131,10 @@ def validate(body: dict, current: LlmSettings | None) -> tuple[LlmSettings | Non
     if parts.scheme == "http" and not is_local_host(parts.hostname):
         return None, "Use https for a server on the internet. Plain http is allowed only for localhost or the local network."
 
+    marks = str(body.get("screenMarks") or SCREEN_MARKS[0]).strip().lower()
+    if marks not in SCREEN_MARKS:
+        return None, f"Choose what FlowDesk draws on the model's screenshots: {', '.join(SCREEN_MARKS)}."
+
     key = str(body.get("apiKey") or "").strip()
     if len(key) > 1000:
         return None, "The API key is too long."
@@ -139,7 +145,7 @@ def validate(body: dict, current: LlmSettings | None) -> tuple[LlmSettings | Non
     if port:
         netloc += f":{port}"
     clean = f"{parts.scheme}://{netloc}{parts.path}".rstrip("/")
-    return LlmSettings(provider=provider, endpoint=clean, model=model, api_key=key), None
+    return LlmSettings(provider=provider, endpoint=clean, model=model, api_key=key, screen_marks=marks), None
 
 
 def is_local_host(host: str) -> bool:

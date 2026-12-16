@@ -57,9 +57,11 @@ async function loadLlm() {
     $('llmEndpoint').value = entered.endpoint;
     $('llmModel').value = entered.model;
     $('llmNoKey').checked = !entered.hasKey;
+    $('llmMarks').value = entered.screenMarks || 'controls';
   } else if (environment.hasKey || (environment.provider === 'openai-compatible' && environment.endpoint)) {
     b.textContent = `${label(environment.provider)} · ${environment.model}`;
     status.append('Tasks use the model from .env: ', b, '. Enter another below to use it instead.');
+    $('llmMarks').value = environment.screenMarks || 'controls';
   } else {
     status.append('No model is set up yet. Enter one below before running a desktop task.');
   }
@@ -76,7 +78,7 @@ $('llmSave').onclick = async () => {
   const noKey = $('llmNoKey').checked;
   const r = await api('PUT', 'llm', {
     provider: $('llmProvider').value, endpoint: $('llmEndpoint').value, model: $('llmModel').value,
-    apiKey: noKey ? '' : $('llmKey').value, keepKey: !noKey,
+    apiKey: noKey ? '' : $('llmKey').value, keepKey: !noKey, screenMarks: $('llmMarks').value,
   });
   $('llmKey').value = '';
   if (!r.ok) { message('llmMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }

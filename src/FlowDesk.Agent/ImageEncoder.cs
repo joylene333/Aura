@@ -7,6 +7,10 @@ public static class ImageEncoder
     /// <summary>Resizes a BGRA screenshot to <paramref name="target"/> and encodes it as PNG.</summary>
     public static byte[] ToPng(RawScreenshot shot, ScreenSize target) => Encode(shot, target, SKEncodedImageFormat.Png, 100);
 
+    /// <summary>Resizes, then lets <paramref name="draw"/> draw on the resized picture (in its pixels), and encodes it as PNG.</summary>
+    public static byte[] ToPng(RawScreenshot shot, ScreenSize target, Action<SKCanvas>? draw) =>
+        Encode(shot, target, SKEncodedImageFormat.Png, 100, draw);
+
     /// <summary>Resizes and encodes as JPEG: much smaller, for showing people rather than the model.</summary>
     public static byte[] ToJpeg(RawScreenshot shot, ScreenSize target, int quality = 70) =>
         Encode(shot, target, SKEncodedImageFormat.Jpeg, Math.Clamp(quality, 1, 100));
@@ -35,7 +39,7 @@ public static class ImageEncoder
         return new RawScreenshot(new ScreenSize(width, height), pixels);
     }
 
-    private static byte[] Encode(RawScreenshot shot, ScreenSize target, SKEncodedImageFormat format, int quality)
+    private static byte[] Encode(RawScreenshot shot, ScreenSize target, SKEncodedImageFormat format, int quality, Action<SKCanvas>? draw = null)
     {
         var info = new SKImageInfo(shot.Size.Width, shot.Size.Height, SKColorType.Bgra8888, SKAlphaType.Opaque);
         using var source = new SKBitmap(info);
@@ -45,6 +49,13 @@ public static class ImageEncoder
             ? source.Copy()
             : source.Resize(new SKImageInfo(target.Width, target.Height, SKColorType.Bgra8888, SKAlphaType.Opaque),
                             new SKSamplingOptions(SKCubicResampler.Mitchell));
+
+        if (draw is not null)
+        {
+            using var canvas = new SKCanvas(resized);
+            draw(canvas);
+            canvas.Flush();
+        }
 
         using var image = SKImage.FromBitmap(resized);
         using var data = image.Encode(format, quality);

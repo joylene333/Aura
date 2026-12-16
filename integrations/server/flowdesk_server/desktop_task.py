@@ -79,6 +79,8 @@ async def start_task(broker: Broker, config: FlowDeskConfig, device_id: str, sta
                                         "at": time.time(), **dispatched})
     request = {k: v for k, v in request.items() if v is not None}
     request.setdefault("llm", current_llm_settings(config))
+    if config.max_steps and "maxSteps" not in request:
+        request["maxSteps"] = config.max_steps
     llm_settings = request["llm"]
     key_optional = llm_settings.get("provider") == "openai-compatible" and llm_settings.get("endpoint")
     if problem := llm_settings_problem(llm_settings):

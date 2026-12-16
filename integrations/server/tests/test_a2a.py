@@ -269,10 +269,14 @@ async def test_a_long_task_answers_still_working_and_the_next_message_checks_on_
     assert [m["type"] for m in silent.received] == [p.START]  # still one task
 
     # It ends while nobody waits: the next message gets that end instead of starting a new task.
-    await silent._finish("succeeded", "Entered 500 customers.")
+    timing = {"model": "00:01:10", "modelTurns": 14, "acting": "00:00:20", "readingScreen": "00:00:05", "waitingForPeople": "00:00:00"}
+    await silent._finish("succeeded", "Entered 500 customers.", timing)
     [third] = await asyncio.wait_for(send(key, "how is it going?"), 10)
     assert third.task.status.state == pb.TaskState.TASK_STATE_COMPLETED
     assert "Entered 500 customers." in texts(third.task.artifacts[0].parts)
+    # Where the time went comes with the result, for a client that wants to show it.
+    [data] = get_data_parts(third.task.artifacts[0].parts)
+    assert data["timing"] == timing
     assert [m["type"] for m in silent.received] == [p.START]
 
 
@@ -381,6 +385,24 @@ async def test_approvals_can_be_switched_off_for_a2a(store, broker, monkeypatch)
     _, key, flowdesk = await computer(store, broker)
     await send(key, "Enter Ada")
     assert flowdesk.received[0]["task"]["requireApproval"] is False
+
+
+async def test_a_task_may_say_how_many_steps_it_takes(store, broker, monkeypatch):
+    _, key, flowdesk = await computer(store, broker)
+    await send(key, "Play the game", maxSteps=150, application="Chrome")
+    task = flowdesk.received[0]["task"]
+    assert task["maxSteps"] == 150 and task["application"] == "Chrome" and "data" not in task
+
+    with pytest.raises(Exception, match="maxSteps must be a whole number from 1 to 500"):
+        await send(key, "Play the game", maxSteps=0)
+
+    # Without one, the server's own limit, if it has one.
+    monkeypatch.setenv("FLOWDESK_MAX_STEPS", "120")
+    from flowdesk_server.config import get_config
+
+    get_config.cache_clear()
+    await send(key, "Play again")
+    assert [m["task"].get("maxSteps") for m in flowdesk.received if m["type"] == p.START] == [150, 120]
 
 
 # ---- admin page and CLI ----------------------------------------------------------------------

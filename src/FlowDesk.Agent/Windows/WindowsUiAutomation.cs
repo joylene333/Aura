@@ -159,13 +159,15 @@ public sealed class WindowsUiAutomation : IUiAutomation
             return UiActionResult.Failed($"[{controlId}] {Describe(control)} is read-only.");
 
         value.SetValue(text);
+        // A password field's value is never read back.
+        if (control.IsPassword) return UiActionResult.Done($"Set [{controlId}] {Describe(control)}");
         var now = value.CurrentValue ?? "";
         // A field that ignores the value (some older controls only react to keystrokes) gets typed into instead.
         if (now.Length == 0 && text.Length > 0)
             return UiActionResult.NotSupported($"[{controlId}] did not accept the value directly.");
         return UiActionResult.Done(now == text
             ? $"Set [{controlId}] {Describe(control)}"
-            : $"Set [{controlId}] {Describe(control)}; it now shows \"{Shorten(now)}\"");
+            : $"Set [{controlId}] {Describe(control)}; it now shows \"{Shorten(now)}\"", now);
     });
 
     public UiActionResult Press(int controlId) => Act(controlId, (element, control) =>

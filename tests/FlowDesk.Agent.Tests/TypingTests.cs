@@ -31,6 +31,7 @@ internal sealed class FakeEditor(string text = "", bool readable = true) : IComp
 
     public void PressKeys(IReadOnlyList<VirtualKey> chord)
     {
+        _screen.Touch();
         var command = chord.Contains(VirtualKey.Control) || chord.Contains(VirtualKey.LeftWindows);
         if (command && chord.Contains(VirtualKey.A)) _selected = true;
         if (command && chord.Contains(VirtualKey.N))
@@ -43,6 +44,7 @@ internal sealed class FakeEditor(string text = "", bool readable = true) : IComp
 
     public void TypeText(string typed, TimeSpan delay)
     {
+        _screen.Touch();
         typed = Autocorrect(typed);
         Text = _selected ? typed : Text + typed;
         _selected = false;

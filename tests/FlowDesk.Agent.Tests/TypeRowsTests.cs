@@ -26,10 +26,11 @@ internal sealed class FakeSheet(int row, int column, bool enterReturnsToStart = 
     public void Drag(ScreenPoint from, ScreenPoint to) => _screen.Drag(from, to);
     public void Scroll(ScreenPoint point, int v, int h) => _screen.Scroll(point, v, h);
 
-    public void TypeText(string text, TimeSpan delay) => _editing += text;
+    public void TypeText(string text, TimeSpan delay) { _screen.Touch(); _editing += text; }
 
     public void PressKeys(IReadOnlyList<VirtualKey> chord)
     {
+        _screen.Touch();
         if (chord is [VirtualKey.Tab])
         {
             Commit();

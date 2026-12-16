@@ -24,6 +24,7 @@ class TaskReport:
     summary: str | None = None
     outcome: str | None = None
     steps_taken: int | None = None
+    timing: dict | None = None  # where the task's time went, as FlowDesk reported it
     answers: list[dict] = field(default_factory=list)
 
     def _step(self, number: int) -> dict:
@@ -72,6 +73,7 @@ class TaskReport:
             self.outcome = result.get("outcome")
             self.summary = result.get("summary")
             self.steps_taken = result.get("stepsTaken")
+            self.timing = result.get("timing")
             self.question = None
             self.status = {
                 p.OUTCOME_SUCCEEDED: "succeeded",

@@ -24,6 +24,7 @@ def test_admin_page_is_served_with_a_strict_policy():
     client = TestClient(app)
     page = client.get("/flowdesk/")
     assert page.status_code == 200 and "FlowDesk admin" in page.text
+    assert 'id="llmMarks"' in page.text
     assert "script-src 'self'" in page.headers["content-security-policy"]
     assert client.get("/flowdesk/admin.js").headers["content-type"].startswith("text/javascript")
     redirect = client.get("/flowdesk", follow_redirects=False)
@@ -58,7 +59,7 @@ def test_entered_model_replaces_the_environment_and_the_key_is_never_returned():
 
     assert settings.current_llm_settings(get_config()) == {
         "provider": "openai-compatible", "model": "gpt-4.1", "apiKey": "sk-page-entered-123",
-        "endpoint": "https://openrouter.ai/api/v1"}
+        "endpoint": "https://openrouter.ai/api/v1", "screenMarks": "controls"}
 
     assert client.delete("/flowdesk/llm", headers=ADMIN).status_code == 204
     assert settings.current_llm_settings(get_config())["apiKey"] == "sk-test"
@@ -135,3 +136,33 @@ def test_the_server_warns_at_start_about_an_address_in_the_model(monkeypatch, ca
     with caplog.at_level("WARNING"):
         FlowDeskConfig.from_env()
     assert any("FLOWDESK_LLM_MODEL is set to a web address" in r.getMessage() for r in caplog.records)
+
+
+def test_screen_marks_are_chosen_with_the_model_and_sent_with_each_task():
+    client = TestClient(app)
+    assert client.get("/flowdesk/llm", headers=ADMIN).json()["environment"]["screenMarks"] == "controls"
+
+    saved = client.put("/flowdesk/llm", json=body(screenMarks="grid"), headers=ADMIN)
+    assert saved.status_code == 200 and saved.json()["screenMarks"] == "grid"
+    assert client.get("/flowdesk/llm", headers=ADMIN).json()["entered"]["screenMarks"] == "grid"
+    assert settings.current_llm_settings(get_config())["screenMarks"] == "grid"
+
+    assert settings.validate(body(), None)[0].screen_marks == "controls"
+    assert settings.validate(body(screenMarks=" OFF "), None)[0].screen_marks == "off"
+    refused = client.put("/flowdesk/llm", json=body(screenMarks="sparkles"), headers=ADMIN)
+    assert refused.status_code == 400 and "controls, grid, off" in refused.json()["error"]
+
+
+def test_screen_marks_and_the_step_limit_can_be_set_in_the_environment(monkeypatch, caplog):
+    assert "screenMarks" not in get_config().llm_settings() and get_config().max_steps is None
+
+    monkeypatch.setenv("FLOWDESK_SCREEN_MARKS", "Off")
+    monkeypatch.setenv("FLOWDESK_MAX_STEPS", "150")
+    get_config.cache_clear()
+    assert get_config().llm_settings()["screenMarks"] == "off" and get_config().max_steps == 150
+
+    monkeypatch.setenv("FLOWDESK_SCREEN_MARKS", "sparkles")
+    monkeypatch.setenv("FLOWDESK_MAX_STEPS", "9999")
+    get_config.cache_clear()
+    assert "screenMarks" not in get_config().llm_settings() and get_config().max_steps is None
+    assert "FLOWDESK_SCREEN_MARKS must be one of" in caplog.text and "FLOWDESK_MAX_STEPS must be" in caplog.text

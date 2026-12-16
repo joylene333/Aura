@@ -7,25 +7,39 @@ namespace FlowDesk.Agent.Tests;
 
 internal sealed class FakeComputer(int width = 2560, int height = 1600) : IComputer
 {
+    private int _version, _shown;
+
     public List<string> Actions { get; } = [];
     public ScreenPoint Cursor { get; set; } = new(10, 10);
     public int Captures { get; private set; }
+
+    /// <summary>
+    /// The screen stays as it is, whatever FlowDesk does (an application that ignores it). Otherwise, like a real
+    /// screen, it looks different after each click, drag, scroll, key or typed text; moving the mouse changes nothing.
+    /// </summary>
+    public bool StaticScreen { get; set; }
+
+    /// <summary>Something happened on the screen.</summary>
+    public void Touch() => _version++;
 
     public ScreenSize GetScreenSize() => new(width, height);
 
     public RawScreenshot CaptureScreen()
     {
         Captures++;
-        return new RawScreenshot(new ScreenSize(width, height), new byte[width * height * 4]);
+        var pixels = new byte[width * height * 4];
+        if (!StaticScreen) _shown = _version;
+        if (_shown > 0) Array.Fill(pixels, (byte)(_shown * 53 % 200));
+        return new RawScreenshot(new ScreenSize(width, height), pixels);
     }
 
     public ScreenPoint GetCursorPosition() => Cursor;
     public void MoveMouse(ScreenPoint point) { Cursor = point; Actions.Add($"move {point.X},{point.Y}"); }
-    public void Click(ScreenPoint point, MouseButton button, int clickCount) { Cursor = point; Actions.Add($"click {button} {point.X},{point.Y} x{clickCount}"); }
-    public void Drag(ScreenPoint from, ScreenPoint to) { Cursor = to; Actions.Add($"drag {from.X},{from.Y}->{to.X},{to.Y}"); }
-    public void Scroll(ScreenPoint point, int v, int h) { Cursor = point; Actions.Add($"scroll {v},{h}"); }
-    public void PressKeys(IReadOnlyList<VirtualKey> chord) => Actions.Add("keys " + string.Join("+", chord));
-    public void TypeText(string text, TimeSpan delay) => Actions.Add($"type {text}");
+    public void Click(ScreenPoint point, MouseButton button, int clickCount) { Cursor = point; Touch(); Actions.Add($"click {button} {point.X},{point.Y} x{clickCount}"); }
+    public void Drag(ScreenPoint from, ScreenPoint to) { Cursor = to; Touch(); Actions.Add($"drag {from.X},{from.Y}->{to.X},{to.Y}"); }
+    public void Scroll(ScreenPoint point, int v, int h) { Cursor = point; Touch(); Actions.Add($"scroll {v},{h}"); }
+    public void PressKeys(IReadOnlyList<VirtualKey> chord) { Touch(); Actions.Add("keys " + string.Join("+", chord)); }
+    public void TypeText(string text, TimeSpan delay) { Touch(); Actions.Add($"type {text}"); }
 }
 
 internal sealed class NoAppsLauncher : IApplicationLauncher
@@ -85,9 +99,20 @@ internal sealed class FakeAgentFactory(IChatClient client, IChatClient? checker 
     public IChatClient Checker { get; } = checker ?? new ScriptedChatClient(ScriptedChatClient.Say("CONFIRMED"), ScriptedChatClient.Say("CONFIRMED"),
         ScriptedChatClient.Say("CONFIRMED"), ScriptedChatClient.Say("CONFIRMED"));
 
+    /// <summary>Answers the data check FlowDesk runs at the start of tasks that may ask questions; by default, nothing to ask.</summary>
+    public IChatClient DataChecker { get; init; } = new RepeatingChatClient("OK");
+
+    /// <summary>The options the data check was created with, if it ran.</summary>
+    public ChatClientAgentOptions? DataCheckOptions { get; private set; }
+
     public AIAgent Create(LlmSettings llm, ChatClientAgentOptions options)
     {
         Llm = llm;
+        if (options.Name == "FlowDeskDataCheck")
+        {
+            DataCheckOptions = options;
+            return new ChatClientAgent(DataChecker, options);
+        }
         if (options.ChatOptions?.Tools is null or { Count: 0 })
         {
             CheckerOptions = options;
@@ -96,6 +121,30 @@ internal sealed class FakeAgentFactory(IChatClient client, IChatClient? checker 
         Options = options;
         return new ChatClientAgent(client, options);
     }
+}
+
+/// <summary>Gives the same reply every time, and counts the calls.</summary>
+internal sealed class RepeatingChatClient(string reply, TimeSpan? delay = null) : IChatClient
+{
+    public int Calls;
+
+    public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref Calls);
+        if (delay is { } wait) await Task.Delay(wait, cancellationToken);
+        return new ChatResponse(new ChatMessage(ChatRole.Assistant, reply));
+    }
+
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var response = await GetResponseAsync(messages, options, cancellationToken);
+        foreach (var update in response.ToChatResponseUpdates()) yield return update;
+    }
+
+    public object? GetService(Type serviceType, object? serviceKey = null) => null;
+    public void Dispose() { }
 }
 
 internal sealed class SyncProgress<T>(Action<T> handler) : IProgress<T>

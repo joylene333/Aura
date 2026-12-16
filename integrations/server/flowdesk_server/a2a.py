@@ -12,7 +12,8 @@ Each paired computer can have one A2A key (admin page, or `flowdesk-devices a2a-
 computer and no other. It is a different secret from the computer's own device token.
 
 A task's life in A2A terms:
-- The message's text is the instructions. A data part may add `data` (the values to enter) and `application`.
+- The message's text is the instructions. A data part may add `data` (the values to enter), `application` and
+  `maxSteps` (the most steps the task may take, 1 to 500; FLOWDESK_MAX_STEPS or FlowDesk's 60 otherwise).
 - FlowDesk's steps are `working` status updates, with links to its screenshots.
 - A question or an approval FlowDesk asks for is `input-required`. Nothing is answered for the person: the client
   shows it to them and sends their answer as a new message on the task. For an approval, "yes" (or a data part
@@ -249,6 +250,8 @@ class TaskView:
     def result_artifact(self) -> "pb.Artifact":
         data = {"outcome": self.card.outcome, "summary": self.card.summary, "stepsTaken": self.card.steps_taken,
                 "screenshot": self.card.latest_screenshot, "taskPage": task_page_url(get_config(), self.task_id)}
+        if self.card.timing:
+            data["timing"] = self.card.timing
         return pb.Artifact(artifact_id=f"{self.task_id}-result", name="result",
                            parts=[new_text_part(_result_text(self.card)), new_data_part(data)])
 
@@ -482,7 +485,12 @@ class FlowDeskRequestHandler(RequestHandler):
 
         task_id = uuid.uuid4().hex
         context_id = message.context_id or task_id
-        values = data.get("data") if "data" in data else ({k: v for k, v in data.items() if k != "application"} or None)
+        max_steps = data.get("maxSteps")
+        if max_steps is not None and (isinstance(max_steps, bool) or not isinstance(max_steps, (int, float))
+                                      or max_steps != int(max_steps) or not 1 <= max_steps <= 500):
+            raise InvalidParamsError(message="maxSteps must be a whole number from 1 to 500.")
+        values = data.get("data") if "data" in data else (
+            {k: v for k, v in data.items() if k not in ("application", "maxSteps")} or None)
         request = {
             "taskId": task_id,
             "instructions": text or "Enter the data given.",
@@ -491,6 +499,7 @@ class FlowDeskRequestHandler(RequestHandler):
             "applicationNames": app_names(device_id),
             "allowUserInput": True,
             "requireApproval": require_approval(),
+            "maxSteps": int(max_steps) if max_steps is not None else None,
             "metadata": {"via": VIA_A2A, "contextId": context_id},
         }
         await start_task(broker, get_config(), device_id, status, request,

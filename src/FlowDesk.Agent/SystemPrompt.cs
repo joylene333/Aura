@@ -52,12 +52,16 @@ internal static class SystemPrompt
               - Use the mouse and keyboard tools (click, type_text, press_keys, scroll, drag) for anything that is
                 not listed, when there is no list, or when a control tool did not have the effect you expected on
                 the next screenshot. Coordinates are in the {screenshotSize.Width}x{screenshotSize.Height} screenshot.
+              - To fill several fields of a form you can see, use fill_form: one call fills them in order (each by its
+                number, or by where to click when it is not listed), replaces what each held, and reads each back.
               """
             : """
               - Aim clicks at the centre of buttons, fields and menu items.
               - To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
                 what the field holds: use clearFirst when the field may already contain text, and to correct a
                 value you typed (typing it again would add a second copy).
+              - To fill several fields of a form you can see, use fill_form with each field's x and y and its value:
+                one call fills them in order, replaces what each held, and reads each back where it can.
               """;
 
         var asking = !canAskUser

@@ -90,6 +90,14 @@
         <label for="llmKey">API key</label>
         <input id="llmKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…">
       </div>
+      <div>
+        <label for="llmMarks">Marks on its screenshots</label>
+        <select id="llmMarks">
+          <option value="controls">Numbered boxes on controls (recommended)</option>
+          <option value="grid">Boxes, and a grid where there are none</option>
+          <option value="off">None: plain screenshots</option>
+        </select>
+      </div>
     </div>
     <label class="check"><input type="checkbox" id="llmNoKey"> This server needs no key (for example Ollama or LM Studio)</label>
     <button id="llmSave">Save</button>
@@ -103,6 +111,10 @@
             vLLM <code>http://&lt;server&gt;:8000/v1</code></li>
         <li>The computer running FlowDesk calls this address, not this server, so <code>localhost</code> means that computer.</li>
         <li>The model must accept images (screenshots) and tool calls.</li>
+        <li>Marks help the model aim. FlowDesk draws them on the screenshots it sends this model only; the screenshots
+            people see are never marked. Numbered boxes go on the controls FlowDesk can read (Windows); the grid, labelled
+            with coordinates, goes on screens it can't (games, drawings, remote desktops) and on close-ups. Some models aim
+            better with marks and some worse: try a few tasks before you change it for everyone.</li>
         <li>Plain http is allowed only for localhost and the local network; anything else needs https.</li>
         <li>Used for every task this server sends, instead of <code>FLOWDESK_LLM_*</code> in <code>.env</code>. Kept in this
             server's memory only: a restart forgets it, and the key is never shown again or written to disk.</li>
