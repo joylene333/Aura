@@ -271,6 +271,45 @@ screen that never stops moving (a video, an animation) always looks changed, so 
 what stop a confused model. `ComputerUseOptions.RepeatCheck` and `StuckAfterUnchangedSteps` (0 turns it off) change
 this.
 
+### Going faster: whole forms, read-back, and where the time goes
+
+Almost all of a task's time is the model thinking, a few seconds a step, so the way to a faster task is fewer steps
+and less to read per step. FlowDesk also trims its own waits.
+
+* **A whole form in one step.** `fill_form` takes the fields of the form on screen, each by its number in the
+  control list (set directly) or by the point to click in it, and fills them in order: click, select all, type,
+  read back. A form of eight fields is one step instead of eight or sixteen. Every field is checked before any is
+  filled, so a mistake in the call changes nothing; values with a tab or line break are refused (they would move on
+  or submit the form). Between fields it checks, as `type_rows` does, that the person has not taken the mouse and
+  that the allowed window is still in front. It stops at the first field that does not read back as given, and the
+  result has a line per field.
+* **Every entry read back.** Where the focus reader can read a field (all three platforms, for most applications),
+  FlowDesk reads it again after `type_text`, `set_field` and `fill_form`. A value that lost characters on the way
+  (the field holds the text with some characters missing) is selected and typed again, slowly
+  (`SlowTypingDelay`, 40 ms a character), and read again. A value that differs otherwise (the application
+  reformatted or completed it) is pointed out to the model with what the field now reads. Password fields are
+  never read back, and a field FlowDesk cannot read is just not checked. Typing itself is quicker (`TypingDelay`
+  5 ms a character, was 15) because a lost character is now caught.
+* **No final check once the work is proven.** When the model calls `task_complete` after `note_saved`, with nothing
+  entered since, and every entry of the task read back as typed, the completion check would only repeat what is
+  already known, and is skipped (`SkipCheckWhenProven`). If any entry could not be read, differed, or came after the
+  proof, the check runs as before.
+* **The data checked before starting.** When the task can ask the person, a short text-only model call checks the
+  task's instructions and data while the application opens and the first steps run (`CheckDataFirst`). It asks only
+  about a value the task clearly needs that is missing, or two values that contradict each other; its question goes
+  to the person as soon as it is back, and their answer goes to the model. Dismissing it stops the task.
+* **Shorter waits.** After an action FlowDesk waits until two looks at the screen in a row, 100 ms apart, are alike
+  (after at least 150 ms, `MinSettleDelay`), instead of always waiting; a slow screen is waited for up to 1.5 s
+  (`SettleDelay`). `WaitForStillScreen = false` brings back the fixed pause. The control list and the focused field
+  are read at the same time, while the screenshot is encoded and sent.
+* **A shorter conversation.** The three latest screenshots are kept (`KeepRecentScreenshots`, 0 keeps all); older
+  ones are replaced by a note in batches of three, so the start of the conversation stays the same for a few steps
+  and a model server that caches prompts can reuse it.
+* **Where the time went.** Every result ends with a line such as "Time: 1:12 in all: the model 0:58 (9 turns),
+  FlowDesk acting 0:09, reading the screen 0:03, waiting for people 0:00.", and the result carries the same figures
+  (`TaskResult.Timing`, `timing` in the A2A result data). The log has the model's time and the action's time for
+  every step.
+
 FlowDesk deliberately has no "run a command" or browser tier: the PC's only route to the business system is
 the application itself, so every change goes through the same screens and validation a person uses.
 
@@ -291,7 +330,8 @@ the application itself, so every change goes through the same screens and valida
   screen into view. After two rejections
   (`MaxRejectedCompletions`) the task ends anyway, with the check's doubt added to the summary for the
   requester. If the check itself fails (network, odd answer), the agent's word is taken. Turn it off with
-  `ComputerUseOptions.VerifyCompletion = false`.
+  `ComputerUseOptions.VerifyCompletion = false`. It is skipped when the work is already proven: every entry read
+  back as typed and the screen was noted as saved after the last one (see "Going faster").
 * **Proof of saved work, and tasks that end by logging out or closing.** Many tasks end by logging out,
   closing the application or going back to a start screen, and then the screen no longer shows the work.
   Whenever the model sees part of the work saved, it calls `note_saved`; FlowDesk keeps that screen (the last
@@ -622,6 +662,5 @@ lock and an error handler that records errors instead of ending the process, and
 * **Remote desktop.** If the user minimises an RDP window, Windows stops rendering the session and
   screenshots go black. Keep the session visible.
 * **Cost.** Every step sends the conversation and a screenshot. A 30-step task with a large model costs
-  roughly what a long chat does. To cap it, set `ComputerUseOptions.KeepRecentScreenshots` (for example 3)
-  so older screenshots are replaced by a short note, and keep instructions specific so tasks take fewer
-  steps.
+  roughly what a long chat does. FlowDesk keeps the three latest screenshots and replaces older ones by a short
+  note (`ComputerUseOptions.KeepRecentScreenshots`); keep instructions specific so tasks take fewer steps.

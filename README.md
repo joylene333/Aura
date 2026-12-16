@@ -39,6 +39,10 @@ person would, using a computer-use agent built on
   FlowDesk numbers the controls it can read on the model's copy of each screenshot, and can draw a coordinate grid
   on screens it can't read (games, drawings, remote desktops). The screenshots you see stay unmarked.
   Temporary provider errors (rate limits, overload, dropped connections) are retried.
+* **Quick at forms, and checks what it typed.** FlowDesk fills the fields of a form in one step, reads each value
+  back from the field and retypes one that lost characters, checks the task's data for missing values while it
+  starts, and skips its final check once every entry read back right and the save was seen. Each result says where
+  the time went (the model, FlowDesk acting, reading the screen, waiting for people).
 * **Notices when it's going round in circles.** If an action changes nothing on the screen, FlowDesk won't repeat
   it; after six steps that changed nothing, it asks you in the chat what to do (or stops, when nobody can be asked).
 * **Opens applications by name.** Ask for Excel, Outlook or Notepad and FlowDesk finds them in the PC's Start

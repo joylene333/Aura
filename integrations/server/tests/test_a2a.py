@@ -269,10 +269,14 @@ async def test_a_long_task_answers_still_working_and_the_next_message_checks_on_
     assert [m["type"] for m in silent.received] == [p.START]  # still one task
 
     # It ends while nobody waits: the next message gets that end instead of starting a new task.
-    await silent._finish("succeeded", "Entered 500 customers.")
+    timing = {"model": "00:01:10", "modelTurns": 14, "acting": "00:00:20", "readingScreen": "00:00:05", "waitingForPeople": "00:00:00"}
+    await silent._finish("succeeded", "Entered 500 customers.", timing)
     [third] = await asyncio.wait_for(send(key, "how is it going?"), 10)
     assert third.task.status.state == pb.TaskState.TASK_STATE_COMPLETED
     assert "Entered 500 customers." in texts(third.task.artifacts[0].parts)
+    # Where the time went comes with the result, for a client that wants to show it.
+    [data] = get_data_parts(third.task.artifacts[0].parts)
+    assert data["timing"] == timing
     assert [m["type"] for m in silent.received] == [p.START]
 
 

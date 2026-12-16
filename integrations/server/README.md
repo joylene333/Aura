@@ -129,6 +129,8 @@ endpoint speaks A2A 1.0 (`SendMessage`, `SendStreamingMessage`, `GetTask`, `Canc
 0.3 method names (`message/send`, `message/stream`, `tasks/get`, ...). A data part in the first message is passed to
 FlowDesk as the task's data (`application` names the app, and `maxSteps` the most steps the task may take, 1 to
 500).
+The result's data part has the outcome, the summary, `stepsTaken`, a link to the task page, and `timing`: where the
+task's time went (`model`, `modelTurns`, `acting`, `readingScreen`, `waitingForPeople`, as `hh:mm:ss` durations).
 
 ## Settings
 

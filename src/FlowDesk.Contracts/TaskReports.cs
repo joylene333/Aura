@@ -60,6 +60,26 @@ public sealed class TaskResult
     public long? OutputTokens { get; init; }
 
     public Dictionary<string, string>? Metadata { get; init; }
+
+    /// <summary>Where the task's time went.</summary>
+    public TaskTiming? Timing { get; init; }
+}
+
+/// <summary>Where a task's time went: the parts add up to a little less than <see cref="TaskResult.Duration"/>.</summary>
+public sealed class TaskTiming
+{
+    /// <summary>Waiting for the model to answer, including FlowDesk's own checks with it.</summary>
+    public TimeSpan Model { get; init; }
+    public int ModelTurns { get; init; }
+
+    /// <summary>Clicking, typing and waiting for the application to settle after each action.</summary>
+    public TimeSpan Acting { get; init; }
+
+    /// <summary>Taking screenshots and reading the controls and the focused field.</summary>
+    public TimeSpan ReadingScreen { get; init; }
+
+    /// <summary>Waiting for people to answer questions and approvals.</summary>
+    public TimeSpan WaitingForPeople { get; init; }
 }
 
 public enum AgentState

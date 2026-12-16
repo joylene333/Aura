@@ -40,6 +40,9 @@ public sealed class ComputerUseAgent(
     private readonly IFocusReader? _focus = (options ?? new ComputerUseOptions()).ReadFocus ? focusReader : null;
 
     private const string OldScreenshotNote = "[Earlier screenshot removed to save space.]";
+
+    /// <summary>Old screenshots are removed once this many more than <see cref="ComputerUseOptions.KeepRecentScreenshots"/> have piled up.</summary>
+    internal const int ScreenshotTrimBatch = 3;
     private const string PlanHeading = "Your plan so far:";
 
     /// <param name="request">The task.</param>
@@ -59,6 +62,7 @@ public sealed class ComputerUseAgent(
         var step = 0;
         long inputTokens = 0, outputTokens = 0;
         var sawUsage = false;
+        var times = new TaskTimes();
         using var recording = recorder?.Start(request) ?? NullSessionRecording.Instance;
 
         void Report(ProgressKind kind, string message, string? screenshot = null)
@@ -94,7 +98,11 @@ public sealed class ComputerUseAgent(
                 InputTokens = sawUsage ? inputTokens : null,
                 OutputTokens = sawUsage ? outputTokens : null,
                 Metadata = request.Metadata,
+                Timing = times.ToContract(),
             };
+            var timing = times.Describe(result.Duration);
+            _logger.LogInformation("{Timing}", timing);
+            Report(ProgressKind.Info, timing);
             _logger.Log(outcome is TaskOutcome.Failed ? LogLevel.Warning : LogLevel.Information,
                 "Task finished: {Outcome} after {Steps} steps in {Duration:mm\\:ss}, {InputTokens} input and {OutputTokens} output tokens. {Summary}",
                 outcome, step, result.Duration, result.InputTokens?.ToString() ?? "unknown", result.OutputTokens?.ToString() ?? "unknown",
@@ -121,6 +129,7 @@ public sealed class ComputerUseAgent(
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var clock = new PausableTimeout(timeoutCts, timeout);
         var ct = timeoutCts.Token;
+        using var dataCheckStop = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
         try
         {
@@ -169,6 +178,7 @@ public sealed class ComputerUseAgent(
                     }
                     finally
                     {
+                        times.AddWaiting(asked.Elapsed);
                         _overlay.Show(OverlayState.Working("Continuing…"));
                         clock.Resume();
                     }
@@ -185,6 +195,7 @@ public sealed class ComputerUseAgent(
                 _options.UseControlList ? uiAutomation : null, windowGuard, apps, CaptureScreen, _focus)
             {
                 Marks = ScreenMarkModes.Normalize(request.Llm.ScreenMarks),
+                Times = times,
             };
 
             var agent = agentFactory.Create(request.Llm, new ChatClientAgentOptions
@@ -214,6 +225,10 @@ public sealed class ComputerUseAgent(
             Report(ProgressKind.Info, $"Started with {request.Llm} on a {scaler.Physical.Width}x{scaler.Physical.Height} screen.");
             _logger.LogInformation("Screen {Width}x{Height}, sent to the model as {ScaledWidth}x{ScaledHeight}",
                 scaler.Physical.Width, scaler.Physical.Height, scaler.Scaled.Width, scaler.Scaled.Height);
+
+            // The task's data is checked by the model at the same time as the work starts: a missing or contradictory
+            // value is asked about early, instead of being found out half-way through the form.
+            var dataCheck = ask is not null && _options.CheckDataFirst ? CheckDataAsync(request, dataCheckStop.Token) : null;
 
             // The model is told how the application was opened: if it was already open, its documents are someone's work.
             string? opening = null;
@@ -257,13 +272,48 @@ public sealed class ComputerUseAgent(
                 if (step >= maxSteps)
                     return Result(TaskOutcome.Failed, $"Stopped after reaching the limit of {maxSteps} steps.");
 
+                if (dataCheck is { IsCompleted: true } checkedData)
+                {
+                    dataCheck = null;
+                    var (question, usage) = await checkedData;
+                    CountUsage(usage);
+                    if (question is not null)
+                    {
+                        Report(ProgressKind.Info, $"FlowDesk checked the task's data and has a question: {question}");
+                        UserInputReply reply;
+                        try
+                        {
+                            reply = await ask!(UserInputKind.Question, question, ct);
+                        }
+                        catch (TimeoutException ex)
+                        {
+                            return Result(TaskOutcome.Failed, $"{ex.Message} Asked: {question}");
+                        }
+                        tools.RememberCursor();
+                        var answer = string.IsNullOrWhiteSpace(reply.Text) ? null : reply.Text.Trim();
+                        if (reply.Kind == UserReplyKind.Dismissed || (reply.Kind == UserReplyKind.Rejected && answer is null))
+                            return Result(TaskOutcome.Cancelled, "Stopped from the chat when FlowDesk asked about the task's data." + (answer is null ? "" : $" {answer}"));
+
+                        Report(ProgressKind.Info, $"Answer from the chat: {answer ?? "(empty)"}");
+                        history.Add(new ChatMessage(ChatRole.User,
+                            $"FlowDesk checked the task's data and asked the person: {question} They answered: {answer ?? "(nothing)"}. " +
+                            "Use their answer from now on; if something you already entered does not match it, correct it. If they replied on " +
+                            "this computer, bring the application back to the front first."));
+                    }
+                }
+
                 step++;
                 var thinking = Stopwatch.StartNew();
+                var (actedBefore, waitedBefore) = (times.Acting, times.Waiting);
                 var response = await RunModelAsync(agent, history, (kind, message) => Report(kind, message), ct);
+                // The tool the model called runs inside this call: its time is FlowDesk's, not the model's.
+                var toolTime = times.Acting - actedBefore + (times.Waiting - waitedBefore);
+                times.AddModel(thinking.Elapsed - toolTime);
                 history.AddRange(response.Messages);
                 CountUsage(response.Usage);
-                _logger.LogInformation("Step {Step}: the model answered in {Seconds:0.0}s ({InputTokens} input, {OutputTokens} output tokens, finish reason {FinishReason})",
-                    step, thinking.Elapsed.TotalSeconds, response.Usage?.InputTokenCount, response.Usage?.OutputTokenCount, response.FinishReason?.Value ?? "none");
+                _logger.LogInformation("Step {Step}: the model answered in {Seconds:0.0}s, the action took {ToolSeconds:0.0}s ({InputTokens} input, {OutputTokens} output tokens, finish reason {FinishReason})",
+                    step, (thinking.Elapsed - toolTime).TotalSeconds, toolTime.TotalSeconds, response.Usage?.InputTokenCount, response.Usage?.OutputTokenCount,
+                    response.FinishReason?.Value ?? "none");
 
                 foreach (var text in response.Messages
                              .Where(m => m.Role == ChatRole.Assistant)
@@ -278,12 +328,17 @@ public sealed class ComputerUseAgent(
                 {
                     case ToolOutcome.Completed when !_options.VerifyCompletion:
                         return Result(TaskOutcome.Succeeded, tools.OutcomeMessage ?? "Done.");
+                    case ToolOutcome.Completed when _options.SkipCheckWhenProven && tools.Proven:
+                        _logger.LogInformation("Every entry read back as typed and the work was seen saved; no final check needed");
+                        Report(ProgressKind.Info, "Every value FlowDesk entered read back as typed, and the screen showed the work saved, " +
+                                                  "so the final check of the screen was not needed.");
+                        return Result(TaskOutcome.Succeeded, tools.OutcomeMessage ?? "Done.");
                     case ToolOutcome.Completed:
                     {
                         // Evaluator: a separate look at the screen, without the agent's history, decides whether it is really done.
                         var summary = tools.OutcomeMessage ?? "Done.";
-                        var check = await CheckCompletionAsync(request, summary, tools.Plan, tools.Apps.Status(), tools.Proofs, scaler, recording, step, CountUsage,
-                            (kind, message) => Report(kind, message), ct);
+                        var check = await times.TimeAsync(() => CheckCompletionAsync(request, summary, tools.Plan, tools.Apps.Status(), tools.Proofs, scaler,
+                            recording, step, CountUsage, (kind, message) => Report(kind, message), ct), times.AddModel);
                         if (check.Confirmed)
                             return Result(TaskOutcome.Succeeded, summary);
                         if (++rejectedCompletions > _options.MaxRejectedCompletions)
@@ -397,6 +452,7 @@ public sealed class ComputerUseAgent(
         }
         finally
         {
+            dataCheckStop.Cancel();
             _overlay.Hide();
         }
     }
@@ -415,9 +471,25 @@ public sealed class ComputerUseAgent(
     private List<AIContent> Observe(ScreenScaler scaler, Action<ProgressKind, string, string?> report, ISessionRecording recording,
         ComputerTools tools, int step)
     {
-        var raw = Capture(report, recording, step);
-        var contents = new List<AIContent>();
+        var timer = Stopwatch.StartNew();
+        var raw = CaptureScreen();
 
+        // The control list and the focused field are read at the same time as the screenshot is recorded and encoded:
+        // each can take a while in a busy application, and none waits for the others.
+        var controlsRead = _options.UseControlList && uiAutomation is not null
+            ? Task.Run(() =>
+            {
+                var read = Stopwatch.StartNew();
+                var snapshot = uiAutomation.Snapshot(_options.ControlListTimeout);
+                if (snapshot is not null)
+                    _logger.LogDebug("Read {Count} controls from the active window in {Ms:0} ms", snapshot.Controls.Count, read.Elapsed.TotalMilliseconds);
+                return snapshot;
+            })
+            : Task.FromResult<UiSnapshot?>(null);
+        var focusRead = _focus is not null ? Task.Run(() => FocusLine(scaler)) : Task.FromResult<string?>(null);
+        Record(raw, report, recording, step);
+
+        var contents = new List<AIContent>();
         if (tools.TakeCloseUp() is { } closeUp)
         {
             contents.Add(new TextContent(closeUp.Caption));
@@ -425,22 +497,15 @@ public sealed class ComputerUseAgent(
             recording.Event(step, "zoom", closeUp.Caption);
         }
 
-        tools.Controls = null;
-        if (_options.UseControlList && uiAutomation is not null)
+        tools.Controls = controlsRead.GetAwaiter().GetResult();
+        if (tools.Controls is { } controls)
         {
-            var timer = Stopwatch.StartNew();
-            var snapshot = uiAutomation.Snapshot(_options.ControlListTimeout);
-            if (snapshot is not null)
-            {
-                tools.Controls = snapshot;
-                var list = UiControlList.Format(snapshot, scaler);
-                contents.Add(new TextContent(list));
-                recording.Event(step, "controls", list);
-                _logger.LogDebug("Read {Count} controls from the active window in {Ms:0} ms", snapshot.Controls.Count, timer.Elapsed.TotalMilliseconds);
-            }
+            var list = UiControlList.Format(controls, scaler);
+            contents.Add(new TextContent(list));
+            recording.Event(step, "controls", list);
         }
 
-        var focus = FocusLine(scaler);
+        var focus = focusRead.GetAwaiter().GetResult();
         if (focus is not null)
         {
             contents.Add(new TextContent(focus));
@@ -457,6 +522,8 @@ public sealed class ComputerUseAgent(
             contents.Add(new TextContent(status));
         if (tools.Plan is { } plan)
             contents.Add(new TextContent($"{PlanHeading}\n{plan}"));
+        tools.Times.AddReading(timer.Elapsed);
+        _logger.LogDebug("Read the screen in {Ms:0} ms", timer.Elapsed.TotalMilliseconds);
         return contents;
     }
 
@@ -500,6 +567,55 @@ public sealed class ComputerUseAgent(
                 report(ProgressKind.Warning, $"The model provider had a temporary problem; retrying in {delay.TotalSeconds:0}s.");
                 await Task.Delay(delay, ct);
             }
+        }
+    }
+
+    private const string DataCheckInstructions = """
+        You check a task for a computer agent before it carries it out. Read the task and its data, and reply with one line.
+
+        Reply exactly OK when the task can be done with what is given.
+
+        Reply QUESTION: followed by one short, self-contained question for the person who asked, only when a value the
+        task clearly needs is missing (for example it says to create a user but gives no name), or when two values
+        contradict each other (for example two different dates for the same thing).
+
+        Do not ask about anything the agent can find or choose on the screen, about formats, about optional fields, or for
+        confirmation. When in doubt, reply OK.
+        """;
+
+    /// <summary>
+    /// The data check: a text-only model call, run alongside the first steps, that asks about missing or contradictory
+    /// values. Returns the question, or null; a failed check holds nothing up.
+    /// </summary>
+    private async Task<(string? Question, UsageDetails? Usage)> CheckDataAsync(ComputerUseTaskRequest request, CancellationToken ct)
+    {
+        var timer = Stopwatch.StartNew();
+        try
+        {
+            var checker = agentFactory.Create(request.Llm, new ChatClientAgentOptions
+            {
+                Name = "FlowDeskDataCheck",
+                ChatOptions = new ChatOptions { Instructions = DataCheckInstructions, MaxOutputTokens = 400 },
+            });
+            var message = new ChatMessage(ChatRole.User,
+                $"Task\n{request.Instructions.Trim()}\n\nData (JSON)\n{DescribeData(request.Data) ?? "(none)"}");
+            var response = await RunModelAsync(checker, [message], (_, _) => { }, ct);
+            var answer = response.Text.Trim();
+            var question = answer.StartsWith("QUESTION", StringComparison.OrdinalIgnoreCase) && answer.IndexOf(':') is var colon and >= 0
+                ? ComputerTools.Abbreviate(answer[(colon + 1)..].Trim(), 400)
+                : null;
+            _logger.LogInformation("Data check in {Seconds:0.0}s: {Verdict}", timer.Elapsed.TotalSeconds,
+                question is null ? "nothing to ask" : Sensitive.Text("asks " + question));
+            return (question is { Length: > 0 } ? question : null, response.Usage);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "The data check failed; going on without it");
+            return (null, null);
+        }
+        catch (OperationCanceledException)
+        {
+            return (null, null);
         }
     }
 
@@ -609,24 +725,14 @@ public sealed class ComputerUseAgent(
         }
     }
 
-    /// <summary>Takes the step's screenshot, records it, and shows it to people (unmarked).</summary>
-    private RawScreenshot Capture(Action<ProgressKind, string, string?> report, ISessionRecording recording, int step)
+    /// <summary>Records the step's screenshot, and shows it to people (unmarked).</summary>
+    private void Record(RawScreenshot raw, Action<ProgressKind, string, string?> report, ISessionRecording recording, int step)
     {
-        var timer = Stopwatch.StartNew();
-        var raw = CaptureScreen();
         recording.Screenshot(step, raw);
-        var captured = timer.Elapsed;
-        if (_options.ReportScreenshots)
-        {
-            var jpeg = ImageEncoder.ToJpeg(raw, ReportedSize(raw.Size), _options.ReportedScreenshotJpegQuality);
-            report(ProgressKind.Screenshot, "Screen", Convert.ToBase64String(jpeg));
-            _logger.LogDebug("Screenshot captured in {CaptureMs:0} ms, {Kilobytes:0} KB sent to the server", captured.TotalMilliseconds, jpeg.Length / 1024.0);
-        }
-        else
-        {
-            _logger.LogDebug("Screenshot captured in {CaptureMs:0} ms", captured.TotalMilliseconds);
-        }
-        return raw;
+        if (!_options.ReportScreenshots) return;
+        var jpeg = ImageEncoder.ToJpeg(raw, ReportedSize(raw.Size), _options.ReportedScreenshotJpegQuality);
+        report(ProgressKind.Screenshot, "Screen", Convert.ToBase64String(jpeg));
+        _logger.LogDebug("{Kilobytes:0} KB screenshot sent to the server", jpeg.Length / 1024.0);
     }
 
     /// <summary>
@@ -719,7 +825,9 @@ public sealed class ComputerUseAgent(
 
         if (_options.KeepRecentScreenshots <= 0) return;
 
+        // In batches: the conversation's start then stays the same for a few steps, which a caching model server reuses.
         var withImages = history.Where(m => m.Contents.OfType<DataContent>().Any(c => c.HasTopLevelMediaType("image"))).ToList();
+        if (withImages.Count < _options.KeepRecentScreenshots + ScreenshotTrimBatch) return;
         foreach (var message in withImages.Take(Math.Max(0, withImages.Count - _options.KeepRecentScreenshots)))
         {
             for (var i = 0; i < message.Contents.Count; i++)

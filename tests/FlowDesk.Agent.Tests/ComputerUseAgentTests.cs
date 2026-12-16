@@ -171,10 +171,20 @@ public class ComputerUseAgentTests
         ChatMessage Shot() => new(ChatRole.User, [new TextContent("s"), new DataContent(new byte[] { 1 }, "image/png")]);
         var history = new List<ChatMessage> { Shot(), Shot(), Shot() };
 
+        // Fewer than kept + 3: left alone, so the conversation's start stays the same for a caching model server.
         agent.TrimOldScreenshots(history);
+        Assert.Equal(3, history.Count(m => m.Contents.OfType<DataContent>().Any()));
 
+        history.Add(Shot());
+        agent.TrimOldScreenshots(history);
         Assert.Equal(1, history.Count(m => m.Contents.OfType<DataContent>().Any()));
-        Assert.IsType<DataContent>(history[2].Contents[1]);
+        Assert.IsType<DataContent>(history[3].Contents[1]);
+    }
+
+    [Fact]
+    public void Keeps_the_latest_three_screenshots_by_default()
+    {
+        Assert.Equal(3, new ComputerUseOptions().KeepRecentScreenshots);
     }
 
 }

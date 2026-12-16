@@ -250,6 +250,8 @@ class TaskView:
     def result_artifact(self) -> "pb.Artifact":
         data = {"outcome": self.card.outcome, "summary": self.card.summary, "stepsTaken": self.card.steps_taken,
                 "screenshot": self.card.latest_screenshot, "taskPage": task_page_url(get_config(), self.task_id)}
+        if self.card.timing:
+            data["timing"] = self.card.timing
         return pb.Artifact(artifact_id=f"{self.task_id}-result", name="result",
                            parts=[new_text_part(_result_text(self.card)), new_data_part(data)])
 

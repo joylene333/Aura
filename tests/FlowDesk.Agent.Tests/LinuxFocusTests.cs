@@ -127,6 +127,47 @@ public class LinuxFocusTests
         }
     }
 
+    [LinuxAccessibilityFact]
+    public async Task Reads_back_what_it_typed_and_needs_no_final_check_once_proven()
+    {
+        var reader = LinuxFocusReader.Create();
+        reader.Read(Timeout);
+        using var editor = Start("mousepad", "--disable-server");
+        try
+        {
+            WaitForWindow(editor.Id);
+            WaitFor(() => reader.Read(Timeout), f => f?.ProcessId == editor.Id && f.Value is not null, seconds: 15);
+
+            var model = new ScriptedChatClient(
+                ScriptedChatClient.Call("type_text", new() { ["text"] = "Invoice 00123 for Ada Lovelace" }),
+                ScriptedChatClient.Call("note_saved", new() { ["what"] = "The text is in the editor" }),
+                ScriptedChatClient.Call("task_complete", new() { ["summary"] = "Typed it." }));
+            var checker = new ScriptedChatClient(ScriptedChatClient.Say("NOT CONFIRMED: should not be asked"));
+            var options = new ComputerUseOptions
+            {
+                Platform = DesktopPlatform.Linux, TypingDelay = TimeSpan.FromMilliseconds(5), FocusReadTimeout = Timeout,
+            };
+            var agent = new ComputerUseAgent(new LinuxComputer(), new FakeAgentFactory(model, checker), new NoAppsLauncher(), options,
+                focusReader: reader);
+            var result = await agent.RunAsync(new ComputerUseTaskRequest
+            {
+                TaskId = "linux-readback", Instructions = "Type the invoice line in Mousepad.",
+                Llm = new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "test-model", ApiKey = "" },
+            });
+
+            var answers = model.Requests[^1].SelectMany(m => m.Contents.OfType<Microsoft.Extensions.AI.FunctionResultContent>())
+                .Select(c => c.Result?.ToString() ?? "").ToList();
+            Assert.StartsWith("Typed \"Invoice 00123 for Ada Lovelace\". It reads back \"Invoice 00123 for Ada Lovelace\".", answers[0]);
+            Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
+            Assert.Empty(checker.Requests);
+            Assert.True(result.Timing!.ReadingScreen > TimeSpan.Zero);
+        }
+        finally
+        {
+            editor.Kill(entireProcessTree: true);
+        }
+    }
+
     [LinuxAccessibilityFact(NeedsLibreOfficeGtk = true)]
     public void Reports_the_current_spreadsheet_cell_its_address_and_its_value()
     {

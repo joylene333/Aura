@@ -49,9 +49,10 @@ public sealed record UiSnapshot(string WindowTitle, int ProcessId, IReadOnlyList
 
 /// <summary>The outcome of an action through UI Automation.</summary>
 /// <param name="Unsupported">The control cannot do this through UI Automation, so the mouse and keyboard should be used instead.</param>
-public sealed record UiActionResult(bool Success, string Message, bool Unsupported = false)
+/// <param name="Value">What the control holds after the action, read back from it; null when it was not read.</param>
+public sealed record UiActionResult(bool Success, string Message, bool Unsupported = false, string? Value = null)
 {
-    public static UiActionResult Done(string message) => new(true, message);
+    public static UiActionResult Done(string message, string? value = null) => new(true, message, Value: value);
     public static UiActionResult Failed(string message) => new(false, message);
     public static UiActionResult NotSupported(string message) => new(false, message, Unsupported: true);
 }

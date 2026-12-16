@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using FlowDesk.Agent.Logging;
 using FlowDesk.Contracts;
 using Microsoft.Extensions.AI;
@@ -71,6 +72,9 @@ internal sealed class ComputerTools(
     /// <summary>What FlowDesk draws on the model's screenshots (<see cref="ScreenMarkModes"/>); in grid mode, close-ups are gridded too.</summary>
     public string Marks { get; init; } = ScreenMarkModes.Controls;
 
+    /// <summary>Where the task's time goes; the tools add the time they spend acting.</summary>
+    public TaskTimes Times { get; init; } = new();
+
     /// <summary>The action under way, recorded as done if it ends with <see cref="End"/>.</summary>
     private ActionKey? _pending;
 
@@ -78,7 +82,7 @@ internal sealed class ComputerTools(
     private static readonly HashSet<string> Acting =
     [
         "click", "drag", "scroll", "type_text", "type_rows", "press_keys", "set_field", "press_control", "set_checked",
-        "select_option", "open_application", "switch_to_application",
+        "select_option", "open_application", "switch_to_application", "fill_form",
     ];
 
     /// <summary>Why this action should not be done again (it just changed nothing), or null to go ahead.</summary>
@@ -101,6 +105,7 @@ internal sealed class ComputerTools(
             AIFunctionFactory.Create(Scroll, "scroll"),
             AIFunctionFactory.Create(TypeText, "type_text"),
             AIFunctionFactory.Create(TypeRows, "type_rows"),
+            AIFunctionFactory.Create(FillForm, "fill_form", ui is not null ? FillFormDescription + FillFormControls : FillFormDescription),
             AIFunctionFactory.Create(PressKeys, "press_keys"),
             AIFunctionFactory.Create(Wait, "wait"),
             AIFunctionFactory.Create(Zoom, "zoom"),
@@ -140,7 +145,14 @@ internal sealed class ComputerTools(
             tools = tools.Select(t => t is AIFunction f && PlatformText.For(options.Platform, f.Description) is var d && d != f.Description
                 ? new DescribedFunction(f, d)
                 : t).ToList();
-        return tools;
+        return tools.Select(t => t is AIFunction f ? new TimedFunction(f, Times) : t).ToList();
+    }
+
+    /// <summary>A tool whose time counts as FlowDesk acting (waiting for people excepted); it works exactly as the original.</summary>
+    private sealed class TimedFunction(AIFunction inner, TaskTimes times) : DelegatingAIFunction(inner)
+    {
+        protected override ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken) =>
+            new(times.TimeAsync(() => InnerFunction.InvokeAsync(arguments, cancellationToken).AsTask(), times.AddActing));
     }
 
     /// <summary>A tool with the wording for this platform; it works exactly as the original.</summary>
@@ -283,8 +295,105 @@ internal sealed class ComputerTools(
 
         computer.TypeText(text, options.TypingDelay);
         RememberTyping(field, text, clearFirst);
+        var replaced = clearFirst || field?.Value is { Length: 0 };
+        var check = await ReadBack(field, text, replaced, field?.Key ?? $"typed|{++_unnamedEntries}", cancellationToken);
         var where = x is not null && y is not null ? $" at ({x}, {y})" : "";
-        return await End($"Typed \"{Abbreviate(text)}\"{where}", cancellationToken);
+        return await End($"Typed \"{Abbreviate(text)}\"{where}", cancellationToken, note: check);
+    }
+
+    // ---- reading back what was typed ---------------------------------------------------------------
+    //
+    // Typing quickly can lose characters in a busy application, and applications reformat or complete what is typed.
+    // Where FlowDesk can read the field, it reads it again after typing: a value that lost characters is typed again,
+    // slowly; one that differs otherwise is pointed out to the model. Every entry is remembered with how it was
+    // checked, so a task whose entries all read back right and whose saving the model has seen needs no final check.
+
+    internal enum EntryCheck { Verified, Differs, Unverified }
+
+    private readonly Dictionary<string, EntryCheck> _entries = new(StringComparer.Ordinal);
+    private bool _enteredSinceProof;
+    private int _unnamedEntries;
+    private static readonly TimeSpan ReadBackDelay = TimeSpan.FromMilliseconds(60);
+
+    /// <summary>The entries FlowDesk made in this task, by field, and how each read back.</summary>
+    internal IReadOnlyDictionary<string, EntryCheck> Entries => _entries;
+
+    /// <summary>
+    /// The model has noted the work saved since FlowDesk last entered anything, and every entry read back as typed:
+    /// the final check of the screen would only repeat what is already known.
+    /// </summary>
+    public bool Proven => _proofs.Count > 0 && !_enteredSinceProof && _entries.Count > 0 && _entries.Values.All(c => c == EntryCheck.Verified);
+
+    private void RecordEntry(string key, EntryCheck check)
+    {
+        _entries[key] = check;
+        _enteredSinceProof = true;
+    }
+
+    /// <summary>Reads the field typed into again; returns what the model is told about it (may be empty).</summary>
+    private async Task<string> ReadBack(TypingField? before, string text, bool replaced, string key, CancellationToken cancellationToken)
+    {
+        // Only a field read before typing can be read back: its value was known, and it can be told from others.
+        if (focus is null || before?.Value is null)
+        {
+            RecordEntry(key, EntryCheck.Unverified);
+            return "";
+        }
+
+        var expected = text.ReplaceLineEndings("\n");
+        await Task.Delay(ReadBackDelay, cancellationToken);
+        var after = ReadTypingField(null, null);
+        if (after?.Value is null || after.Key != before.Key)
+        {
+            RecordEntry(key, EntryCheck.Unverified);
+            return "";
+        }
+        if (Holds(after.Value, expected, replaced))
+        {
+            RecordEntry(key, EntryCheck.Verified);
+            return $" It reads back \"{Abbreviate(after.Value)}\".";
+        }
+
+        // Characters lost on the way: type the value again, slowly. Only where the field holds nothing else, and never
+        // with a tab or line break, which would move on or submit the form.
+        if (replaced && Lost(after.Value, expected) && expected.IndexOfAny(['\n', '\t']) < 0)
+        {
+            _log.LogInformation("The field read back {Read} after typing, with characters missing; typing it again slowly",
+                Sensitive.Data(after.Value));
+            computer.PressKeys(PlatformText.SelectAll(options.Platform));
+            await Task.Delay(50, cancellationToken);
+            computer.TypeText(text, options.SlowTypingDelay);
+            await Task.Delay(ReadBackDelay, cancellationToken);
+            var again = ReadTypingField(null, null);
+            if (again?.Value is not null && again.Key == before.Key && Holds(again.Value, expected, replaced))
+            {
+                RecordEntry(key, EntryCheck.Verified);
+                return $" Some characters were lost the first time, so FlowDesk typed it again more slowly; it reads back \"{Abbreviate(again.Value)}\".";
+            }
+            if (again?.Value is not null) after = again;
+        }
+
+        RecordEntry(key, EntryCheck.Differs);
+        _log.LogInformation("The field read back {Read} after typing, not what was typed", Sensitive.Data(after.Value));
+        return $" ⚠ The field now reads \"{Abbreviate(after.Value, 120)}\", not what was typed: the application may have reformatted or " +
+               "completed it, or lost characters. Check it on the screenshot, and if it is wrong, replace it (type_text with clearFirst=true).";
+    }
+
+    /// <summary>The field holds the text: exactly, when it replaced what was there; somewhere in it, when it was added.</summary>
+    internal static bool Holds(string value, string text, bool replaced)
+    {
+        var v = value.ReplaceLineEndings("\n");
+        return replaced ? v == text || v.TrimEnd() == text.TrimEnd() : v.Contains(text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The field holds the text with characters missing, and nothing else.</summary>
+    internal static bool Lost(string value, string text)
+    {
+        if (value.Length >= text.Length) return false;
+        var at = 0;
+        foreach (var c in text)
+            if (at < value.Length && value[at] == c) at++;
+        return at == value.Length;
     }
 
     // ---- typing twice, and typing into someone else's text --------------------------------------
@@ -418,6 +527,176 @@ internal sealed class ComputerTools(
         history.Typed.Add(text);
     }
 
+    // ---- filling a form in one go ------------------------------------------------------------------
+
+    /// <summary>The most fields fill_form takes in one call.</summary>
+    public const int MaxFormFields = 30;
+
+    private const string FillFormDescription =
+        "Fills in several fields of a form in one go, in the order given: for each, it clicks the field, replaces what it holds " +
+        "(Ctrl+A, then types) and reads it back where FlowDesk can read it. It stops at a field that does not read back as given, " +
+        "and the result says how each field went. Use it for the fields of the form you can see, once you know where each " +
+        "is; drop-downs, check boxes and buttons are done with their own tools.";
+
+    private const string FillFormControls =
+        " A field in the control list is given by its number and set directly; others by the x and y of where to click in them.";
+
+    /// <summary>One field for fill_form.</summary>
+    internal sealed class FormField
+    {
+        [Description("The field's number in the latest control list, when it is listed.")]
+        public int? Control { get; init; }
+
+        [Description("X of where to click in the field, in screenshot pixels, when it is not given by number.")]
+        public int? X { get; init; }
+
+        [Description("Y of where to click in the field, in screenshot pixels, when it is not given by number.")]
+        public int? Y { get; init; }
+
+        [Description("The exact value to enter.")]
+        public string? Value { get; init; }
+    }
+
+    private async Task<string> FillForm(
+        [Description("The fields, in the order to fill them.")] FormField[] fields,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Begin(out var stop)) return stop;
+        if (fields is null || fields.Length == 0)
+            return Refuse("fill_form", "Give at least one field. Nothing was filled.");
+        if (fields.Length > MaxFormFields)
+            return Refuse("fill_form", $"That is more than {MaxFormFields} fields: split it into several calls. Nothing was filled.");
+
+        // Every field is checked before any is filled, so a mistake in the call changes nothing.
+        var targets = new List<(FormField Field, UiControl? Control, ScreenPoint Point)>();
+        for (var i = 0; i < fields.Length; i++)
+        {
+            var field = fields[i];
+            if (field is null || field.Value is null)
+                return Refuse("fill_form", $"Field {i + 1} has no value. Nothing was filled.");
+            if (field.Value.IndexOfAny(['\t', '\r', '\n']) >= 0)
+                return Refuse("fill_form", $"The value of field {i + 1} contains a tab or a line break, which would move on or submit " +
+                                           "the form. Type that field with type_text instead. Nothing was filled.");
+            if (field.Control is { } id)
+            {
+                if (ui is null)
+                    return Refuse("fill_form", "There is no control list here: give each field by its x and y. Nothing was filled.");
+                if (!TryControl(id, out var control, out var error)) return Refuse("fill_form", $"Field {i + 1}: {error}");
+                targets.Add((field, control, default));
+            }
+            else if (field.X is { } x && field.Y is { } y)
+            {
+                if (!TryMap(x, y, out var point, out var error)) return Refuse("fill_form", $"Field {i + 1}: {error}");
+                if (guard?.CheckPoint(point) is { } outside) return Refuse("fill_form", $"Field {i + 1}: {outside}");
+                targets.Add((field, null, point));
+            }
+            else
+            {
+                return Refuse("fill_form", $"Field {i + 1} needs either its number in the control list or its x and y. Nothing was filled.");
+            }
+        }
+        if (guard?.CheckForeground() is { } elsewhere) return Refuse("fill_form", elsewhere);
+        var key = string.Join("\n", fields.Select(f => $"{f.Control}|{f.X},{f.Y}|{f.Value}"));
+        if (Repeats(new ActionKey("fill_form", key)) is { } again) return Refuse("fill_form", again);
+
+        foreach (var field in fields) LogData.Add(field.Value!);
+        _log.LogInformation("Fill {Count} fields", fields.Length);
+
+        var lines = new List<string>();
+        string? stopped = null;
+        var filled = 0;
+        for (var i = 0; i < targets.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (i > 0)
+            {
+                if (UserTookOver())
+                {
+                    EndTurn();
+                    return $"Stopped after {i} of {targets.Count} fields: the user took control of the computer.";
+                }
+                if (guard?.CheckForeground() is { } moved)
+                {
+                    stopped = moved;
+                    break;
+                }
+            }
+
+            var (field, control, point) = targets[i];
+            var (line, ok) = control is not null
+                ? await FillControl(control, field.Value!, cancellationToken)
+                : await FillAt(field.X!.Value, field.Y!.Value, point, field.Value!, cancellationToken);
+            // FlowDesk moved the pointer itself: only a move after this counts as the person taking over.
+            RememberCursor();
+            lines.Add($"{i + 1}. {line}");
+            if (line.StartsWith("Not filled", StringComparison.Ordinal))
+            {
+                stopped = "FlowDesk stopped at that field. Look at the screenshot, deal with it, and call fill_form again with the fields not filled yet.";
+                break;
+            }
+            filled++;
+            if (!ok)
+            {
+                stopped = "FlowDesk stopped after that field because it did not read back as given. Check it on the screenshot, " +
+                          "correct it if it is wrong, and call fill_form again with the fields not filled yet.";
+                break;
+            }
+        }
+
+        if (stopped is not null)
+        {
+            _log.LogInformation("fill_form stopped after {Filled} of {Fields} fields", filled, targets.Count);
+            report(ProgressKind.Warning, stopped);
+        }
+        var note = "\n" + string.Join("\n", lines) + (stopped is null ? "" : "\n" + stopped);
+        return await End($"Filled {filled} of {targets.Count} field{(targets.Count == 1 ? "" : "s")}", cancellationToken, note: note);
+    }
+
+    /// <summary>Fills a field from the control list; says how it went, and whether to go on.</summary>
+    private async Task<(string Line, bool Ok)> FillControl(UiControl target, string value, CancellationToken cancellationToken)
+    {
+        var label = $"[{target.Id}] {Label(target)}";
+        var result = ui!.SetValue(target.Id, value);
+        string check;
+        if (result.Unsupported)
+        {
+            if (FallbackPoint(target, out var refusal) is not { } point) return ($"Not filled {label}: {refusal}", false);
+            computer.Click(point, MouseButton.Left, 1);
+            await Task.Delay(150, cancellationToken);
+            computer.PressKeys(PlatformText.SelectAll(options.Platform));
+            await Task.Delay(50, cancellationToken);
+            var before = ReadTypingField(null, null);
+            computer.TypeText(value, options.TypingDelay);
+            check = await ReadBack(before is null ? null : before with { Value = "" }, value, true, EntryKey(target), cancellationToken);
+        }
+        else if (!result.Success)
+        {
+            return ($"Not filled {label}: {result.Message}", false);
+        }
+        else
+        {
+            check = SetCheck(target, value, result);
+        }
+        return ($"{label} = \"{Abbreviate(value)}\".{check}", _entries.GetValueOrDefault(EntryKey(target)) != EntryCheck.Differs);
+    }
+
+    /// <summary>Clicks a field, replaces what it holds, and reads it back; says how it went, and whether to go on.</summary>
+    private async Task<(string Line, bool Ok)> FillAt(int x, int y, ScreenPoint point, string value, CancellationToken cancellationToken)
+    {
+        computer.Click(point, MouseButton.Left, 1);
+        await Task.Delay(150, cancellationToken);
+        var field = ReadTypingField(x, y);
+        // Replacing a field's value is the point; erasing a whole document someone wrote is not.
+        if (field is not null && ErasesOthersWork(field) is { } problem) return ($"Not filled at ({x}, {y}): {problem}", false);
+        computer.PressKeys(PlatformText.SelectAll(options.Platform));
+        await Task.Delay(50, cancellationToken);
+        computer.TypeText(value, options.TypingDelay);
+        RememberTyping(field, value, clearFirst: true);
+        var key = field?.Key ?? $"point|{x},{y}";
+        var check = await ReadBack(field, value, replaced: true, key, cancellationToken);
+        return ($"({x}, {y}) = \"{Abbreviate(value)}\".{check}", _entries.GetValueOrDefault(key) != EntryCheck.Differs);
+    }
+
     /// <summary>The most rows and cells type_rows takes in one call.</summary>
     public const int MaxRows = 50, MaxCells = 500;
 
@@ -492,6 +771,7 @@ internal sealed class ComputerTools(
             typed++;
         }
 
+        if (typed > 0) RecordEntry($"rows|{++_unnamedEntries}", EntryCheck.Unverified);
         if (stopped is not null)
         {
             _log.LogInformation("type_rows stopped after {Typed} of {Rows} rows", typed, rows.Length);
@@ -751,11 +1031,14 @@ internal sealed class ComputerTools(
             await Task.Delay(150, cancellationToken);
             computer.PressKeys(PlatformText.SelectAll(options.Platform));
             await Task.Delay(50, cancellationToken);
+            var field = ReadTypingField(null, null);
             computer.TypeText(text, options.TypingDelay);
-            return await End($"Typed \"{Abbreviate(text)}\" into [{control}] {Label(target)} (it does not take values directly)", cancellationToken);
+            var typedCheck = await ReadBack(field is null ? null : field with { Value = "" }, text, true, EntryKey(target), cancellationToken);
+            return await End($"Typed \"{Abbreviate(text)}\" into [{control}] {Label(target)} (it does not take values directly)", cancellationToken,
+                note: typedCheck);
         }
         if (!result.Success) return Refuse("set_field", result.Message);
-        return await End($"Set [{control}] {Label(target)} to \"{Abbreviate(text)}\"", cancellationToken);
+        return await End($"Set [{control}] {Label(target)} to \"{Abbreviate(text)}\"", cancellationToken, note: SetCheck(target, text, result));
     }
 
     [Description("Presses a button, link, menu item or tab from the control list, selects a list item, or opens a drop-down. " +
@@ -871,6 +1154,30 @@ internal sealed class ComputerTools(
     private static string Label(UiControl control) =>
         control.Name.Length > 0 ? $"{control.Type} \"{Abbreviate(control.Name, 40)}\"" : control.Type;
 
+    /// <summary>Tells fields from the control list apart, for the record of entries.</summary>
+    private static string EntryKey(UiControl target) =>
+        $"control|{target.ProcessId}|{target.Type}|{target.Name}|{target.AutomationId}" +
+        (target.Name.Length > 0 || target.AutomationId is { Length: > 0 } ? "" : $"@{target.Bounds.Left},{target.Bounds.Top}");
+
+    /// <summary>How a value set through the control list read back; returns what the model is told about it.</summary>
+    private string SetCheck(UiControl target, string text, UiActionResult result)
+    {
+        var key = EntryKey(target);
+        if (target.IsPassword || result.Value is null)
+        {
+            RecordEntry(key, EntryCheck.Unverified);
+            return "";
+        }
+        if (Holds(result.Value, (text ?? "").ReplaceLineEndings("\n"), replaced: true))
+        {
+            RecordEntry(key, EntryCheck.Verified);
+            return $" It reads back \"{Abbreviate(result.Value)}\".";
+        }
+        RecordEntry(key, EntryCheck.Differs);
+        return $" ⚠ It now reads \"{Abbreviate(result.Value, 120)}\", not what was entered: the application may have reformatted or " +
+               "completed it. Check it on the screenshot, and set it again if it is wrong.";
+    }
+
     // ---- planning and finishing ---------------------------------------------------------------
 
     [Description("Writes or updates your plan: a short numbered list of the steps for this task, marking the ones done. Call it " +
@@ -896,6 +1203,7 @@ internal sealed class ComputerTools(
         var shot = (captureScreen ?? computer.CaptureScreen)();
         _proofs.Add(new SavedProof(what.Trim(), ImageEncoder.ToPng(shot, scaler.Scaled)));
         if (_proofs.Count > MaxProofs) _proofs.RemoveAt(0);
+        _enteredSinceProof = false;
         _log.LogInformation("Noted as saved: {What}", Sensitive.Text(what.Trim()));
         report(ProgressKind.Info, "Saved: " + what.Trim());
         return "Noted, and this screen is kept as proof. Continue with the next action.";
@@ -959,16 +1267,65 @@ internal sealed class ComputerTools(
         return true;
     }
 
-    private async Task<string> End(string description, CancellationToken cancellationToken, bool countsAsAction = true)
+    /// <param name="note">Told to the model after the description, for example how the field read back.</param>
+    private async Task<string> End(string description, CancellationToken cancellationToken, bool countsAsAction = true, string note = "")
     {
         if (countsAsAction) ActionCount++;
         if (_pending is { } action) Progress.Performed(action, description);
         _pending = null;
         report(ProgressKind.Action, description);
-        await Task.Delay(options.SettleDelay, cancellationToken);
+        await SettleAsync(cancellationToken);
         RememberCursor();
         EndTurn();
-        return description + ". A new screenshot follows.";
+        return description + "." + note + " A new screenshot follows.";
+    }
+
+    /// <summary>
+    /// Gives the application time to react to the action: until two looks at the screen in a row are alike (after at
+    /// least <see cref="ComputerUseOptions.MinSettleDelay"/>), or at most <see cref="ComputerUseOptions.SettleDelay"/>.
+    /// </summary>
+    private async Task SettleAsync(CancellationToken cancellationToken)
+    {
+        var longest = options.SettleDelay;
+        if (longest <= TimeSpan.Zero) return;
+        if (!options.WaitForStillScreen)
+        {
+            await Task.Delay(longest, cancellationToken);
+            return;
+        }
+
+        var timer = Stopwatch.StartNew();
+        await Task.Delay(options.MinSettleDelay < longest ? options.MinSettleDelay : longest, cancellationToken);
+        ScreenFingerprint? last = null;
+        while (true)
+        {
+            ScreenFingerprint now;
+            try
+            {
+                // FlowDesk's frame is left in the picture: hiding it this often would make it flicker, and it does not change here.
+                now = ScreenFingerprint.Of(computer.CaptureScreen());
+            }
+            catch (Exception ex)
+            {
+                _log.LogDebug(ex, "Could not look at the screen while waiting for it to settle");
+                var rest = longest - timer.Elapsed;
+                if (rest > TimeSpan.Zero) await Task.Delay(rest, cancellationToken);
+                return;
+            }
+            if (last is not null && now.LooksLike(last))
+            {
+                _log.LogDebug("The screen settled after {Ms:0} ms", timer.Elapsed.TotalMilliseconds);
+                return;
+            }
+            last = now;
+            var left = longest - timer.Elapsed;
+            if (left <= TimeSpan.Zero)
+            {
+                _log.LogDebug("The screen was still changing after {Ms:0} ms; going on", timer.Elapsed.TotalMilliseconds);
+                return;
+            }
+            await Task.Delay(options.SettleCheckInterval < left ? options.SettleCheckInterval : left, cancellationToken);
+        }
     }
 
     /// <summary>

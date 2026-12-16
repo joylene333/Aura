@@ -13,6 +13,8 @@ How you work
 - To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
   what the field holds: use clearFirst when the field may already contain text, and to correct a
   value you typed (typing it again would add a second copy).
+- To fill several fields of a form you can see, use fill_form with each field's x and y and its value:
+  one call fills them in order, replaces what each held, and reads each back where it can.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -83,6 +85,8 @@ How you work
 - To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
   what the field holds: use clearFirst when the field may already contain text, and to correct a
   value you typed (typing it again would add a second copy).
+- To fill several fields of a form you can see, use fill_form with each field's x and y and its value:
+  one call fills them in order, replaces what each held, and reads each back where it can.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -154,6 +158,8 @@ How you work
 - To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
   what the field holds: use clearFirst when the field may already contain text, and to correct a
   value you typed (typing it again would add a second copy).
+- To fill several fields of a form you can see, use fill_form with each field's x and y and its value:
+  one call fills them in order, replaces what each held, and reads each back where it can.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -230,6 +236,8 @@ How you work
 - Use the mouse and keyboard tools (click, type_text, press_keys, scroll, drag) for anything that is
   not listed, when there is no list, or when a control tool did not have the effect you expected on
   the next screenshot. Coordinates are in the 1280x800 screenshot.
+- To fill several fields of a form you can see, use fill_form: one call fills them in order (each by its
+  number, or by where to click when it is not listed), replaces what each held, and reads each back.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -305,6 +313,8 @@ How you work
 - Use the mouse and keyboard tools (click, type_text, press_keys, scroll, drag) for anything that is
   not listed, when there is no list, or when a control tool did not have the effect you expected on
   the next screenshot. Coordinates are in the 1280x800 screenshot.
+- To fill several fields of a form you can see, use fill_form: one call fills them in order (each by its
+  number, or by where to click when it is not listed), replaces what each held, and reads each back.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -381,6 +391,8 @@ How you work
 - Use the mouse and keyboard tools (click, type_text, press_keys, scroll, drag) for anything that is
   not listed, when there is no list, or when a control tool did not have the effect you expected on
   the next screenshot. Coordinates are in the 1280x800 screenshot.
+- To fill several fields of a form you can see, use fill_form: one call fills them in order (each by its
+  number, or by where to click when it is not listed), replaces what each held, and reads each back.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -452,6 +464,8 @@ How you work
 - To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
   what the field holds: use clearFirst when the field may already contain text, and to correct a
   value you typed (typing it again would add a second copy).
+- To fill several fields of a form you can see, use fill_form with each field's x and y and its value:
+  one call fills them in order, replaces what each held, and reads each back where it can.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -529,6 +543,8 @@ How you work
 - To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
   what the field holds: use clearFirst when the field may already contain text, and to correct a
   value you typed (typing it again would add a second copy).
+- To fill several fields of a form you can see, use fill_form with each field's x and y and its value:
+  one call fills them in order, replaces what each held, and reads each back where it can.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -607,6 +623,8 @@ How you work
 - To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
   what the field holds: use clearFirst when the field may already contain text, and to correct a
   value you typed (typing it again would add a second copy).
+- To fill several fields of a form you can see, use fill_form with each field's x and y and its value:
+  one call fills them in order, replaces what each held, and reads each back where it can.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -690,6 +708,8 @@ How you work
 - Use the mouse and keyboard tools (click, type_text, press_keys, scroll, drag) for anything that is
   not listed, when there is no list, or when a control tool did not have the effect you expected on
   the next screenshot. Coordinates are in the 1280x800 screenshot.
+- To fill several fields of a form you can see, use fill_form: one call fills them in order (each by its
+  number, or by where to click when it is not listed), replaces what each held, and reads each back.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -772,6 +792,8 @@ How you work
 - Use the mouse and keyboard tools (click, type_text, press_keys, scroll, drag) for anything that is
   not listed, when there is no list, or when a control tool did not have the effect you expected on
   the next screenshot. Coordinates are in the 1280x800 screenshot.
+- To fill several fields of a form you can see, use fill_form: one call fills them in order (each by its
+  number, or by where to click when it is not listed), replaces what each held, and reads each back.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -855,6 +877,8 @@ How you work
 - Use the mouse and keyboard tools (click, type_text, press_keys, scroll, drag) for anything that is
   not listed, when there is no list, or when a control tool did not have the effect you expected on
   the next screenshot. Coordinates are in the 1280x800 screenshot.
+- To fill several fields of a form you can see, use fill_form: one call fills them in order (each by its
+  number, or by where to click when it is not listed), replaces what each held, and reads each back.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -933,6 +957,8 @@ How you work
 - To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
   what the field holds: use clearFirst when the field may already contain text, and to correct a
   value you typed (typing it again would add a second copy).
+- To fill several fields of a form you can see, use fill_form with each field's x and y and its value:
+  one call fills them in order, replaces what each held, and reads each back where it can.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1001,6 +1027,8 @@ How you work
 - To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
   what the field holds: use clearFirst when the field may already contain text, and to correct a
   value you typed (typing it again would add a second copy).
+- To fill several fields of a form you can see, use fill_form with each field's x and y and its value:
+  one call fills them in order, replaces what each held, and reads each back where it can.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1070,6 +1098,8 @@ How you work
 - To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
   what the field holds: use clearFirst when the field may already contain text, and to correct a
   value you typed (typing it again would add a second copy).
+- To fill several fields of a form you can see, use fill_form with each field's x and y and its value:
+  one call fills them in order, replaces what each held, and reads each back where it can.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1144,6 +1174,8 @@ How you work
 - Use the mouse and keyboard tools (click, type_text, press_keys, scroll, drag) for anything that is
   not listed, when there is no list, or when a control tool did not have the effect you expected on
   the next screenshot. Coordinates are in the 1280x800 screenshot.
+- To fill several fields of a form you can see, use fill_form: one call fills them in order (each by its
+  number, or by where to click when it is not listed), replaces what each held, and reads each back.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1217,6 +1249,8 @@ How you work
 - Use the mouse and keyboard tools (click, type_text, press_keys, scroll, drag) for anything that is
   not listed, when there is no list, or when a control tool did not have the effect you expected on
   the next screenshot. Coordinates are in the 1280x800 screenshot.
+- To fill several fields of a form you can see, use fill_form: one call fills them in order (each by its
+  number, or by where to click when it is not listed), replaces what each held, and reads each back.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1291,6 +1325,8 @@ How you work
 - Use the mouse and keyboard tools (click, type_text, press_keys, scroll, drag) for anything that is
   not listed, when there is no list, or when a control tool did not have the effect you expected on
   the next screenshot. Coordinates are in the 1280x800 screenshot.
+- To fill several fields of a form you can see, use fill_form: one call fills them in order (each by its
+  number, or by where to click when it is not listed), replaces what each held, and reads each back.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1360,6 +1396,8 @@ How you work
 - To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
   what the field holds: use clearFirst when the field may already contain text, and to correct a
   value you typed (typing it again would add a second copy).
+- To fill several fields of a form you can see, use fill_form with each field's x and y and its value:
+  one call fills them in order, replaces what each held, and reads each back where it can.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1435,6 +1473,8 @@ How you work
 - To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
   what the field holds: use clearFirst when the field may already contain text, and to correct a
   value you typed (typing it again would add a second copy).
+- To fill several fields of a form you can see, use fill_form with each field's x and y and its value:
+  one call fills them in order, replaces what each held, and reads each back where it can.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1511,6 +1551,8 @@ How you work
 - To fill a field: type_text with the field's x and y (it clicks the field first). Typing adds to
   what the field holds: use clearFirst when the field may already contain text, and to correct a
   value you typed (typing it again would add a second copy).
+- To fill several fields of a form you can see, use fill_form with each field's x and y and its value:
+  one call fills them in order, replaces what each held, and reads each back where it can.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1592,6 +1634,8 @@ How you work
 - Use the mouse and keyboard tools (click, type_text, press_keys, scroll, drag) for anything that is
   not listed, when there is no list, or when a control tool did not have the effect you expected on
   the next screenshot. Coordinates are in the 1280x800 screenshot.
+- To fill several fields of a form you can see, use fill_form: one call fills them in order (each by its
+  number, or by where to click when it is not listed), replaces what each held, and reads each back.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1672,6 +1716,8 @@ How you work
 - Use the mouse and keyboard tools (click, type_text, press_keys, scroll, drag) for anything that is
   not listed, when there is no list, or when a control tool did not have the effect you expected on
   the next screenshot. Coordinates are in the 1280x800 screenshot.
+- To fill several fields of a form you can see, use fill_form: one call fills them in order (each by its
+  number, or by where to click when it is not listed), replaces what each held, and reads each back.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1753,6 +1799,8 @@ How you work
 - Use the mouse and keyboard tools (click, type_text, press_keys, scroll, drag) for anything that is
   not listed, when there is no list, or when a control tool did not have the effect you expected on
   the next screenshot. Coordinates are in the 1280x800 screenshot.
+- To fill several fields of a form you can see, use fill_form: one call fills them in order (each by its
+  number, or by where to click when it is not listed), replaces what each held, and reads each back.
 - In keyboard-driven forms, Tab and Enter are often more reliable than clicking.
 - If something is still loading, use wait instead of acting repeatedly.
 - If text, digits or a cell address are too small to read for sure in the screenshot, use zoom on that area
@@ -1832,6 +1880,9 @@ Types text into the focused control. If x and y are given, clicks there first to
 === tool: type_rows
 Types a block of values into a spreadsheet or grid, starting at the current cell: the cells of each row with Tab between them and Enter after the row, which in spreadsheets moves to the first cell of the next row. Use it only after checking that the current cell is the block's top-left cell. Values are typed exactly as given, so start a value with an apostrophe where the spreadsheet would change it. When FlowDesk can read the current cell, it checks after each row that the next one starts in the right place, and stops if not; otherwise it types the first row only, and you check the screenshot and call it again with the rest.
 {"type":"object","properties":{"rows":{"description":"The rows, top to bottom; each row is a list of its cell values, left to right. An empty value leaves that cell as it is.","type":"array","items":{"type":"array","items":{"type":"string"}}}},"required":["rows"]}
+=== tool: fill_form
+Fills in several fields of a form in one go, in the order given: for each, it clicks the field, replaces what it holds (Ctrl+A, then types) and reads it back where FlowDesk can read it. It stops at a field that does not read back as given, and the result says how each field went. Use it for the fields of the form you can see, once you know where each is; drop-downs, check boxes and buttons are done with their own tools. A field in the control list is given by its number and set directly; others by the x and y of where to click in them.
+{"type":"object","properties":{"fields":{"description":"The fields, in the order to fill them.","type":"array","items":{"type":"object","properties":{"control":{"description":"The field\u0027s number in the latest control list, when it is listed.","type":["integer","null"]},"x":{"description":"X of where to click in the field, in screenshot pixels, when it is not given by number.","type":["integer","null"]},"y":{"description":"Y of where to click in the field, in screenshot pixels, when it is not given by number.","type":["integer","null"]},"value":{"description":"The exact value to enter.","type":["string","null"]}}}}},"required":["fields"]}
 === tool: press_keys
 Presses a key or key chord, for example "enter", "tab", "shift+tab", "ctrl+s", "alt+f4", "f2", "down". Use repeat to press it several times, for example tab 3 times.
 {"type":"object","properties":{"keys":{"description":"Key names joined with \u0027\u002B\u0027.","type":"string"},"repeat":{"description":"How many times to press it, 1 to 30. Default 1.","type":"integer","default":1}},"required":["keys"]}
