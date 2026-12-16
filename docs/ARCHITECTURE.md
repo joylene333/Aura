@@ -225,6 +225,52 @@ captures the screen at full resolution, crops the area and enlarges it (up to fo
 size of a screenshot), and sends it with the next screenshot, saying that positions in it are not screenshot
 coordinates. It ends the turn like an action, so the close-up arrives at once, but does not count as one.
 
+In grid mode (see [Marks on the model's screenshots](#marks-on-the-models-screenshots)) the close-up has lines labelled
+in screenshot coordinates instead, so the model can aim a click from it.
+
+### Marks on the model's screenshots
+
+Models aim better when they don't have to estimate pixels. FlowDesk draws helpers on the copy of each screenshot that
+goes to the model (`ScreenMarks`, from `ComputerUseAgent.ModelImage`); the screenshots people see, in progress
+reports, recordings and the server's pages, are never marked. What it draws is a setting of the model
+(`LlmSettings.ScreenMarks`, chosen on the admin page or with `FLOWDESK_SCREEN_MARKS`), because some models aim better
+with marks and others worse:
+
+| Setting | Drawn |
+|---|---|
+| `controls` (default) | A numbered box on each control of the control list, its number in a tag just above the box, so the screenshot and the list match. At most 60; none on controls off the screen, smaller than 4 pixels, or covering most of it (a pane, the document). |
+| `grid` | The boxes, and where there is no control list (a canvas, a game, a remote desktop, a picture) faint lines every 100 screenshot pixels, labelled with their coordinates along the top and left edges. Close-ups made with `zoom` are gridded too. |
+| `off` | Nothing. |
+
+The image size, and so its cost in tokens, does not change. A line after the screenshot tells the model the marks
+are FlowDesk's, not part of the screen. The control list comes from Windows UI Automation, so on a Mac and on Linux
+the boxes appear once those platforms have a control list too; the grid works everywhere.
+
+### Going round in circles
+
+A model can get stuck doing the same thing: clicking a cell that is already selected, again and again, instead of
+typing into it. FlowDesk notices (`ProgressWatch`). After each step it makes a 64x40 grey thumbnail of the screen
+(`ScreenFingerprint`) and compares it with the one before the step, together with the focused field's value from
+the focus reader. A cell counts as changed when its brightness moves by more than 16 of 255, and the screen as
+unchanged when no more than two cells did, so a blinking text cursor, a clock or a hover effect is not a change; a
+dialog, a selection or typed text is.
+
+* **The same action again, right after it changed nothing, is refused**: the same tool with the same keys or text, at
+  a point within 8 screenshot pixels. The model is told what it already did and to try something else (type the
+  value or press a key if the item is already selected, zoom in, or use another control or place). The refusal ends
+  the turn, so a fresh screenshot follows.
+* **After six steps in a row whose actions changed nothing, FlowDesk is stuck.** Different actions count too, and so
+  do refused ones. When the task can ask, the person gets the question "FlowDesk seems stuck: its last 6 actions
+  changed nothing on the screen (Clicked left at (325, 633), click (refused) ×5). What should it do?", with the
+  screen; their answer goes to the model and the count starts again, and dismissing it stops the task. When nobody
+  can be asked, the task fails with that sentence.
+
+Waiting, zooming, planning, questions and moving the mouse are neither progress nor its lack: a step with only those
+leaves the count as it is, unless the screen changed on its own (something finished loading), which resets it. A
+screen that never stops moving (a video, an animation) always looks changed, so there the step and time limits are
+what stop a confused model. `ComputerUseOptions.RepeatCheck` and `StuckAfterUnchangedSteps` (0 turns it off) change
+this.
+
 FlowDesk deliberately has no "run a command" or browser tier: the PC's only route to the business system is
 the application itself, so every change goes through the same screens and validation a person uses.
 

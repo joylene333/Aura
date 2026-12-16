@@ -182,7 +182,10 @@ public sealed class ComputerUseAgent(
             foreach (var problem in catalog.Problems) _logger.LogWarning("Program path from the admin page not used: {Problem}", problem);
             var apps = new ApplicationSwitcher(catalog, launcher, applicationWindows, _options, opened, _logger);
             var tools = new ComputerTools(_computer, scaler, launcher, _options, (kind, message) => Report(kind, message), ask, _logger,
-                _options.UseControlList ? uiAutomation : null, windowGuard, apps, CaptureScreen, _focus);
+                _options.UseControlList ? uiAutomation : null, windowGuard, apps, CaptureScreen, _focus)
+            {
+                Marks = ScreenMarkModes.Normalize(request.Llm.ScreenMarks),
+            };
 
             var agent = agentFactory.Create(request.Llm, new ChatClientAgentOptions
             {
@@ -344,6 +347,38 @@ public sealed class ComputerUseAgent(
                     new TextContent($"Screenshot after step {step}:"),
                     .. Observe(scaler, Report, recording, tools, step),
                 ]));
+
+                if (tools.Progress.IsStuck)
+                {
+                    // Going round in circles: the person decides what happens next, or the task stops.
+                    var stuck = $"FlowDesk seems stuck: its last {tools.Progress.UnchangedActions} actions changed nothing on the screen " +
+                                $"({tools.Progress.Summary()}).";
+                    _logger.LogWarning("{Stuck}", Sensitive.Text(stuck));
+                    Report(ProgressKind.Warning, stuck);
+                    if (ask is null)
+                        return Result(TaskOutcome.Failed, $"{stuck} It stopped rather than keep repeating them.");
+
+                    UserInputReply reply;
+                    try
+                    {
+                        reply = await ask(UserInputKind.Question, $"{stuck} What should it do? Say what to do next, or stop the task.", ct);
+                    }
+                    catch (TimeoutException ex)
+                    {
+                        return Result(TaskOutcome.Failed, $"{stuck} {ex.Message}");
+                    }
+                    tools.RememberCursor();
+                    tools.Progress.Reset();
+                    var answer = string.IsNullOrWhiteSpace(reply.Text) ? null : reply.Text.Trim();
+                    if (reply.Kind == UserReplyKind.Dismissed || (reply.Kind == UserReplyKind.Rejected && answer is null))
+                        return Result(TaskOutcome.Cancelled, "Stopped from the chat after FlowDesk got stuck." + (answer is null ? "" : $" {answer}"));
+
+                    Report(ProgressKind.Info, $"Answer from the chat: {answer ?? "(empty)"}");
+                    history.Add(new ChatMessage(ChatRole.User,
+                        $"Your last actions changed nothing on the screen, so FlowDesk asked the person what to do. They answered: " +
+                        $"{answer ?? "(nothing)"}. Follow their answer, and do not repeat the actions that changed nothing. If they " +
+                        "replied on this computer, bring the application back to the front first."));
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -380,7 +415,8 @@ public sealed class ComputerUseAgent(
     private List<AIContent> Observe(ScreenScaler scaler, Action<ProgressKind, string, string?> report, ISessionRecording recording,
         ComputerTools tools, int step)
     {
-        var contents = new List<AIContent> { Screenshot(scaler, report, recording, step) };
+        var raw = Capture(report, recording, step);
+        var contents = new List<AIContent>();
 
         if (tools.TakeCloseUp() is { } closeUp)
         {
@@ -404,11 +440,18 @@ public sealed class ComputerUseAgent(
             }
         }
 
-        if (FocusLine(scaler) is { } focus)
+        var focus = FocusLine(scaler);
+        if (focus is not null)
         {
             contents.Add(new TextContent(focus));
             recording.Event(step, "focus", focus);
         }
+        tools.Progress.Observed(raw, focus);
+
+        // The model's copy of the screenshot, with FlowDesk's marks: it goes first, the rest describes it.
+        var (image, note) = ModelImage(raw, scaler, tools.Marks, tools.Controls);
+        contents.Insert(0, image);
+        if (note is not null) contents.Insert(1, new TextContent(note));
 
         if (tools.Apps.Status() is { } status)
             contents.Add(new TextContent(status));
@@ -566,7 +609,8 @@ public sealed class ComputerUseAgent(
         }
     }
 
-    private DataContent Screenshot(ScreenScaler scaler, Action<ProgressKind, string, string?> report, ISessionRecording recording, int step)
+    /// <summary>Takes the step's screenshot, records it, and shows it to people (unmarked).</summary>
+    private RawScreenshot Capture(Action<ProgressKind, string, string?> report, ISessionRecording recording, int step)
     {
         var timer = Stopwatch.StartNew();
         var raw = CaptureScreen();
@@ -582,7 +626,26 @@ public sealed class ComputerUseAgent(
         {
             _logger.LogDebug("Screenshot captured in {CaptureMs:0} ms", captured.TotalMilliseconds);
         }
-        return new DataContent(ImageEncoder.ToPng(raw, scaler.Scaled), "image/png");
+        return raw;
+    }
+
+    /// <summary>
+    /// The screenshot as the model sees it: scaled, with a numbered box on each listed control, or, in grid mode and
+    /// with no control list, a coordinate grid. The note says what was drawn.
+    /// </summary>
+    internal static (DataContent Image, string? Note) ModelImage(RawScreenshot raw, ScreenScaler scaler, string marks, UiSnapshot? controls)
+    {
+        var boxes = marks == ScreenMarkModes.Off ? [] : ScreenMarks.Boxes(controls, scaler);
+        var grid = marks == ScreenMarkModes.Grid && (controls is null || controls.Controls.Count == 0);
+        if (boxes.Count == 0 && !grid)
+            return (new DataContent(ImageEncoder.ToPng(raw, scaler.Scaled), "image/png"), null);
+
+        var png = ImageEncoder.ToPng(raw, scaler.Scaled, canvas =>
+        {
+            if (grid) ScreenMarks.DrawGrid(canvas, scaler.Scaled, 0, 0, 1, ScreenMarks.GridSpacing);
+            ScreenMarks.DrawBoxes(canvas, boxes);
+        });
+        return (new DataContent(png, "image/png"), grid ? ScreenMarks.GridNote : ScreenMarks.BoxesNote);
     }
 
     private static string EndpointHost(string? endpoint) =>

@@ -127,7 +127,8 @@ happened instead of reporting a failed tool call. Clients that keep the task id,
 (`SendStreamingMessage`), get every step and screenshot link as a status update, and the task's real state. The
 endpoint speaks A2A 1.0 (`SendMessage`, `SendStreamingMessage`, `GetTask`, `CancelTask`, `SubscribeToTask`) and the
 0.3 method names (`message/send`, `message/stream`, `tasks/get`, ...). A data part in the first message is passed to
-FlowDesk as the task's data (`application` names the app).
+FlowDesk as the task's data (`application` names the app, and `maxSteps` the most steps the task may take, 1 to
+500).
 
 ## Settings
 
@@ -143,6 +144,8 @@ See `.env.example`.
 | `FLOWDESK_A2A_WAIT_SECONDS` | How long a call waits for FlowDesk before answering "still working". Default 600; keep it below the client's timeout. |
 | `FLOWDESK_A2A_REQUIRE_APPROVAL` | `false` stops FlowDesk asking before it saves, submits or deletes. Questions about missing values still come. Default on. |
 | `FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_MODEL`, `FLOWDESK_LLM_API_KEY`, `FLOWDESK_LLM_ENDPOINT` | The model FlowDesk uses, if not entered on the admin page (which wins): `openai-compatible` (any OpenAI-compatible server; set the endpoint to its base URL; the key may be empty for a local one), `openai`, `azure-openai` or `anthropic`. |
+| `FLOWDESK_SCREEN_MARKS` | What FlowDesk draws on the screenshots it sends the model, if not chosen on the admin page: `controls` (numbered boxes on the controls it can read; the default), `grid` (also a coordinate grid where there are none) or `off`. People's screenshots are never marked. |
+| `FLOWDESK_MAX_STEPS` | The most steps a task may take, 1 to 500, unless the A2A message's data part says otherwise. Default: FlowDesk's 60. Raise it for long tasks. |
 | `FLOWDESK_SIGNING_KEY` | A long random string that signs screenshot links and live-page links. Required with more than one server process. |
 | `FLOWDESK_LANGFLOW_URL` | Where people open Langflow, for **Langflow + preview**. Default `http://localhost:7860`; it may include a path, such as the flow's own page. |
 | `FLOWDESK_DEVICE_STORE` | JSON file of paired computers (hashes only). Default `.flowdesk/devices.json`. |

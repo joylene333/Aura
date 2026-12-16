@@ -383,6 +383,24 @@ async def test_approvals_can_be_switched_off_for_a2a(store, broker, monkeypatch)
     assert flowdesk.received[0]["task"]["requireApproval"] is False
 
 
+async def test_a_task_may_say_how_many_steps_it_takes(store, broker, monkeypatch):
+    _, key, flowdesk = await computer(store, broker)
+    await send(key, "Play the game", maxSteps=150, application="Chrome")
+    task = flowdesk.received[0]["task"]
+    assert task["maxSteps"] == 150 and task["application"] == "Chrome" and "data" not in task
+
+    with pytest.raises(Exception, match="maxSteps must be a whole number from 1 to 500"):
+        await send(key, "Play the game", maxSteps=0)
+
+    # Without one, the server's own limit, if it has one.
+    monkeypatch.setenv("FLOWDESK_MAX_STEPS", "120")
+    from flowdesk_server.config import get_config
+
+    get_config.cache_clear()
+    await send(key, "Play again")
+    assert [m["task"].get("maxSteps") for m in flowdesk.received if m["type"] == p.START] == [150, 120]
+
+
 # ---- admin page and CLI ----------------------------------------------------------------------
 
 

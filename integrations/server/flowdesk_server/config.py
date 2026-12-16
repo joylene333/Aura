@@ -75,6 +75,11 @@ class FlowDeskConfig:
     llm_model: str = "claude-opus-5-5"
     llm_api_key: str = field(default="", repr=False)
     llm_endpoint: str = ""
+    # What FlowDesk draws on the screenshots it sends to the model (FLOWDESK_SCREEN_MARKS): off, controls or grid.
+    # Empty leaves it to FlowDesk (controls).
+    screen_marks: str = ""
+    # The most steps a task may take (FLOWDESK_MAX_STEPS, 1 to 500). None leaves it to FlowDesk (60).
+    max_steps: int | None = None
 
     @staticmethod
     def from_env() -> "FlowDeskConfig":
@@ -105,6 +110,8 @@ class FlowDeskConfig:
             llm_model=model,
             llm_api_key=env("LLM_API_KEY") or os.getenv(_API_KEY_FALLBACKS.get(provider, ""), ""),
             llm_endpoint=endpoint,
+            screen_marks=_screen_marks(),
+            max_steps=_max_steps(),
         )
 
     def socket_url(self) -> str:
@@ -117,7 +124,31 @@ class FlowDeskConfig:
         settings = {"provider": self.llm_provider, "model": self.llm_model, "apiKey": self.llm_api_key}
         if self.llm_endpoint:
             settings["endpoint"] = self.llm_endpoint
+        if self.screen_marks:
+            settings["screenMarks"] = self.screen_marks
         return settings
+
+
+SCREEN_MARKS = ("controls", "grid", "off")
+"""What FlowDesk may draw on the model's screenshots; the first is FlowDesk's default."""
+
+
+def _screen_marks() -> str:
+    value = env("SCREEN_MARKS").strip().lower()
+    if value and value not in SCREEN_MARKS:
+        logger.warning("FLOWDESK_SCREEN_MARKS must be one of %s; leaving it to FlowDesk (controls).", ", ".join(SCREEN_MARKS))
+        return ""
+    return value
+
+
+def _max_steps() -> int | None:
+    value = env("MAX_STEPS").strip()
+    if not value:
+        return None
+    if not value.isdigit() or not 1 <= int(value) <= 500:
+        logger.warning("FLOWDESK_MAX_STEPS must be a whole number from 1 to 500; leaving it to FlowDesk (60).")
+        return None
+    return int(value)
 
 
 def _langflow_url() -> str:

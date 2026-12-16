@@ -87,8 +87,37 @@ public sealed class LlmSettings
     /// <summary>Maximum output tokens per model turn.</summary>
     public int? MaxOutputTokens { get; init; }
 
+    /// <summary>
+    /// What FlowDesk draws on the screenshots it sends to this model, to help it aim: one of <see cref="ScreenMarkModes"/>.
+    /// Some models aim better with marks, others worse, so it belongs with the model. Default
+    /// <see cref="ScreenMarkModes.Controls"/>. The screenshots people see are never marked.
+    /// </summary>
+    public string? ScreenMarks { get; init; }
+
     /// <summary>Hides the key when the object is logged.</summary>
     public override string ToString() => $"{Provider}:{Model}";
+}
+
+/// <summary>What FlowDesk draws on the model's screenshots (<see cref="LlmSettings.ScreenMarks"/>).</summary>
+public static class ScreenMarkModes
+{
+    /// <summary>Plain screenshots.</summary>
+    public const string Off = "off";
+
+    /// <summary>A numbered box on each control of the control list, where FlowDesk can read the window's controls.</summary>
+    public const string Controls = "controls";
+
+    /// <summary>
+    /// The numbered boxes, and where there is no control list (a canvas, a game, a remote desktop, a picture) a faint
+    /// grid labelled with screenshot coordinates. Close-ups made with zoom are gridded too.
+    /// </summary>
+    public const string Grid = "grid";
+
+    public static readonly IReadOnlyList<string> All = [Off, Controls, Grid];
+
+    /// <summary>The mode to use for a setting: an unknown or empty one means <see cref="Controls"/>.</summary>
+    public static string Normalize(string? mode) =>
+        All.FirstOrDefault(m => m.Equals(mode?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? Controls;
 }
 
 public static class LlmProviders

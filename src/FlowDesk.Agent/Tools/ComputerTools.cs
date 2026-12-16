@@ -65,6 +65,32 @@ internal sealed class ComputerTools(
 
     public void RememberCursor() => _lastCursor = computer.GetCursorPosition();
 
+    /// <summary>Notices actions that change nothing on the screen; the agent tells it what each step left on the screen.</summary>
+    public ProgressWatch Progress { get; } = new(options);
+
+    /// <summary>What FlowDesk draws on the model's screenshots (<see cref="ScreenMarkModes"/>); in grid mode, close-ups are gridded too.</summary>
+    public string Marks { get; init; } = ScreenMarkModes.Controls;
+
+    /// <summary>The action under way, recorded as done if it ends with <see cref="End"/>.</summary>
+    private ActionKey? _pending;
+
+    /// <summary>The tools whose actions count for <see cref="Progress"/>: they act on the application.</summary>
+    private static readonly HashSet<string> Acting =
+    [
+        "click", "drag", "scroll", "type_text", "type_rows", "press_keys", "set_field", "press_control", "set_checked",
+        "select_option", "open_application", "switch_to_application",
+    ];
+
+    /// <summary>Why this action should not be done again (it just changed nothing), or null to go ahead.</summary>
+    private string? Repeats(ActionKey action)
+    {
+        _pending = action;
+        if (Progress.Repeats(action) is not { } refused) return null;
+        // The model looks at a fresh screenshot before it tries anything else, and each refusal counts as a step.
+        EndTurn();
+        return refused;
+    }
+
     public IList<AITool> Create()
     {
         var tools = new List<AITool>
@@ -160,6 +186,7 @@ internal sealed class ComputerTools(
         if (guard?.CheckPoint(point) is { } outside) return Refuse("click", outside);
 
         clicks = Math.Clamp(clicks, 1, 3);
+        if (Repeats(new ActionKey("click", $"{mouseButton}|{clicks}", x, y)) is { } again) return Refuse("click", again);
         _log.LogInformation("Click {Button} x{Clicks} at ({X}, {Y}), screen pixel ({PhysicalX}, {PhysicalY})", mouseButton, clicks, x, y, point.X, point.Y);
         computer.Click(point, mouseButton, clicks);
         return await End($"{(clicks == 2 ? "Double-clicked" : clicks == 3 ? "Triple-clicked" : "Clicked")} {mouseButton.ToString().ToLowerInvariant()} at ({x}, {y})", cancellationToken);
@@ -182,6 +209,7 @@ internal sealed class ComputerTools(
         if (!Begin(out var stop)) return stop;
         if (!TryMap(fromX, fromY, out var from, out var error) || !TryMap(toX, toY, out var to, out error)) return Refuse("drag", error);
         if ((guard?.CheckPoint(from) ?? guard?.CheckPoint(to)) is { } outside) return Refuse("drag", outside);
+        if (Repeats(new ActionKey("drag", $"{toX / ActionKey.SamePlace},{toY / ActionKey.SamePlace}", fromX, fromY)) is { } again) return Refuse("drag", again);
 
         _log.LogInformation("Drag from ({FromX}, {FromY}) to ({ToX}, {ToY})", fromX, fromY, toX, toY);
         computer.Drag(from, to);
@@ -209,6 +237,7 @@ internal sealed class ComputerTools(
         };
         if (vertical == 0 && horizontal == 0) return Refuse("scroll", $"Unknown direction '{direction}'. Use up, down, left or right.");
         if (guard?.CheckPoint(point) is { } outside) return Refuse("scroll", outside);
+        if (Repeats(new ActionKey("scroll", $"{direction.Trim().ToLowerInvariant()}|{amount}", x, y)) is { } again) return Refuse("scroll", again);
 
         _log.LogInformation("Scroll {Direction} {Amount} at ({X}, {Y})", direction, amount, x, y);
         computer.Scroll(point, vertical, horizontal);
@@ -226,6 +255,7 @@ internal sealed class ComputerTools(
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
+        if (Repeats(new ActionKey("type_text", $"{clearFirst}|{text}", x, y)) is { } again) return Refuse("type_text", again);
 
         LogData.Add(text);
         _log.LogInformation("Type {Text}{Where}{Clear}", Sensitive.Data(text),
@@ -411,6 +441,7 @@ internal sealed class ComputerTools(
             return Refuse("type_rows", "A value contains a tab or a line break, which would move to another cell. Type that cell with " +
                                        "type_text instead. Nothing was typed.");
         if (guard?.CheckForeground() is { } elsewhere) return Refuse("type_rows", elsewhere);
+        if (Repeats(new ActionKey("type_rows", string.Join("\n", rows.Select(r => string.Join("\t", r))))) is { } again) return Refuse("type_rows", again);
 
         foreach (var value in rows.SelectMany(r => r)) LogData.Add(value ?? "");
         _log.LogInformation("Type {Rows} rows, {Cells} cells", rows.Length, rows.Sum(r => r.Length));
@@ -514,6 +545,7 @@ internal sealed class ComputerTools(
         if (guard?.CheckForeground() is { } elsewhere) return Refuse("press_keys", elsewhere);
 
         repeat = Math.Clamp(repeat, 1, 30);
+        if (Repeats(new ActionKey("press_keys", $"{string.Join("+", chord)}|{repeat}")) is { } again) return Refuse("press_keys", again);
         _log.LogInformation("Press {Keys} x{Repeat}", string.Join("+", chord), repeat);
         for (var i = 0; i < repeat; i++)
         {
@@ -566,10 +598,18 @@ internal sealed class ComputerTools(
         var w = Math.Min(width, scaler.Scaled.Width - x);
         var h = Math.Min(height, scaler.Scaled.Height - y);
         var shown = size.Width / (double)w;
+        // In grid mode the close-up's lines are labelled in screenshot coordinates, so a click can be aimed from it.
+        var gridded = Marks == ScreenMarkModes.Grid;
+        var step = ScreenMarks.CloseUpStep(shown);
         CloseUp = new CloseUpImage(
-            $"Close-up of the area at ({x}, {y}), {w}x{h} screenshot pixels, enlarged about {shown:0.#} times. Positions in the " +
-            "close-up are not screenshot coordinates: aim clicks with the screenshot.",
-            ImageEncoder.ToPng(part, size));
+            $"Close-up of the area at ({x}, {y}), {w}x{h} screenshot pixels, enlarged about {shown:0.#} times. " +
+            (gridded
+                ? $"FlowDesk drew lines every {step} screenshot pixels on it, labelled with their screenshot coordinates along the " +
+                  "top and left edges: use them to work out the screenshot coordinates of what you want to click."
+                : "Positions in the close-up are not screenshot coordinates: aim clicks with the screenshot."),
+            gridded
+                ? ImageEncoder.ToPng(part, size, canvas => ScreenMarks.DrawGrid(canvas, size, x, y, shown, step))
+                : ImageEncoder.ToPng(part, size));
         _log.LogInformation("Zoom on ({X}, {Y}) {Width}x{Height}", x, y, w, h);
         return await End($"Zoomed in on ({x}, {y}), {w}x{h}", cancellationToken, countsAsAction: false);
     }
@@ -590,6 +630,7 @@ internal sealed class ComputerTools(
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
+        if (Repeats(new ActionKey("open_application", name.Trim().ToLowerInvariant())) is { } again) return Refuse("open_application", again);
         var (ok, message) = await _apps.OpenAsync(name, cancellationToken);
         if (!ok)
         {
@@ -605,6 +646,7 @@ internal sealed class ComputerTools(
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
+        if (Repeats(new ActionKey("switch_to_application", name.Trim().ToLowerInvariant())) is { } again) return Refuse("switch_to_application", again);
         var (ok, message) = _apps.SwitchTo(name);
         if (!ok) return Refuse("switch_to_application", message);
         return await End(message.TrimEnd('.'), cancellationToken);
@@ -653,6 +695,8 @@ internal sealed class ComputerTools(
 
         // The person may have used this computer to reply, so the pointer has moved legitimately.
         RememberCursor();
+        // The person has had their say: what came before no longer counts towards being stuck.
+        Progress.Reset();
         EndTurn();
 
         var text = string.IsNullOrWhiteSpace(reply.Text) ? null : reply.Text.Trim();
@@ -693,6 +737,7 @@ internal sealed class ComputerTools(
     {
         if (!Begin(out var stop)) return stop;
         if (!TryControl(control, out var target, out var error)) return Refuse("set_field", error);
+        if (Repeats(ControlKey("set_field", target, text)) is { } again) return Refuse("set_field", again);
 
         text ??= "";
         LogData.Add(text);
@@ -721,6 +766,7 @@ internal sealed class ComputerTools(
     {
         if (!Begin(out var stop)) return stop;
         if (!TryControl(control, out var target, out var error)) return Refuse("press_control", error);
+        if (Repeats(ControlKey("press_control", target, "")) is { } again) return Refuse("press_control", again);
 
         _log.LogInformation("Press control [{Control}] {Type}", control, target.Type);
         var result = ui!.Press(control);
@@ -737,6 +783,7 @@ internal sealed class ComputerTools(
     {
         if (!Begin(out var stop)) return stop;
         if (!TryControl(control, out var target, out var error)) return Refuse("set_checked", error);
+        if (Repeats(ControlKey("set_checked", target, @checked.ToString())) is { } again) return Refuse("set_checked", again);
         if (target.Checked == @checked) return $"[{control}] {Label(target)} is already {(@checked ? "checked" : "unchecked")}. Nothing to do.";
 
         _log.LogInformation("Set control [{Control}] {Type} to {State}", control, target.Type, @checked ? "checked" : "unchecked");
@@ -754,6 +801,7 @@ internal sealed class ComputerTools(
     {
         if (!Begin(out var stop)) return stop;
         if (!TryControl(control, out var target, out var error)) return Refuse("select_option", error);
+        if (Repeats(ControlKey("select_option", target, option ?? "")) is { } again) return Refuse("select_option", again);
 
         option ??= "";
         LogData.Add(option);
@@ -813,6 +861,13 @@ internal sealed class ComputerTools(
         return true;
     }
 
+    /// <summary>A control action, recognised by the control rather than its number, which changes with every list.</summary>
+    private ActionKey ControlKey(string tool, UiControl target, string detail)
+    {
+        var center = scaler.ToScaled(target.Bounds.Center);
+        return new ActionKey(tool, $"{target.Type}|{target.Name}|{detail}", center.X, center.Y);
+    }
+
     private static string Label(UiControl control) =>
         control.Name.Length > 0 ? $"{control.Type} \"{Abbreviate(control.Name, 40)}\"" : control.Type;
 
@@ -870,6 +925,7 @@ internal sealed class ComputerTools(
     private bool Begin(out string stopMessage)
     {
         stopMessage = "";
+        _pending = null;
         if (Outcome != ToolOutcome.None)
         {
             _log.LogDebug("Ignored a tool call after the task ended ({Outcome})", Outcome);
@@ -906,6 +962,8 @@ internal sealed class ComputerTools(
     private async Task<string> End(string description, CancellationToken cancellationToken, bool countsAsAction = true)
     {
         if (countsAsAction) ActionCount++;
+        if (_pending is { } action) Progress.Performed(action, description);
+        _pending = null;
         report(ProgressKind.Action, description);
         await Task.Delay(options.SettleDelay, cancellationToken);
         RememberCursor();
@@ -941,6 +999,8 @@ internal sealed class ComputerTools(
     private string Refuse(string tool, string reason)
     {
         _log.LogWarning("Refused {Tool}: {Reason}", tool, Sensitive.Text(reason));
+        if (Acting.Contains(tool)) Progress.Refused(tool);
+        _pending = null;
         return reason;
     }
 

@@ -34,6 +34,18 @@ public sealed class ComputerUseOptions
     public int MaxIdleTurns { get; set; } = 3;
 
     /// <summary>
+    /// Refuse the same action again right after it changed nothing on the screen (the same click, keys or text), with a
+    /// hint to try something else.
+    /// </summary>
+    public bool RepeatCheck { get; set; } = true;
+
+    /// <summary>
+    /// After this many steps in a row whose actions changed nothing on the screen, FlowDesk is stuck: it asks the
+    /// person in the chat what to do, or stops when nobody can be asked. 0 turns this off.
+    /// </summary>
+    public int StuckAfterUnchangedSteps { get; set; } = 6;
+
+    /// <summary>
     /// Report a reduced JPEG of the screen with each step (<see cref="FlowDesk.Contracts.ProgressKind.Screenshot"/>),
     /// so the web app can show people what FlowDesk sees.
     /// </summary>

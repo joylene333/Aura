@@ -278,7 +278,8 @@ async def get_llm(request: Request) -> Response:
         "entered": entered.public() if entered else None,
         # What tasks use when nothing is entered on the page. Never the key itself.
         "environment": {"provider": config.llm_provider, "model": config.llm_model,
-                        "endpoint": config.llm_endpoint or None, "hasKey": bool(config.llm_api_key)},
+                        "endpoint": config.llm_endpoint or None, "hasKey": bool(config.llm_api_key),
+                        "screenMarks": config.screen_marks or "controls"},
         # With Redis, several processes share the work, but an entry here lives in one process only.
         "sharedAcrossProcesses": not config.redis_url,
     }, headers={"Cache-Control": "no-store"})
