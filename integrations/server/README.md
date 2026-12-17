@@ -145,10 +145,11 @@ connected to the Agent's **Tools**. The shipped flow has it already, as `search_
 * Send the question as text. A data part may add `maxPages` (1 to 5 pages read; 3 by default).
 * The reply is one Message: the answer in Markdown, citing [1], [2], with the numbered sources and their links. Its
   data part has `query`, `outcome` (`succeeded`, `nothingFound` or `failed`), `answer`, `sources` (number, title,
-  url, snippet, read), `engine`, `durationSeconds` and `fromCache`.
+  url, snippet, read), `engine`, `durationSeconds`, `fromCache` and `timingSeconds` (where the time went:
+  `browser`, `searching`, `reading`, `writing`).
 * It runs beside a desktop task without disturbing it, and never asks anything. When a search engine asks to prove
-  FlowDesk is a person, FlowDesk tries once more after 3 seconds, then uses the next engine (DuckDuckGo, Bing,
-  Wikipedia). If all turn it away, the answer says so.
+  FlowDesk is a person, FlowDesk tries once more after 3 seconds, then uses the next engine (Bing, DuckDuckGo,
+  Wikipedia), and tries that engine last for the next hour. If all turn it away, the answer says so.
 * The model set on the admin page writes the answer, on the computer. Without one, the answer lists what was found.
 * A computer that is offline, or runs a FlowDesk without web search, is answered with a message saying so. A search
   gives up after `FLOWDESK_SEARCH_WAIT_SECONDS` (100 by default; FlowDesk itself stops after 75).

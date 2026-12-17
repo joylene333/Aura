@@ -247,7 +247,9 @@ read, with numbered sources and their links.
 
 * It runs beside a desktop task without disturbing it, and it never asks you anything.
 * If a search engine asks to prove FlowDesk is a person, FlowDesk tries once more, then uses the next engine
-  (DuckDuckGo, then Bing, then Wikipedia).
+  (Bing, then DuckDuckGo, then Wikipedia). An engine that did so is tried last for the next hour.
+* FlowDesk starts its browser when it connects, so the first search does not wait for it. FlowDesk's log shows
+  where each search's time went ("Web search time: …").
 * The computer needs Microsoft Edge, Google Chrome or Chromium. FlowDesk uses its own browser profile there, never
   yours, and the searches come from that computer's own internet connection.
 * The model on the admin page writes the answer. Without one, you get the list of results.

@@ -8,6 +8,9 @@ public interface IWebBrowser : IAsyncDisposable
     /// returns a JSON string) in it, closes the tab, and returns the address it ended at with the script's result.
     /// </summary>
     Task<WebPageRead> ReadAsync(string url, string script, TimeSpan timeout, CancellationToken cancellationToken);
+
+    /// <summary>Starts the browser if it is not running, so the next read does not wait for it.</summary>
+    Task WarmUpAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <param name="Url">Where the page ended up, after redirects.</param>

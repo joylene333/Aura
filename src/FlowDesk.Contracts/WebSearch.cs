@@ -44,6 +44,25 @@ public sealed class WebSearchResult
 
     /// <summary>Came from FlowDesk's recent searches, without searching again.</summary>
     public bool FromCache { get; init; }
+
+    /// <summary>Where the search's time went (none for an answer from recent searches).</summary>
+    public WebSearchTiming? Timing { get; init; }
+}
+
+/// <summary>Where a web search's time went.</summary>
+public sealed class WebSearchTiming
+{
+    /// <summary>Starting the browser; zero when it was already open.</summary>
+    public TimeSpan Browser { get; init; }
+
+    /// <summary>The search engines' results pages, including tries again after a captcha.</summary>
+    public TimeSpan Searching { get; init; }
+
+    /// <summary>Reading the top result pages.</summary>
+    public TimeSpan Reading { get; init; }
+
+    /// <summary>The model writing the answer.</summary>
+    public TimeSpan Writing { get; init; }
 }
 
 /// <summary>A page found by the search, numbered as the answer cites it.</summary>

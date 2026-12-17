@@ -68,7 +68,7 @@ public static class SearchEngines
         """), ResultsOnOwnSite: true);
 
     /// <summary>The order FlowDesk tries them in: the next one only when the one before was blocked or found nothing.</summary>
-    public static IReadOnlyList<SearchEngine> Default { get; } = [DuckDuckGo, Bing, Wikipedia];
+    public static IReadOnlyList<SearchEngine> Default { get; } = [Bing, DuckDuckGo, Wikipedia];
 
     /// <summary>
     /// Reads a result page's own text: its title, and the headings, paragraphs, list items and table cells of its main

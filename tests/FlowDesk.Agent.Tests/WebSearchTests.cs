@@ -14,7 +14,15 @@ internal sealed class FakeBrowser : IWebBrowser
     public Dictionary<string, Queue<object>> Engines { get; } = new();
     public Dictionary<string, object> PagesByUrl { get; } = new();
     public TimeSpan PageDelay { get; set; }
+    public Dictionary<string, TimeSpan> DelayByUrl { get; } = new();
     public int MaxOpenAtOnce;
+    public int WarmUps;
+
+    public Task WarmUpAsync(CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref WarmUps);
+        return Task.CompletedTask;
+    }
     private int _open;
 
     public static object Results(params (string Title, string Url, string Snippet)[] results) =>
@@ -32,6 +40,7 @@ internal sealed class FakeBrowser : IWebBrowser
         try
         {
             if (PageDelay > TimeSpan.Zero) await Task.Delay(PageDelay, cancellationToken);
+            if (DelayByUrl.TryGetValue(url, out var delay)) await Task.Delay(delay, cancellationToken);
             if (script == SearchEngines.PageText)
                 return PagesByUrl.TryGetValue(url, out var page)
                     ? new WebPageRead(url, JsonSerializer.Serialize(page))
@@ -57,6 +66,13 @@ internal sealed class FakeBrowser : IWebBrowser
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
+/// <summary>A clock the test moves by hand.</summary>
+internal sealed class ManualClock(DateTimeOffset now) : TimeProvider
+{
+    public DateTimeOffset Now { get; set; } = now;
+    public override DateTimeOffset GetUtcNow() => Now;
+}
+
 /// <summary>Searching the web on the computer: engines in order, captchas retried quietly, pages read at once, cited answers.</summary>
 public class WebSearchTests
 {
@@ -69,17 +85,23 @@ public class WebSearchTests
     private static WebSearchRequest Ask(string query = "When was the Eiffel Tower built", LlmSettings? llm = null, int? pages = null, string? id = null) =>
         new() { SearchId = id ?? Guid.NewGuid().ToString("N"), Query = query, Llm = llm, MaxPages = pages };
 
-    private static WebSearchOptions Fast => new() { BlockedRetryDelay = TimeSpan.FromMilliseconds(10), EngineSpacing = TimeSpan.Zero };
+    private static WebSearchOptions Fast => FastWith();
+
+    private static WebSearchOptions FastWith(EngineMemory? memory = null, TimeSpan? readingTime = null) => new()
+    {
+        BlockedRetryDelay = TimeSpan.FromMilliseconds(10), EngineSpacing = TimeSpan.Zero, Memory = memory,
+        ReadingTime = readingTime ?? TimeSpan.FromSeconds(5),
+    };
 
     private static FakeBrowser Browser()
     {
         var browser = new FakeBrowser();
-        browser.Engines[Ddg] = new Queue<object>([FakeBrowser.Results(
+        browser.Engines[Bing] = new Queue<object>([FakeBrowser.Results(
             ("Eiffel Tower - History", "https://example.org/eiffel", "Built from 1887 to 1889."),
             ("Eiffel Tower facts", "https://facts.example.com/eiffel", "330 metres tall."),
             ("Paris guide", "https://guide.example.net/paris", "Things to see in Paris."),
-            ("DuckDuckGo settings", "https://duckduckgo.com/settings", "not a result"))]);
-        browser.Engines[Bing] = new Queue<object>([FakeBrowser.Results(("Bing result", "https://bing-found.example.com/x", "From Bing."))]);
+            ("Bing settings", "https://www.bing.com/settings", "not a result"))]);
+        browser.Engines[Ddg] = new Queue<object>([FakeBrowser.Results(("DuckDuckGo result", "https://ddg-found.example.com/x", "From DuckDuckGo."))]);
         browser.Engines[Wiki] = new Queue<object>([FakeBrowser.Results(("Eiffel Tower", "https://en.wikipedia.org/wiki/Eiffel_Tower", "Wrought-iron tower."))]);
         browser.PagesByUrl["https://example.org/eiffel"] = FakeBrowser.Page(
             "Menu\nThe Eiffel Tower was built from 1887 to 1889 as the entrance to the 1889 World's Fair.\nGustave Eiffel's company designed and built the tower.");
@@ -99,13 +121,13 @@ public class WebSearchTests
         var result = await searcher.SearchAsync(Ask(llm: Llm), CancellationToken.None);
 
         Assert.Equal(WebSearchOutcome.Succeeded, result.Outcome);
-        Assert.Equal("DuckDuckGo", result.Engine);
+        Assert.Equal("Bing", result.Engine);
         Assert.StartsWith("It was built from 1887 to 1889 [1], for the World's Fair [1].\n\n**Sources**\n1. [Eiffel Tower - History](https://example.org/eiffel)", result.Answer);
         // The engine's own link is dropped; the three pages are read, at the same time.
         Assert.Equal(["Eiffel Tower - History", "Eiffel Tower facts", "Paris guide"], result.Sources.Select(s => s.Title));
         Assert.All(result.Sources, s => Assert.True(s.Read));
         Assert.Equal(3, browser.MaxOpenAtOnce);
-        Assert.DoesNotContain(browser.Visits, v => v.StartsWith(Bing, StringComparison.Ordinal));
+        Assert.DoesNotContain(browser.Visits, v => v.StartsWith(Ddg, StringComparison.Ordinal));
 
         // The model reads the passages about the question, and is told the pages are data.
         var prompt = Assert.Single(writer.Requests).Last().Text;
@@ -118,26 +140,26 @@ public class WebSearchTests
     public async Task A_captcha_is_tried_again_quietly_and_then_the_next_engine_is_used()
     {
         var browser = Browser();
-        browser.Engines[Ddg] = new Queue<object>([FakeBrowser.Blocked, FakeBrowser.Blocked]);
+        browser.Engines[Bing] = new Queue<object>([FakeBrowser.Blocked, FakeBrowser.Blocked]);
         var searcher = new WebSearcher(browser, new FakeAgentFactory(new ScriptedChatClient()), Fast);
 
         var result = await searcher.SearchAsync(Ask(), CancellationToken.None);
 
         Assert.Equal(WebSearchOutcome.Succeeded, result.Outcome);
-        Assert.Equal("Bing", result.Engine);
-        Assert.Equal(2, browser.Visits.Count(v => v.StartsWith(Ddg, StringComparison.Ordinal))); // tried twice
-        Assert.Equal("Bing result", Assert.Single(result.Sources).Title);
+        Assert.Equal("DuckDuckGo", result.Engine);
+        Assert.Equal(2, browser.Visits.Count(v => v.StartsWith(Bing, StringComparison.Ordinal))); // tried twice
+        Assert.Equal("DuckDuckGo result", Assert.Single(result.Sources).Title);
     }
 
     [Fact]
     public async Task A_captcha_that_clears_on_the_second_try_keeps_the_first_engine()
     {
         var browser = Browser();
-        var found = browser.Engines[Ddg].Peek();
-        browser.Engines[Ddg] = new Queue<object>([FakeBrowser.Blocked, found]);
+        var found = browser.Engines[Bing].Peek();
+        browser.Engines[Bing] = new Queue<object>([FakeBrowser.Blocked, found]);
         var result = await new WebSearcher(browser, new FakeAgentFactory(new ScriptedChatClient()), Fast).SearchAsync(Ask(), CancellationToken.None);
 
-        Assert.Equal("DuckDuckGo", result.Engine);
+        Assert.Equal("Bing", result.Engine);
         Assert.Equal(3, result.Sources.Count);
     }
 
@@ -149,8 +171,8 @@ public class WebSearchTests
         var result = await new WebSearcher(browser, new FakeAgentFactory(new ScriptedChatClient()), Fast).SearchAsync(Ask(), CancellationToken.None);
 
         Assert.Equal(WebSearchOutcome.NothingFound, result.Outcome);
-        Assert.Equal("FlowDesk could not find results for \"When was the Eiffel Tower built\": DuckDuckGo asked to prove FlowDesk is a person, " +
-                     "also when it tried again; Bing asked to prove FlowDesk is a person, also when it tried again; Wikipedia asked to prove " +
+        Assert.Equal("FlowDesk could not find results for \"When was the Eiffel Tower built\": Bing asked to prove FlowDesk is a person, " +
+                     "also when it tried again; DuckDuckGo asked to prove FlowDesk is a person, also when it tried again; Wikipedia asked to prove " +
                      "FlowDesk is a person, also when it tried again.", result.Answer);
         Assert.Empty(result.Sources);
     }
@@ -251,6 +273,151 @@ public class WebSearchTests
         var passages = Passages.Split(string.Join("\n", Enumerable.Range(1, 40).Select(i => $"Line {i} has some words in it to fill the space.")));
         Assert.True(passages.Count > 1);
         Assert.All(passages, p => Assert.InRange(p.Length, 1, Passages.TargetLength + 60));
+    }
+
+    // ---- faster searches: engine memory, reading limit, timing, warm-up ------------------------------
+
+    [Fact]
+    public async Task An_engine_that_asked_twice_is_tried_last_for_an_hour_and_then_first_again()
+    {
+        var clock = new ManualClock(new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero));
+        var memory = new EngineMemory(clock: clock);
+        var browser = Browser();
+        browser.Engines[Bing] = new Queue<object>([FakeBrowser.Blocked, FakeBrowser.Blocked, browser.Engines[Bing].Peek()]);
+        var searcher = new WebSearcher(browser, new FakeAgentFactory(new ScriptedChatClient()), FastWith(memory));
+
+        Assert.Equal("DuckDuckGo", (await searcher.SearchAsync(Ask("first"), CancellationToken.None)).Engine);
+        Assert.Equal(clock.Now.AddHours(1), memory.RestingUntil("Bing"));
+
+        // The next search goes straight to DuckDuckGo: Bing is not asked at all.
+        var bingVisits = browser.Visits.Count(v => v.StartsWith(Bing, StringComparison.Ordinal));
+        Assert.Equal("DuckDuckGo", (await searcher.SearchAsync(Ask("second"), CancellationToken.None)).Engine);
+        Assert.Equal(bingVisits, browser.Visits.Count(v => v.StartsWith(Bing, StringComparison.Ordinal)));
+
+        // An hour later Bing is first again, and answering puts it back in its place.
+        clock.Now = clock.Now.AddHours(1).AddMinutes(1);
+        Assert.Null(memory.RestingUntil("Bing"));
+        Assert.Equal("Bing", (await searcher.SearchAsync(Ask("third"), CancellationToken.None)).Engine);
+    }
+
+    [Fact]
+    public async Task A_resting_engine_is_still_used_when_the_others_turn_FlowDesk_away()
+    {
+        var memory = new EngineMemory();
+        memory.Rest("Bing", TimeSpan.FromHours(1));
+        var browser = Browser();
+        browser.Engines[Ddg] = new Queue<object>([FakeBrowser.Blocked]);
+        browser.Engines[Wiki] = new Queue<object>([FakeBrowser.Blocked]);
+        var result = await new WebSearcher(browser, new FakeAgentFactory(new ScriptedChatClient()), FastWith(memory))
+            .SearchAsync(Ask(), CancellationToken.None);
+
+        Assert.Equal("Bing", result.Engine);
+        Assert.StartsWith(Ddg, browser.Visits.First());
+        Assert.Null(memory.RestingUntil("Bing")); // it answered
+    }
+
+    [Fact]
+    public void Engine_memory_is_kept_in_a_file_across_restarts_and_forgets_old_rests()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "flowdesk-tests", Guid.NewGuid().ToString("N"), "search-engines.json");
+        var clock = new ManualClock(new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero));
+        try
+        {
+            new EngineMemory(path, clock).Rest("Bing", TimeSpan.FromHours(1));
+            new EngineMemory(path, clock).Rest("DuckDuckGo", TimeSpan.FromMinutes(10));
+
+            var restarted = new EngineMemory(path, clock);
+            Assert.Equal(clock.Now.AddHours(1), restarted.RestingUntil("bing"));
+            Assert.Equal(clock.Now.AddMinutes(10), restarted.RestingUntil("DuckDuckGo"));
+
+            restarted.Worked("Bing");
+            clock.Now = clock.Now.AddMinutes(11);
+            var later = new EngineMemory(path, clock);
+            Assert.Null(later.RestingUntil("Bing"));
+            Assert.Null(later.RestingUntil("DuckDuckGo"));
+
+            // A damaged file only means starting afresh.
+            File.WriteAllText(path, "{ not json");
+            var damaged = new EngineMemory(path, clock);
+            Assert.Null(damaged.RestingUntil("Bing"));
+            damaged.Rest("Bing", TimeSpan.FromHours(1));
+            Assert.NotNull(new EngineMemory(path, clock).RestingUntil("Bing"));
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_slow_page_is_answered_from_its_snippet_after_the_reading_time()
+    {
+        var browser = Browser();
+        browser.DelayByUrl["https://facts.example.com/eiffel"] = TimeSpan.FromSeconds(30);
+        var writer = new ScriptedChatClient(ScriptedChatClient.Say("Answer [1]."));
+        var searcher = new WebSearcher(browser, new FakeAgentFactory(new ScriptedChatClient(), writer),
+            FastWith(readingTime: TimeSpan.FromMilliseconds(300)));
+
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        var result = await searcher.SearchAsync(Ask(llm: Llm), CancellationToken.None);
+
+        Assert.True(timer.Elapsed < TimeSpan.FromSeconds(10), $"took {timer.Elapsed}");
+        Assert.Equal([true, false, true], result.Sources.Select(s => s.Read));
+        Assert.Contains("[2] Eiffel Tower facts (https://facts.example.com/eiffel)\n330 metres tall.", Assert.Single(writer.Requests).Last().Text);
+    }
+
+    [Fact]
+    public async Task With_no_page_read_in_time_it_waits_for_the_first_one()
+    {
+        var browser = Browser();
+        browser.DelayByUrl["https://example.org/eiffel"] = TimeSpan.FromMilliseconds(600);
+        browser.DelayByUrl["https://facts.example.com/eiffel"] = TimeSpan.FromSeconds(30);
+        browser.DelayByUrl["https://guide.example.net/paris"] = TimeSpan.FromSeconds(30);
+        var result = await new WebSearcher(browser, new FakeAgentFactory(new ScriptedChatClient()), FastWith(readingTime: TimeSpan.FromMilliseconds(100)))
+            .SearchAsync(Ask(), CancellationToken.None);
+
+        Assert.Equal([true, false, false], result.Sources.Select(s => s.Read));
+    }
+
+    [Fact]
+    public async Task The_result_says_where_the_time_went_and_the_browser_is_warmed_first()
+    {
+        var browser = Browser();
+        browser.PageDelay = TimeSpan.FromMilliseconds(100);
+        var searcher = new WebSearcher(browser, new FakeAgentFactory(new ScriptedChatClient()), Fast);
+        await searcher.WarmUpAsync(CancellationToken.None);
+        Assert.Equal(1, browser.WarmUps);
+
+        var result = await searcher.SearchAsync(Ask(), CancellationToken.None);
+
+        Assert.Equal(2, browser.WarmUps); // each search makes sure the browser is open before timing the engines
+        var timing = Assert.IsType<WebSearchTiming>(result.Timing);
+        Assert.True(timing.Searching >= TimeSpan.FromMilliseconds(90), $"searching {timing.Searching}");
+        Assert.True(timing.Reading >= TimeSpan.FromMilliseconds(90), $"reading {timing.Reading}");
+        Assert.True(timing.Browser + timing.Searching + timing.Reading + timing.Writing <= result.Duration + TimeSpan.FromMilliseconds(50));
+
+        // In the frame the server reads, as "hh:mm:ss.fffffff" like the duration.
+        var json = JsonSerializer.Serialize(result, AgentSocketProtocol.JsonOptions);
+        using var doc = JsonDocument.Parse(json);
+        Assert.Matches(@"^00:00:\d\d\.\d{7}$", doc.RootElement.GetProperty("timing").GetProperty("reading").GetString());
+    }
+
+    [Fact]
+    public async Task FlowDesk_warms_the_browser_as_soon_as_it_connects()
+    {
+        await using var server = await FakeSocketServer.StartAsync();
+        var browser = Browser();
+        var searcher = new WebSearcher(browser, new FakeAgentFactory(new ScriptedChatClient()), Fast);
+        await using var host = new SocketAgentHost(new SocketAgentHostOptions { ServerUrl = server.Url, DeviceToken = FakeSocketServer.Token },
+            new ComputerUseAgent(new FakeComputer(), new FakeAgentFactory(new ScriptedChatClient()), new NoAppsLauncher()),
+            new NoAppsLauncher(), searcher: searcher);
+        await host.StartAsync();
+        await server.NextAsync(AgentSocketProtocol.MessageTypes.Hello);
+
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (Volatile.Read(ref browser.WarmUps) == 0 && waited.Elapsed < TimeSpan.FromSeconds(5)) await Task.Delay(20);
+        Assert.Equal(1, browser.WarmUps);
+        Assert.Empty(browser.Visits); // warming opens no page
     }
 
     // ---- the searches the server sends ----------------------------------------------------------

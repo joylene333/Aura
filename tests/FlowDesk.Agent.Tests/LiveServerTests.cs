@@ -206,7 +206,7 @@ public class LiveSearchHarness
         await using var browser = RealBrowserSearchTests.Browser(profile);
         var writer = new EachTimeAgentFactory(() => new ScriptedChatClient(
             ScriptedChatClient.Say("The Eiffel Tower was built from 1887 to 1889 [1] and is 330 metres tall [2].")));
-        var searcher = new WebSearcher(browser, writer, RealBrowserSearchTests.Options(site.Captcha, site.DuckDuckGo));
+        var searcher = new WebSearcher(browser, writer, RealBrowserSearchTests.Options(site.Captcha with { Name = "Bing" }, site.DuckDuckGo));
 
         await using var host = new SocketAgentHost(new SocketAgentHostOptions
         {
