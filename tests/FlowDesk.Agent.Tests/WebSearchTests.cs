@@ -275,6 +275,74 @@ public class WebSearchTests
         Assert.All(passages, p => Assert.InRange(p.Length, 1, Passages.TargetLength + 60));
     }
 
+    // ---- picking the right passage: numbers, close spellings, titles, no guessing ---------------------
+
+    [Fact]
+    public void Numbers_are_kept_and_close_spellings_count()
+    {
+        Assert.Equal(["won", "malayalam", "big", "boss", "session", "8"], Passages.Words("who won malayalam big boss session 8"));
+        Assert.Equal(["windows", "11", "10"], Passages.Words("Windows 11 or 10?"));
+
+        Assert.Equal(1, Passages.Likeness("boss", "boss"));
+        Assert.Equal(0.7, Passages.Likeness("big", "bigg"));      // a doubled last letter
+        Assert.Equal(0.7, Passages.Likeness("season", "seasons")); // a plural
+        Assert.Equal(0.7, Passages.Likeness("colour", "color"));
+        Assert.Equal(0.7, Passages.Likeness("session", "season"));
+        Assert.Equal(0, Passages.Likeness("8", "7"));              // numbers must be the same
+        Assert.Equal(0, Passages.Likeness("8", "80"));
+        Assert.Equal(0, Passages.Likeness("won", "wont"));          // short words must be the same (but for s and doubling)
+        Assert.Equal(0, Passages.Likeness("car", "cat"));
+        Assert.Equal(0, Passages.Likeness("season", "reason"));     // the first letter must be the same
+        Assert.Equal(0, Passages.Likeness("market", "basket"));
+    }
+
+    private static string About(string text) =>
+        text + " " + string.Join(" ", Enumerable.Repeat("The housemates took part in weekly tasks, nominations and evictions over many weeks.", 7));
+
+    [Fact]
+    public void The_season_asked_about_is_picked_even_with_spelling_slips()
+    {
+        var franchise = string.Join("\n",
+            About("Bigg Boss Malayalam season 6 was won by Contestant A in 2024."),
+            About("Bigg Boss Malayalam season 7 ended in 2025 and the winner was Contestant B."),
+            About("Bigg Boss Malayalam season 8 finale was held in 2026, and the title was won by Contestant C."),
+            About("Bigg Boss Malayalam has a host and airs every evening."));
+        var hindi = About("Bigg Boss 8 (Hindi) was won by Contestant D in 2015.");
+
+        var best = Passages.Best("who won malayalam big boss session 8",
+            [(1, "Bigg Boss Malayalam - Wikipedia", franchise), (2, "Bigg Boss 8 (Hindi)", hindi)], count: 3);
+
+        Assert.Contains("season 8 finale", best[0].Text);
+        Assert.Equal(1, best[0].Source);
+    }
+
+    [Fact]
+    public void A_page_whose_title_is_about_the_question_counts_for_more()
+    {
+        var text = About("The winner was announced at the finale.");
+        var best = Passages.Best("Bigg Boss Malayalam season 8 winner",
+            [(1, "Weekend television guide", text), (2, "Bigg Boss Malayalam season 8 winner announced", text)], count: 2);
+
+        Assert.Equal(2, best[0].Source);
+    }
+
+    [Fact]
+    public async Task The_model_knows_today_and_is_told_not_to_fill_gaps_from_memory()
+    {
+        var writer = new ScriptedChatClient(ScriptedChatClient.Say("The pages found do not say [1]."));
+        var options = new WebSearchOptions
+        {
+            BlockedRetryDelay = TimeSpan.FromMilliseconds(10), EngineSpacing = TimeSpan.Zero,
+            Clock = new ManualClock(new DateTimeOffset(2026, 12, 17, 12, 0, 0, TimeSpan.Zero)),
+        };
+        await new WebSearcher(Browser(), new FakeAgentFactory(new ScriptedChatClient(), writer), options).SearchAsync(Ask(llm: Llm), CancellationToken.None);
+
+        Assert.StartsWith("Today is 17 December 2026.\n\nQuestion: When was the Eiffel Tower built", Assert.Single(writer.Requests).Last().Text);
+        var instructions = writer.LastOptions?.Instructions ?? "";
+        Assert.Contains("season 7 is not season 8", instructions);
+        Assert.Contains("never fill the gap from memory", instructions);
+    }
+
     // ---- faster searches: engine memory, reading limit, timing, warm-up ------------------------------
 
     [Fact]

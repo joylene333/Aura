@@ -110,7 +110,9 @@ def agent_card(url: str):
             "Searches the web from one paired computer and answers with sources. Send the question as text, the way "
             "you would ask a person (for example: who designed the Eiffel Tower, and when was it built?). FlowDesk "
             "searches, reads the top pages, and answers with citations like [1] and a numbered list of sources. Use "
-            "it for current facts and anything you are not sure of; quote its sources when you answer. Searches run "
+            "it for every question whose answer can change over time (winners, results, news, prices, versions, "
+            "schedules, who holds a role), even when you think you know: your own knowledge may be out of date. Quote "
+            "its sources when you answer. Searches run "
             "beside the computer's desktop tasks and do not disturb them."
         ),
         version="1.0.0",

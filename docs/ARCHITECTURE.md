@@ -559,9 +559,15 @@ computer's desktop tasks. In Langflow it is a second A2A Agent tool (`search_the
   answer is written from the pages read so far, and a slower page keeps its snippet (if none is read by then, the
   first one to finish is waited for, up to 15 seconds). A page that cannot be read keeps its snippet too. `PageText` reads the main text (headings, paragraphs, lists, tables), leaving out
   menus, headers, footers and forms. `Passages` cuts the pages into passages of about 700 characters and picks the 8
-  that share most words with the question (BM25-like, with a bonus for the whole phrase), at most 3 per page. The
-  model set on the server's admin page writes the answer from those passages only, citing them as [1], [2]; the
-  numbered sources with links are added by FlowDesk itself, so they are always right. Without a model, or if the
+  that share most words with the question (BM25-like, with a bonus for the whole phrase), at most 3 per page.
+  Numbers count, even one digit ("season 8", "Windows 11"): a passage without the question's number, on a page
+  whose title does not have it either, counts for half. Close spellings count a little less than the same word (a
+  plural, a doubled last letter as in "big" and "Bigg", a letter or two off in longer words as in "session" and
+  "season"); short words and numbers must be the same. A page whose result title is about the question counts for
+  more. The model set on the server's admin page writes the answer from those passages only, citing them as [1], [2].
+  It is given today's date and told to answer exactly what was asked (season 7 is not season 8) and, when the pages
+  do not say, to say so rather than fill the gap from memory. The numbered sources with links are added by FlowDesk
+  itself, so they are always right. Without a model, or if the
   model fails, the answer is the list of results with their snippets. A search stops after 75 seconds.
 * **Where the time went.** Each result has `timing`: starting the browser, asking the engines, reading the pages,
   and writing the answer. FlowDesk's log has the same line ("Web search time: browser 0.0s, searching 1.6s, …"), and

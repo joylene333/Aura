@@ -252,7 +252,12 @@ read, with numbered sources and their links.
   where each search's time went ("Web search time: …").
 * The computer needs Microsoft Edge, Google Chrome or Chromium. FlowDesk uses its own browser profile there, never
   yours, and the searches come from that computer's own internet connection.
-* The model on the admin page writes the answer. Without one, you get the list of results.
+* The model on the admin page writes the answer, from the pages only: if they do not say, the answer says so.
+  Without a model, you get the list of results.
+* The flow's agent is told to search for anything that can change over time (winners, results, news, prices,
+  versions), even when it thinks it knows, and has the **Current Date** tool. Small models otherwise answer such
+  questions from memory, out of date, without calling the tool. If you build your own flow, give its agent the
+  same instruction.
 
 Any A2A client can use it: `http://<server>:2024/flowdesk/a2a/search`, with the computer's A2A key. See
 [integrations/server](integrations/server/README.md#web-search).
