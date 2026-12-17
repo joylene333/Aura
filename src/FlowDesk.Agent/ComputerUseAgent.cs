@@ -305,10 +305,18 @@ public sealed class ComputerUseAgent(
                 step++;
                 var thinking = Stopwatch.StartNew();
                 var (actedBefore, waitedBefore) = (times.Acting, times.Waiting);
-                var response = await RunModelAsync(agent, history, (kind, message) => Report(kind, message), ct);
-                // The tool the model called runs inside this call: its time is FlowDesk's, not the model's.
-                var toolTime = times.Acting - actedBefore + (times.Waiting - waitedBefore);
-                times.AddModel(thinking.Elapsed - toolTime);
+                AgentResponse response;
+                TimeSpan toolTime;
+                try
+                {
+                    response = await RunModelAsync(agent, history, (kind, message) => Report(kind, message), ct);
+                }
+                finally
+                {
+                    // The tool the model called runs inside this call: its time is FlowDesk's, not the model's.
+                    toolTime = times.Acting - actedBefore + (times.Waiting - waitedBefore);
+                    times.AddModel(thinking.Elapsed - toolTime);
+                }
                 history.AddRange(response.Messages);
                 CountUsage(response.Usage);
                 _logger.LogInformation("Step {Step}: the model answered in {Seconds:0.0}s, the action took {ToolSeconds:0.0}s ({InputTokens} input, {OutputTokens} output tokens, finish reason {FinishReason})",

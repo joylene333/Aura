@@ -310,6 +310,11 @@ and less to read per step. FlowDesk also trims its own waits.
   (`TaskResult.Timing`, `timing` in the A2A result data). The log has the model's time and the action's time for
   every step.
 
+A tool call with an argument missing or of the wrong kind (smaller models sometimes leave out a control's number, or
+call it "id") does nothing and is answered with what the tool takes, each argument with its kind and description; the
+model then gets a fresh screenshot. Such calls count as refused actions for the stuck check, so a model that keeps
+calling wrongly is stopped by it, rather than by an error that ends the task.
+
 FlowDesk deliberately has no "run a command" or browser tier: the PC's only route to the business system is
 the application itself, so every change goes through the same screens and validation a person uses.
 

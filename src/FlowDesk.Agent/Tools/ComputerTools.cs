@@ -145,14 +145,41 @@ internal sealed class ComputerTools(
             tools = tools.Select(t => t is AIFunction f && PlatformText.For(options.Platform, f.Description) is var d && d != f.Description
                 ? new DescribedFunction(f, d)
                 : t).ToList();
-        return tools.Select(t => t is AIFunction f ? new TimedFunction(f, Times) : t).ToList();
+        return tools.Select(t => t is AIFunction f ? new CheckedFunction(f, this) : t).ToList();
     }
 
-    /// <summary>A tool whose time counts as FlowDesk acting (waiting for people excepted); it works exactly as the original.</summary>
-    private sealed class TimedFunction(AIFunction inner, TaskTimes times) : DelegatingAIFunction(inner)
+    /// <summary>
+    /// A tool as the model calls it: a call with an argument missing, or one that cannot be read, is answered with what
+    /// the tool needs, instead of failing (a few failed calls in a row would end the task). Its time counts as FlowDesk
+    /// acting, waiting for people excepted. Otherwise it works exactly as the original.
+    /// </summary>
+    private sealed class CheckedFunction(AIFunction inner, ComputerTools tools) : DelegatingAIFunction(inner)
     {
-        protected override ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken) =>
-            new(times.TimeAsync(() => InnerFunction.InvokeAsync(arguments, cancellationToken).AsTask(), times.AddActing));
+        protected override async ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken)
+        {
+            if (ToolCalls.Missing(JsonSchema, arguments) is { Count: > 0 } missing)
+                return tools.BadCall(Name, ToolCalls.MissingMessage(Name, JsonSchema, missing, arguments));
+            try
+            {
+                return await tools.Times.TimeAsync(() => InnerFunction.InvokeAsync(arguments, cancellationToken).AsTask(), tools.Times.AddActing);
+            }
+            catch (Exception ex) when (ToolCalls.IsUnreadable(ex))
+            {
+                tools._log.LogDebug(ex, "The arguments of {Tool} could not be read", Name);
+                return tools.BadCall(Name, ToolCalls.UnreadableMessage(Name, JsonSchema, ex));
+            }
+        }
+    }
+
+    /// <summary>The model called a tool with arguments it cannot take: nothing was done, and it looks again before trying.</summary>
+    private string BadCall(string tool, string message)
+    {
+        _log.LogWarning("The model called {Tool} with arguments it cannot take: {Message}", tool, Sensitive.Text(message));
+        report(ProgressKind.Warning, $"The model called {tool} incorrectly; it was told what the call needs.");
+        if (Acting.Contains(tool)) Progress.Refused(tool);
+        _pending = null;
+        EndTurn();
+        return message;
     }
 
     /// <summary>A tool with the wording for this platform; it works exactly as the original.</summary>
