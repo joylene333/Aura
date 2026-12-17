@@ -63,6 +63,11 @@ def test_web_search_is_a_second_tool_on_the_search_address_with_the_same_key():
     # The agent knows which tool is which.
     prompt = nodes()[0]["Agent"]["data"]["node"]["template"]["system_prompt"]["value"]
     assert "search_the_web" in prompt and "do not make up an answer" in prompt
+    # Small models answer from memory when they think they know: anything that changes over time is always searched,
+    # and the agent can look up today's date.
+    assert "always call search_the_web first, even if you think you know the answer" in prompt
+    assert "winners and results" in action["description"]
+    assert nodes()[0]["Agent"]["data"]["node"]["template"]["add_current_date_tool"]["value"] is True
 
 
 def test_the_agent_is_told_to_pass_flowdesks_questions_to_the_person_and_no_model_is_chosen():
