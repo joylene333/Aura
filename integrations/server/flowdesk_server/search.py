@@ -7,13 +7,13 @@ Routes (see server.py for the others):
                                                           message/send and message/stream (0.3)
 
 The same A2A key as the computer's desktop tasks (x-api-key header or bearer token) chooses the computer. The search
-runs there, in FlowDesk's own hidden Edge or Chrome: it searches DuckDuckGo (then Bing, then Wikipedia, when one turns
+runs there, in FlowDesk's own hidden Edge or Chrome: it searches Bing (then DuckDuckGo, then Wikipedia, when one turns
 it away), reads the top pages, and the model set on the admin page writes an answer that cites them. Where a search
 engine asks to prove it is a person, FlowDesk tries once more and then uses the next engine: nobody is asked.
 
 A search is not a task: it runs beside a computer's desktop task without disturbing it, and its answer comes back as
 one Message (text: the answer in Markdown with its sources; data: the query, outcome, answer, sources, engine,
-durationSeconds and fromCache). The message's text is the question; a data part may give `query` instead and
+durationSeconds, fromCache and timingSeconds: browser, searching, reading, writing). The message's text is the question; a data part may give `query` instead and
 `maxPages` (1 to 5, the pages read). Nothing is stored after the answer is given. FlowDesk's model and key never
 appear in A2A messages.
 """
@@ -227,9 +227,12 @@ class SearchRequestHandler(RequestHandler):
         answer = str(result.get("answer") or "The search did not give an answer.")
         sources = [{k: s.get(k) for k in ("number", "title", "url", "snippet", "read") if s.get(k) is not None}
                    for s in result.get("sources") or [] if isinstance(s, dict)]
+        timing = result.get("timing") if isinstance(result.get("timing"), dict) else {}
+        timing = {k: _seconds(timing.get(k)) for k in ("browser", "searching", "reading", "writing")
+                  if _seconds(timing.get(k)) is not None}
         data = {"query": query, "outcome": outcome, "answer": answer, "sources": sources,
                 "engine": result.get("engine"), "durationSeconds": _seconds(result.get("duration")),
-                "fromCache": bool(result.get("fromCache"))}
+                "fromCache": bool(result.get("fromCache")), "timingSeconds": timing or None}
         return _answer(message, answer, {k: v for k, v in data.items() if v is not None})
 
     async def on_message_send(self, params, context):

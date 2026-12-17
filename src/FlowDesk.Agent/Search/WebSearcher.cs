@@ -21,11 +21,23 @@ public sealed class WebSearchOptions
 
     public TimeSpan PageTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
+    /// <summary>
+    /// How long FlowDesk waits for the top pages: then it answers from the pages read by then, and the search snippets
+    /// of the others. If none has been read yet, it waits for the first one (up to <see cref="PageTimeout"/>).
+    /// </summary>
+    public TimeSpan ReadingTime { get; init; } = TimeSpan.FromSeconds(5);
+
     /// <summary>The longest a whole search may take; what was found by then is answered.</summary>
     public TimeSpan SearchTimeout { get; init; } = TimeSpan.FromSeconds(75);
 
     /// <summary>When an engine asks to prove FlowDesk is a person, it waits this long and tries once more, then moves on.</summary>
     public TimeSpan BlockedRetryDelay { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>An engine that turned FlowDesk away (twice in a row) is tried last for this long.</summary>
+    public TimeSpan EngineRest { get; init; } = TimeSpan.FromHours(1);
+
+    /// <summary>Which engines are resting. Give it a file to remember them across restarts; by default, while FlowDesk runs.</summary>
+    public EngineMemory? Memory { get; init; }
 
     /// <summary>The least time between two searches on one engine, so FlowDesk never searches faster than a person.</summary>
     public TimeSpan EngineSpacing { get; init; } = TimeSpan.FromSeconds(1.5);
@@ -46,10 +58,11 @@ public sealed class WebSearchOptions
 }
 
 /// <summary>
-/// Answers a question from the web, on this computer, in FlowDesk's own hidden browser: it searches (DuckDuckGo, then
-/// Bing, then Wikipedia), reads the top result pages at the same time, picks the passages about the question, and has the
-/// model write a short answer citing them. When an engine asks for a captcha, FlowDesk quietly tries again and then
-/// another engine: nobody is asked anything. Without a model, or if the model fails, the answer lists what was found.
+/// Answers a question from the web, on this computer, in FlowDesk's own hidden browser: it searches (Bing, then
+/// DuckDuckGo, then Wikipedia), reads the top result pages at the same time, picks the passages about the question, and
+/// has the model write a short answer citing them. When an engine asks for a captcha, FlowDesk quietly tries again and
+/// then another engine, and tries that engine last for the next hour: nobody is asked anything. Without a model, or if the
+/// model fails, the answer lists what was found.
 /// </summary>
 public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory, WebSearchOptions? options = null, ILogger? logger = null)
 {
@@ -58,6 +71,7 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
     private readonly ConcurrentDictionary<string, (WebSearchResult Result, DateTimeOffset At)> _cache = new();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastUse = new();
     private readonly SemaphoreSlim _parallel = new((options ?? new WebSearchOptions()).MaxParallelSearches);
+    private readonly EngineMemory _memory = options?.Memory ?? new EngineMemory();
     private const int MaxCacheEntries = 200;
 
     internal sealed record Found(string Title, string Url, string? Snippet);
@@ -67,6 +81,20 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
     private sealed record PageText(bool Blocked, string? Title, string? Text);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Starts the browser ahead of the first search. Never throws: a browser that cannot start is reported by the search.</summary>
+    public async Task WarmUpAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await browser.WarmUpAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _log.LogDebug(ex, "Could not start the web search browser ahead of time");
+        }
+        catch (OperationCanceledException) { }
+    }
 
     public async Task<WebSearchResult> SearchAsync(WebSearchRequest request, CancellationToken cancellationToken)
     {
@@ -123,10 +151,21 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
         CancellationToken deadline, CancellationToken cancellationToken)
     {
         _log.LogInformation("Web search: {Query}", Sensitive.Data(query));
+        var phase = Stopwatch.StartNew();
+        await browser.WarmUpAsync(deadline);
+        var browserTime = phase.Elapsed;
+
+        // Engines that turned FlowDesk away lately are tried last (OrderBy keeps the order among the others).
+        var engines = _options.Engines.OrderBy(e => _memory.RestingUntil(e.Name) is null ? 0 : 1).ToList();
+        foreach (var engine in engines)
+            if (_memory.RestingUntil(engine.Name) is { } until)
+                _log.LogInformation("{Engine} is tried last until {Until:HH:mm}: it asked to prove FlowDesk is a person", engine.Name, until.ToLocalTime());
+
+        phase.Restart();
         var notes = new List<string>();
         SearchEngine? used = null;
         List<Found> found = [];
-        foreach (var engine in _options.Engines)
+        foreach (var engine in engines)
         {
             var results = await SearchEngineAsync(engine, query, deadline);
             if (results is null)
@@ -136,9 +175,11 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
             }
             if (results.Blocked)
             {
+                _memory.Rest(engine.Name, _options.EngineRest);
                 notes.Add($"{engine.Name} asked to prove FlowDesk is a person, also when it tried again");
                 continue;
             }
+            _memory.Worked(engine.Name);
             var usable = Usable(engine, results.Results, _options.AllowLocalPages);
             if (usable.Count == 0)
             {
@@ -150,16 +191,20 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
             break;
         }
 
+        var searchingTime = phase.Elapsed;
         if (used is null)
         {
             var why = string.Join("; ", notes);
             _log.LogInformation("Web search found nothing: {Why}", why);
-            return Finish(request, WebSearchOutcome.NothingFound, $"FlowDesk could not find results for \"{query}\": {why}.", [], null, timer);
+            return Finish(request, WebSearchOutcome.NothingFound, $"FlowDesk could not find results for \"{query}\": {why}.", [], null, timer,
+                new WebSearchTiming { Browser = browserTime, Searching = searchingTime });
         }
 
-        // The top pages, read at the same time; a page that fails or is blocked keeps its search snippet.
+        // The top pages, read at the same time; a page that fails, is blocked or is not read in time keeps its snippet.
+        phase.Restart();
         var top = found.Take(pages).ToList();
-        var texts = await Task.WhenAll(top.Select(f => ReadPageAsync(f.Url, deadline)));
+        var texts = await ReadPagesAsync(top, deadline);
+        var readingTime = phase.Elapsed;
         var sources = found.Take(Math.Max(pages, 5)).Select((f, i) => new WebSource
         {
             Number = i + 1,
@@ -176,10 +221,13 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
         _log.LogInformation("Web search via {Engine}: {Results} results, read {Read} of {Pages} pages, {Passages} passages, {Seconds:0.0}s so far",
             used.Name, found.Count, sources.Count(s => s.Read), top.Count, passages.Count, timer.Elapsed.TotalSeconds);
 
-        string answer;
+        phase.Restart();
         var written = request.Llm is { } llm ? await WriteAnswerAsync(llm, query, sources, passages, cancellationToken) : null;
-        answer = written ?? Listing(query, sources);
-        return Finish(request, WebSearchOutcome.Succeeded, answer + Sources(sources), sources, used.Name, timer);
+        var answer = written ?? Listing(query, sources);
+        var timing = new WebSearchTiming { Browser = browserTime, Searching = searchingTime, Reading = readingTime, Writing = phase.Elapsed };
+        _log.LogInformation("Web search time: browser {Browser:0.0}s, searching {Searching:0.0}s, reading {Reading:0.0}s, writing {Writing:0.0}s",
+            timing.Browser.TotalSeconds, timing.Searching.TotalSeconds, timing.Reading.TotalSeconds, timing.Writing.TotalSeconds);
+        return Finish(request, WebSearchOutcome.Succeeded, answer + Sources(sources), sources, used.Name, timer, timing);
     }
 
     /// <summary>An engine's results, or null when it could not be reached. Asked to prove it is a person, it waits and tries once more.</summary>
@@ -220,6 +268,29 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
             }
             await Task.Delay(wait, cancellationToken);
         }
+    }
+
+    /// <summary>
+    /// Reads the pages at the same time for up to <see cref="WebSearchOptions.ReadingTime"/>, then stops the rest (null: their
+    /// snippets stand in). With nothing read by then, it waits for the first page that can be read.
+    /// </summary>
+    private async Task<PageText?[]> ReadPagesAsync(IReadOnlyList<Found> top, CancellationToken deadline)
+    {
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(deadline);
+        var tasks = top.Select(f => ReadPageAsync(f.Url, reading.Token)).ToArray();
+        static bool Readable(Task<PageText?> t) => t.IsCompletedSuccessfully && t.Result is { Blocked: false, Text.Length: > 0 };
+
+        await Task.WhenAny(Task.WhenAll(tasks), Task.Delay(_options.ReadingTime, deadline));
+        var pending = tasks.Where(t => !t.IsCompleted).ToList();
+        while (pending.Count > 0 && !tasks.Any(Readable))
+        {
+            var done = await Task.WhenAny(pending);
+            pending.Remove(done);
+        }
+        if (pending.Count > 0)
+            _log.LogInformation("Answering without {Count} slow page(s), from their snippets", pending.Count);
+        await reading.CancelAsync();
+        return await Task.WhenAll(tasks);
     }
 
     private async Task<PageText?> ReadPageAsync(string url, CancellationToken cancellationToken)
@@ -367,13 +438,14 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
     private static string Escape(string title) => title.Replace("[", "(").Replace("]", ")");
 
     private WebSearchResult Finish(WebSearchRequest request, WebSearchOutcome outcome, string answer, IReadOnlyList<WebSource> sources,
-        string? engine, Stopwatch timer)
+        string? engine, Stopwatch timer, WebSearchTiming? timing = null)
     {
         _log.LogInformation("Web search finished: {Outcome} in {Seconds:0.0}s{Engine}", outcome, timer.Elapsed.TotalSeconds,
             engine is null ? "" : $" via {engine}");
         return new WebSearchResult
         {
             SearchId = request.SearchId, Outcome = outcome, Answer = answer, Sources = sources, Engine = engine, Duration = timer.Elapsed,
+            Timing = timing,
         };
     }
 }

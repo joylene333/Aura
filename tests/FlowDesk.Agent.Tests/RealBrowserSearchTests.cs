@@ -24,10 +24,6 @@ public sealed class BrowserFactAttribute : FactAttribute
 }
 
 /// <summary>
-/// The real scripts in a real browser, against local pages built like the engines' own (the same classes and layout),
-/// a captcha page, and result pages with menus and footers around their text. The engines themselves are not reached.
-/// </summary>
-/// <summary>
 /// Local pages built like the search engines' own (the same classes and layout), a captcha page, and result pages with
 /// menus and footers around their text.
 /// </summary>
@@ -109,6 +105,10 @@ public sealed class FakeSearchSite : IAsyncDisposable
     public SearchEngine Bing => SearchEngines.Bing with { UrlTemplate = Base + "/bing/search?q={q}" };
 }
 
+/// <summary>
+/// The real scripts in a real browser, against local pages built like the engines' own (the same classes and layout),
+/// a captcha page, and result pages with menus and footers around their text. The engines themselves are not reached.
+/// </summary>
 public sealed class RealBrowserSearchTests : IAsyncLifetime
 {
     private readonly FakeSearchSite _site = new();
@@ -189,6 +189,48 @@ public sealed class RealBrowserSearchTests : IAsyncLifetime
         finally
         {
             await browser.DisposeAsync();
+            try { Directory.Delete(profile, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [BrowserFact]
+    public async Task The_browser_starts_once_when_its_user_agent_is_remembered_and_warms_up_without_a_page()
+    {
+        var profile = Path.Combine(Path.GetTempPath(), $"flowdesk-browser-{Guid.NewGuid():N}");
+        var file = Path.Combine(profile, "flowdesk-user-agent.txt");
+        try
+        {
+            // First time: started, its own user agent read, started again with it, and remembered.
+            await using (var first = Browser(profile))
+            {
+                await first.WarmUpAsync(CancellationToken.None);
+                Assert.Equal(2, first.Launches);
+                Assert.True(File.Exists(file));
+                Assert.DoesNotContain("Headless", File.ReadAllText(file));
+            }
+
+            // Next time (FlowDesk restarted): started once, and the site sees the remembered user agent.
+            await using (var second = Browser(profile))
+            {
+                await second.WarmUpAsync(CancellationToken.None);
+                await second.WarmUpAsync(CancellationToken.None); // already open
+                await second.ReadAsync(_site.Base + "/ddg/html/?q=x", SearchEngines.PageText, TimeSpan.FromSeconds(15), CancellationToken.None);
+                Assert.Equal(1, second.Launches);
+                Assert.Equal(File.ReadAllText(file), _site.UserAgent);
+            }
+
+            // A remembered user agent that is out of date (the browser was updated) is put right.
+            File.WriteAllText(file, "Mozilla/5.0 HeadlessChrome/1.0 out of date");
+            await using (var third = Browser(profile))
+            {
+                await third.ReadAsync(_site.Base + "/ddg/html/?q=x", SearchEngines.PageText, TimeSpan.FromSeconds(15), CancellationToken.None);
+                Assert.Equal(2, third.Launches);
+                Assert.DoesNotContain("Headless", _site.UserAgent);
+                Assert.Equal(File.ReadAllText(file), _site.UserAgent);
+            }
+        }
+        finally
+        {
             try { Directory.Delete(profile, recursive: true); } catch (IOException) { }
         }
     }

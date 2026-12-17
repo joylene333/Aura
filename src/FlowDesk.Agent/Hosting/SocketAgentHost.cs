@@ -158,6 +158,8 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
             try
             {
                 await SendAsync(socket, new SocketMessage { Type = AgentSocketProtocol.MessageTypes.Hello, Status = BuildStatus() }, ct);
+                // Web search's browser starts now, in the background, so the first search does not wait for it.
+                if (_searcher is not null) _ = Task.Run(() => _searcher.WarmUpAsync(_lifetime.Token));
 
                 // Questions still waiting for an answer survive reconnects; the server ignores duplicates.
                 foreach (var pending in _pending.Values)

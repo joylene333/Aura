@@ -183,7 +183,12 @@ public sealed class AgentRuntime : IAsyncDisposable
     private WebSearcher Searcher()
     {
         _browser ??= new PlaywrightBrowser(logger: _loggers.CreateLogger<PlaywrightBrowser>());
-        return _searcher ??= new WebSearcher(_browser, new AgentFactory(), logger: _loggers.CreateLogger<WebSearcher>());
+        return _searcher ??= new WebSearcher(_browser, new AgentFactory(), new WebSearchOptions
+        {
+            // Engines that asked for a captcha are remembered across restarts, and tried last for an hour.
+            Memory = new EngineMemory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FlowDesk",
+                "search-engines.json")),
+        }, _loggers.CreateLogger<WebSearcher>());
     }
 
     public async ValueTask DisposeAsync()

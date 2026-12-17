@@ -29,7 +29,7 @@ public sealed class PlaywrightBrowserOptions
     public bool Hidden { get; init; } = true;
 
     /// <summary>The browser is closed after this long without a search, to free its memory.</summary>
-    public TimeSpan CloseWhenIdle { get; init; } = TimeSpan.FromMinutes(5);
+    public TimeSpan CloseWhenIdle { get; init; } = TimeSpan.FromMinutes(30);
 
     private static string[] DefaultOtherBrowsers()
     {
@@ -62,6 +62,17 @@ public sealed class PlaywrightBrowser(PlaywrightBrowserOptions? options = null, 
     private IPlaywright? _playwright;
     private IBrowserContext? _context;
     private string? _userAgent;
+
+    /// <summary>A page with this much text when it has loaded is read without waiting for its scripts.</summary>
+    private const int MostlyLoadedText = 1500;
+
+    private string UserAgentFile => Path.Combine(_options.ProfileDirectory, "flowdesk-user-agent.txt");
+
+    public async Task WarmUpAsync(CancellationToken cancellationToken)
+    {
+        await ContextAsync(cancellationToken);
+        if (Volatile.Read(ref _open) == 0) CloseLater();
+    }
     private int _open;
     private CancellationTokenSource? _idle;
 
@@ -76,12 +87,15 @@ public sealed class PlaywrightBrowser(PlaywrightBrowserOptions? options = null, 
             page.SetDefaultTimeout((float)timeout.TotalMilliseconds);
             using var stop = cancellationToken.Register(() => _ = page.CloseAsync());
             await page.GotoAsync(url, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = (float)timeout.TotalMilliseconds });
-            try
+            // A page whose text is there is read at once. One that a script still fills in gets up to 2 seconds to go quiet.
+            if (await page.EvaluateAsync<int>("() => document.body ? document.body.innerText.length : 0") < MostlyLoadedText)
             {
-                // Results that a script fills in arrive just after the page itself.
-                await page.WaitForLoadStateAsync(LoadState.NetworkIdle, new PageWaitForLoadStateOptions { Timeout = 2000 });
+                try
+                {
+                    await page.WaitForLoadStateAsync(LoadState.NetworkIdle, new PageWaitForLoadStateOptions { Timeout = 2000 });
+                }
+                catch (TimeoutException) { /* some pages never go quiet: read what is there */ }
             }
-            catch (TimeoutException) { /* some pages never go quiet: read what is there */ }
             cancellationToken.ThrowIfCancellationRequested();
             var json = await page.EvaluateAsync<string>(script);
             return new WebPageRead(page.Url, json ?? "null");
@@ -108,23 +122,18 @@ public sealed class PlaywrightBrowser(PlaywrightBrowserOptions? options = null, 
             _playwright ??= await Playwright.CreateAsync();
             Directory.CreateDirectory(_options.ProfileDirectory);
 
+            // A hidden browser says so in its user agent ("HeadlessChrome"), which search engines treat as a robot, so it
+            // gets the user agent of the same browser with a window. That is only known once it runs: it is remembered,
+            // and the browser is started a second time only the first time, or after the browser was updated.
+            _userAgent ??= RememberedUserAgent();
             var context = await LaunchAsync(_userAgent);
-            if (_userAgent is null)
+            var own = await OwnUserAgentAsync(context);
+            if (own is not null && own != _userAgent)
             {
-                // A hidden browser says so in its user agent ("HeadlessChrome"), which search engines treat as a robot.
-                // Start it again with the same user agent as the browser with a window.
-                var page = await context.NewPageAsync();
-                var agent = await page.EvaluateAsync<string>("() => navigator.userAgent");
-                _userAgent = agent.Replace("HeadlessChrome", "Chrome", StringComparison.Ordinal);
-                if (_userAgent != agent)
-                {
-                    await context.CloseAsync();
-                    context = await LaunchAsync(_userAgent);
-                }
-                else
-                {
-                    await page.CloseAsync();
-                }
+                _userAgent = own;
+                Remember(own);
+                await context.CloseAsync();
+                context = await LaunchAsync(_userAgent);
             }
 
             await context.RouteAsync("**/*", route =>
@@ -139,8 +148,56 @@ public sealed class PlaywrightBrowser(PlaywrightBrowserOptions? options = null, 
         }
     }
 
+    /// <summary>The browser's own user agent with "HeadlessChrome" made "Chrome" (whatever user agent it was given).</summary>
+    private async Task<string?> OwnUserAgentAsync(IBrowserContext context)
+    {
+        try
+        {
+            var page = context.Pages.Count > 0 ? context.Pages[0] : await context.NewPageAsync();
+            var session = await context.NewCDPSessionAsync(page);
+            var version = await session.SendAsync("Browser.getVersion");
+            await session.DetachAsync();
+            var agent = version?.GetProperty("userAgent").GetString();
+            return string.IsNullOrEmpty(agent) ? null : agent.Replace("HeadlessChrome", "Chrome", StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is PlaywrightException or KeyNotFoundException or InvalidOperationException)
+        {
+            _log.LogDebug(ex, "Could not read the browser's user agent");
+            return null;
+        }
+    }
+
+    private string? RememberedUserAgent()
+    {
+        try
+        {
+            return File.Exists(UserAgentFile) ? File.ReadAllText(UserAgentFile).Trim() is { Length: > 0 } agent ? agent : null : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private void Remember(string userAgent)
+    {
+        try
+        {
+            File.WriteAllText(UserAgentFile, userAgent);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.LogDebug(ex, "Could not remember the browser's user agent");
+        }
+    }
+
+    /// <summary>How many times the browser was started (for tests).</summary>
+    internal int Launches => Volatile.Read(ref _launches);
+    private int _launches;
+
     private async Task<IBrowserContext> LaunchAsync(string? userAgent)
     {
+        Interlocked.Increment(ref _launches);
         var launch = new BrowserTypeLaunchPersistentContextOptions
         {
             Headless = _options.Hidden,

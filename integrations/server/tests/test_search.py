@@ -46,8 +46,10 @@ class SearchingFlowDesk(FakeFlowDesk):
     async def _answer(self, search: dict) -> None:
         await asyncio.sleep(self.delay)
         await self.send({"type": p.SEARCH_RESULT, "searchResult": {
-            "searchId": search["searchId"], "outcome": "succeeded", "answer": ANSWER, "engine": "DuckDuckGo",
+            "searchId": search["searchId"], "outcome": "succeeded", "answer": ANSWER, "engine": "Bing",
             "duration": "00:00:06.2500000", "fromCache": False,
+            "timing": {"browser": "00:00:00.0100000", "searching": "00:00:01.5000000", "reading": "00:00:02.2500000",
+                       "writing": "00:00:02.5000000"},
             "sources": [{"number": 1, "title": "Eiffel Tower", "url": "https://example.org/tower",
                          "snippet": "Built 1887-1889.", "read": True}]}})
 
@@ -102,9 +104,11 @@ async def test_a_search_runs_on_the_keys_computer_and_answers_with_its_sources(s
 
     assert text == ANSWER
     assert message.context_id == "ctx-1"
-    assert data["outcome"] == "succeeded" and data["engine"] == "DuckDuckGo"
+    assert data["outcome"] == "succeeded" and data["engine"] == "Bing"
     assert data["query"] == "Who designed the Eiffel Tower?"
     assert data["durationSeconds"] == 6.25 and data["fromCache"] is False
+    # Where the time went, in seconds: starting the browser, asking the engine, reading the pages, writing the answer.
+    assert data["timingSeconds"] == {"browser": 0.01, "searching": 1.5, "reading": 2.25, "writing": 2.5}
     assert data["sources"] == [{"number": 1, "title": "Eiffel Tower", "url": "https://example.org/tower",
                                 "snippet": "Built 1887-1889.", "read": True}]
 
