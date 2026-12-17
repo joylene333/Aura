@@ -450,8 +450,8 @@ The frame is hidden when the task ends, whether it finished, failed or was cance
 ## Talking to the server
 
 FlowDesk and the server exchange JSON messages over the WebSocket (`AgentSocketProtocol`): `task.start`,
-`task.cancel` and `task.reply` from the server; `hello`/`status`, `task.progress`, `task.input_request`
-and `task.result` from FlowDesk. Two things let a person follow and steer a task:
+`task.cancel`, `task.reply` and `search.start` from the server; `hello`/`status`, `task.progress`,
+`task.input_request`, `task.result` and `search.result` from FlowDesk. Two things let a person follow and steer a task:
 
 * **Screenshots in the progress stream.** With each step FlowDesk sends a reduced JPEG of the screen
   (`ProgressKind.Screenshot`), so people can watch.
@@ -516,6 +516,60 @@ sequenceDiagram
     A->>G: task.result succeeded
     G-->>L: completed task + summary
     L-->>P: Done
+```
+
+### Web search on the PC
+
+Agents can look things up on the web through FlowDesk with no search API and no key for one: the search runs on the
+paired computer, in that computer's own browser, from its own internet connection. It is a second A2A agent at
+`/flowdesk/a2a/search` (`flowdesk_server/search.py`), with its own agent card, opened by the same A2A key as the
+computer's desktop tasks. In Langflow it is a second A2A Agent tool (`search_the_web` in the shipped flow).
+
+* **Its own lane.** The server sends `search.start` over the WebSocket and waits for `search.result`. A search is not
+  a task: it runs beside a desktop task (even one waiting for an answer) without touching it, never asks the person
+  anything, and is answered in one A2A Message (the answer as text, and a data part with the query, outcome,
+  sources, engine, `durationSeconds` and `fromCache`). FlowDesk lists `webSearch` in its status's `features`, so the
+  server can tell an older FlowDesk to update instead of waiting for nothing. A computer may only answer searches
+  sent to it, once.
+* **The browser** (`PlaywrightBrowser`) is the installed Edge or Chrome (Edge first on Windows), or another Chromium
+  (Chromium, Brave) where neither is installed, driven with Playwright for .NET. Nothing is downloaded. It runs
+  hidden, with FlowDesk's own profile (`<local app data>/FlowDesk/browser`), never the person's, so their sign-ins and
+  history are untouched. It reports an ordinary Chrome user agent rather than "HeadlessChrome", skips pictures,
+  videos and fonts, takes no downloads, and closes after 5 minutes without a search. Playwright's driver (Node.js,
+  about 110 MB) is shipped for the platform FlowDesk is built for only.
+* **Engines** (`SearchEngines`): DuckDuckGo's HTML page, then Bing, then Wikipedia's own search. Each is a URL
+  template filled with the escaped query, and a fixed script of FlowDesk's that reads the result list (titles, links,
+  snippets; ads left out). The model never writes a URL or a script: page text is data only.
+* **Captchas: try again, then move on.** Each script also says whether the page is a "prove you are a person" page
+  (captcha frames, challenge forms, "unusual traffic" and similar wording). Then FlowDesk waits 3 seconds and tries
+  the same engine once more, and if it is still turned away, uses the next engine. Searches to one engine are
+  spaced at least 1.5 seconds apart, at most 2 run at once, and answers are kept for an hour (a repeated question is
+  answered at once, without searching), so a person's PC sends no more traffic than a person would. When every
+  engine turns it away, the answer says so plainly.
+* **Reading and answering.** The top 3 results are read at once, each with its own 15-second limit; a page that
+  cannot be read keeps its snippet. `PageText` reads the main text (headings, paragraphs, lists, tables), leaving out
+  menus, headers, footers and forms. `Passages` cuts the pages into passages of about 700 characters and picks the 8
+  that share most words with the question (BM25-like, with a bonus for the whole phrase), at most 3 per page. The
+  model set on the server's admin page writes the answer from those passages only, citing them as [1], [2]; the
+  numbered sources with links are added by FlowDesk itself, so they are always right. Without a model, or if the
+  model fails, the answer is the list of results with their snippets. A search stops after 75 seconds.
+
+```mermaid
+sequenceDiagram
+    participant L as Langflow agent (search_the_web tool)
+    participant G as FlowDesk server (/flowdesk/a2a/search)
+    participant A as FlowDesk (PC)
+    participant B as Edge/Chrome (hidden)
+    L->>G: SendMessage "who designed the Eiffel Tower?" (x-api-key)
+    G->>A: search.start (query, model)
+    A->>B: DuckDuckGo results page + FlowDesk's script
+    B-->>A: captcha page
+    A->>B: the same, 3 s later (still a captcha)
+    A->>B: Bing results page
+    A->>B: top 3 pages, at once
+    A->>A: best passages, the model writes the answer
+    A->>G: search.result (answer, sources)
+    G-->>L: Message: answer [1] [2] + sources
 ```
 
 ## Logging
@@ -596,6 +650,11 @@ guard rails above narrow that; the way the PC is set up decides what is left. Fo
   is asked before FlowDesk saves, submits or deletes. Questions about missing values are always on, so it asks
   rather than guesses.
 * **Turn on recordings** where an audit trail is needed, and keep the step and time limits low.
+* **Web search** opens public web pages in a hidden browser with FlowDesk's own empty profile, never the person's
+  sign-ins. Result links to this computer or its network (localhost, private addresses, intranet names) are not
+  opened, the pages' text is only material for the answer (the model that reads it has no tools), and the browser
+  takes no downloads. "Limit network egress" above also limits web search: allow the search engines and the sites
+  people need, or leave web search unused.
 
 ## Credentials
 

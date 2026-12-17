@@ -7,14 +7,19 @@ STATUS = "status"
 PROGRESS = "task.progress"
 INPUT_REQUEST = "task.input_request"
 RESULT = "task.result"
+SEARCH_RESULT = "search.result"
 
 # server -> FlowDesk
 START = "task.start"
 CANCEL = "task.cancel"
 REPLY = "task.reply"
+SEARCH_START = "search.start"
 
 # internal: asks the process holding the socket to close it (after unpairing)
 SERVER_CLOSE = "server.close"
+
+# what a FlowDesk can do, listed in its status's `features` (older versions list none)
+FEATURE_WEB_SEARCH = "webSearch"
 
 # enum values
 OUTCOME_SUCCEEDED = "succeeded"
@@ -30,3 +35,7 @@ REPLY_APPROVED = "approved"
 REPLY_REJECTED = "rejected"
 REPLY_ANSWERED = "answered"
 REPLY_DISMISSED = "dismissed"
+
+SEARCH_SUCCEEDED = "succeeded"
+SEARCH_NOTHING_FOUND = "nothingFound"
+SEARCH_FAILED = "failed"

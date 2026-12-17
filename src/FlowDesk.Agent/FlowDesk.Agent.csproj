@@ -3,6 +3,9 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>FlowDesk.Agent</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Web search's browser driver (Node.js) is copied by the app and the tests, for the platform they are built for.
+         A library has no platform, and Playwright would copy the driver of all five. -->
+    <PlaywrightPlatform>none</PlaywrightPlatform>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Agents.AI" />
@@ -10,6 +13,7 @@
     <PackageReference Include="Microsoft.Agents.AI.Anthropic" />
     <PackageReference Include="Interop.UIAutomationClient" />
     <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="Microsoft.Playwright" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
   <ItemGroup>

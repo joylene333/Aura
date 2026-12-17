@@ -86,6 +86,10 @@ PLIST
 # Copying from Windows loses the "runnable" flag.
 chmod +x "$app/Contents/MacOS/FlowDesk"
 [ -f "$app/Contents/MacOS/createdump" ] && chmod +x "$app/Contents/MacOS/createdump"
+# Web search's browser driver.
+for node in "$app"/Contents/MacOS/.playwright/node/*/node; do
+  [ -f "$node" ] && chmod +x "$node"
+done
 
 # The icon, from the PNG the Mac build carries (sips and iconutil come with macOS).
 icon=""

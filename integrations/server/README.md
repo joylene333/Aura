@@ -132,6 +132,29 @@ FlowDesk as the task's data (`application` names the app, and `maxSteps` the mos
 The result's data part has the outcome, the summary, `stepsTaken`, a link to the task page, and `timing`: where the
 task's time went (`model`, `modelTurns`, `acting`, `readingScreen`, `waitingForPeople`, as `hh:mm:ss` durations).
 
+## Web search
+
+`/flowdesk/a2a/search` is a second A2A agent (card at `/flowdesk/a2a/search/.well-known/agent-card.json`): it
+searches the web **on the paired computer**, with FlowDesk's own hidden Edge or Chrome there, reads the top pages, and
+answers with sources. No search API or key is needed. It uses the same A2A key as the computer's desktop tasks.
+
+In Langflow, add a second **A2A Agent** component with **Agent URL** `http://<server>:2024/flowdesk/a2a/search`, the
+same **API key**, and **Timeout** 120 (Langflow's default of 60 can be too short for a slow page), in **Tool mode**,
+connected to the Agent's **Tools**. The shipped flow has it already, as `search_the_web`.
+
+* Send the question as text. A data part may add `maxPages` (1 to 5 pages read; 3 by default).
+* The reply is one Message: the answer in Markdown, citing [1], [2], with the numbered sources and their links. Its
+  data part has `query`, `outcome` (`succeeded`, `nothingFound` or `failed`), `answer`, `sources` (number, title,
+  url, snippet, read), `engine`, `durationSeconds` and `fromCache`.
+* It runs beside a desktop task without disturbing it, and never asks anything. When a search engine asks to prove
+  FlowDesk is a person, FlowDesk tries once more after 3 seconds, then uses the next engine (DuckDuckGo, Bing,
+  Wikipedia). If all turn it away, the answer says so.
+* The model set on the admin page writes the answer, on the computer. Without one, the answer lists what was found.
+* A computer that is offline, or runs a FlowDesk without web search, is answered with a message saying so. A search
+  gives up after `FLOWDESK_SEARCH_WAIT_SECONDS` (100 by default; FlowDesk itself stops after 75).
+* The computer needs Microsoft Edge, Google Chrome or Chromium installed. Its searches come from its own internet
+  connection, so its company's web filter and proxy rules apply.
+
 ## Settings
 
 See `.env.example`.
@@ -144,6 +167,7 @@ See `.env.example`.
 | `FLOWDESK_DEVICE_URL` | Where FlowDesk connects, if different from `FLOWDESK_PUBLIC_URL`. |
 | `FLOWDESK_A2A_URL` | The public A2A endpoint URL for the agent card, behind a proxy. By default it comes from the request. |
 | `FLOWDESK_A2A_WAIT_SECONDS` | How long a call waits for FlowDesk before answering "still working". Default 600; keep it below the client's timeout. |
+| `FLOWDESK_SEARCH_WAIT_SECONDS` | How long a web search may take before the caller is told FlowDesk did not answer. Default 100. |
 | `FLOWDESK_A2A_REQUIRE_APPROVAL` | `false` stops FlowDesk asking before it saves, submits or deletes. Questions about missing values still come. Default on. |
 | `FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_MODEL`, `FLOWDESK_LLM_API_KEY`, `FLOWDESK_LLM_ENDPOINT` | The model FlowDesk uses, if not entered on the admin page (which wins): `openai-compatible` (any OpenAI-compatible server; set the endpoint to its base URL; the key may be empty for a local one), `openai`, `azure-openai` or `anthropic`. |
 | `FLOWDESK_SCREEN_MARKS` | What FlowDesk draws on the screenshots it sends the model, if not chosen on the admin page: `controls` (numbered boxes on the controls it can read; the default), `grid` (also a coordinate grid where there are none) or `off`. People's screenshots are never marked. |

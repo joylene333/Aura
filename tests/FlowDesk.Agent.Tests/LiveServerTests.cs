@@ -1,6 +1,7 @@
 using Microsoft.Extensions.AI;
 using System.Text.Json;
 using FlowDesk.Agent.Hosting;
+using FlowDesk.Agent.Search;
 using FlowDesk.Contracts;
 
 namespace FlowDesk.Agent.Tests;
@@ -183,5 +184,45 @@ internal sealed class DrawnErpComputer : IComputer
         }
 
         return new RawScreenshot(new ScreenSize(W, H), bitmap.Bytes);
+    }
+}
+
+/// <summary>
+/// Keeps a real FlowDesk host with real web search (Edge, Chrome, or FLOWDESK_BROWSER_PATH) connected to a live FlowDesk
+/// server for FLOWDESK_LIVE_SECONDS, so an A2A client can search through /flowdesk/a2a/search. The search engines are
+/// local pages built like theirs (FakeSearchSite); the answer is written by a scripted model.
+/// </summary>
+public class LiveSearchHarness
+{
+    [LiveFact]
+    public async Task Answers_searches_from_a_live_server()
+    {
+        var seconds = int.TryParse(Environment.GetEnvironmentVariable("FLOWDESK_LIVE_SECONDS"), out var s) ? s : 0;
+        if (seconds <= 0 || Environment.GetEnvironmentVariable("FLOWDESK_BROWSER_TESTS") != "1") return; // only when asked for
+
+        await using var site = new FakeSearchSite();
+        await site.StartAsync();
+        var profile = Path.Combine(Path.GetTempPath(), $"flowdesk-browser-{Guid.NewGuid():N}");
+        await using var browser = RealBrowserSearchTests.Browser(profile);
+        var writer = new EachTimeAgentFactory(() => new ScriptedChatClient(
+            ScriptedChatClient.Say("The Eiffel Tower was built from 1887 to 1889 [1] and is 330 metres tall [2].")));
+        var searcher = new WebSearcher(browser, writer, RealBrowserSearchTests.Options(site.Captcha, site.DuckDuckGo));
+
+        await using var host = new SocketAgentHost(new SocketAgentHostOptions
+        {
+            ServerUrl = Environment.GetEnvironmentVariable("FLOWDESK_LIVE_URL")!,
+            DeviceToken = Environment.GetEnvironmentVariable("FLOWDESK_LIVE_TOKEN")!,
+            MachineName = "LIVE-TEST",
+        }, new ComputerUseAgent(new FakeComputer(), new FakeAgentFactory(new ScriptedChatClient()), new NoAppsLauncher()),
+            new NoAppsLauncher(), searcher: searcher);
+        await host.StartAsync();
+        await Task.Delay(TimeSpan.FromSeconds(seconds));
+        try { Directory.Delete(profile, recursive: true); } catch (IOException) { }
+    }
+
+    private sealed class EachTimeAgentFactory(Func<IChatClient> newModel) : IAgentFactory
+    {
+        public Microsoft.Agents.AI.AIAgent Create(LlmSettings llm, Microsoft.Agents.AI.ChatClientAgentOptions options) =>
+            new Microsoft.Agents.AI.ChatClientAgent(newModel(), options);
     }
 }
