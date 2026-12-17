@@ -184,7 +184,8 @@ Langflow opens on <http://localhost:7860>; sign in with that user name and passw
    model under **Language Model**. It must support tool calls. This is the agent's own model; FlowDesk uses the one
    from the admin page.
 4. If the FlowDesk server isn't on `localhost:2024`, change **Agent URL** in the **A2A Agent (FlowDesk)** node to
-   `http://<server>:<port>/flowdesk/a2a`.
+   `http://<server>:<port>/flowdesk/a2a`, and in the **A2A Agent (FlowDesk web search)** node to
+   `http://<server>:<port>/flowdesk/a2a/search`.
 
 ![The FlowDesk flow in Langflow](docs/images/langflow-flow.png)
 
@@ -236,6 +237,23 @@ Good to know:
   below that.
 * **Any other A2A client works too:** point it at `http://<server>:2024/flowdesk/a2a` with the computer's A2A key in
   the `x-api-key` header. See [integrations/server](integrations/server/README.md#use-it-from-langflow).
+
+### 6. Search the web
+
+The flow's agent has a second tool, `search_the_web`, that searches the web **on the paired computer**, in a hidden
+Edge or Chrome of FlowDesk's own: no search API, no key, nothing to pay for. Ask in the Playground, for example:
+*"What is the latest stable version of Python, and when was it released?"* The agent answers from the pages FlowDesk
+read, with numbered sources and their links.
+
+* It runs beside a desktop task without disturbing it, and it never asks you anything.
+* If a search engine asks to prove FlowDesk is a person, FlowDesk tries once more, then uses the next engine
+  (DuckDuckGo, then Bing, then Wikipedia).
+* The computer needs Microsoft Edge, Google Chrome or Chromium. FlowDesk uses its own browser profile there, never
+  yours, and the searches come from that computer's own internet connection.
+* The model on the admin page writes the answer. Without one, you get the list of results.
+
+Any A2A client can use it: `http://<server>:2024/flowdesk/a2a/search`, with the computer's A2A key. See
+[integrations/server](integrations/server/README.md#web-search).
 
 ## FlowDesk on a Mac
 
@@ -404,6 +422,14 @@ real AT-SPI bus. They need `at-spi2-core` (and `libreoffice-gtk3` for the Calc o
 
 ```bash
 DISPLAY=:99 FLOWDESK_X11_TESTS=1 FLOWDESK_ATSPI_TESTS=1 dbus-run-session -- dotnet test
+```
+
+Web search's browser tests use a real Edge, Chrome or Chromium against local pages built like the search engines'
+(captcha page included); real search engines are not reached:
+
+```bash
+FLOWDESK_BROWSER_TESTS=1 dotnet test                                                   # the installed Edge or Chrome
+FLOWDESK_BROWSER_TESTS=1 FLOWDESK_BROWSER_PATH=/usr/bin/chromium dotnet test           # or a Chromium program
 ```
 
 `WindowsTextUnchangedTests` compares everything the model reads on Windows with a saved reference, so Mac

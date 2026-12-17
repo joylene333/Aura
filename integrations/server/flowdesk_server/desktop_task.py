@@ -81,15 +81,21 @@ async def start_task(broker: Broker, config: FlowDeskConfig, device_id: str, sta
     request.setdefault("llm", current_llm_settings(config))
     if config.max_steps and "maxSteps" not in request:
         request["maxSteps"] = config.max_steps
-    llm_settings = request["llm"]
-    key_optional = llm_settings.get("provider") == "openai-compatible" and llm_settings.get("endpoint")
-    if problem := llm_settings_problem(llm_settings):
+    if problem := model_problem(request["llm"]):
         await broker.append_event(task_id, {"type": "error", "message": problem})
-    elif not llm_settings.get("apiKey") and not key_optional:
-        await broker.append_event(task_id, {"type": "error", "message":
-            "No model is set up for FlowDesk. Enter one on this server's admin page (/flowdesk/), or set FLOWDESK_LLM_API_KEY."})
     elif not await broker.send_to_device(device_id, {"type": p.START, "task": request}):
         await broker.append_event(task_id, {"type": "error", "message": "The computer went offline before the task could start."})
+
+
+def model_problem(llm_settings: dict) -> str | None:
+    """Why FlowDesk could not use this model (none set up, or set up wrongly), or None."""
+    key_optional = llm_settings.get("provider") == "openai-compatible" and llm_settings.get("endpoint")
+    if problem := llm_settings_problem(llm_settings):
+        return problem
+    if not llm_settings.get("apiKey") and not key_optional:
+        return ("No model is set up for FlowDesk. Enter one on this server's admin page (/flowdesk/), "
+                "or set FLOWDESK_LLM_API_KEY.")
+    return None
 
 
 def lost_task(status: dict | None, task_id: str, dispatched_at: float | None) -> bool:

@@ -111,4 +111,7 @@ public sealed class AgentStatus
 
     /// <summary>The kind of computer: "windows" or "macos" (empty from versions before Mac support, which ran on Windows only).</summary>
     public string Platform { get; init; } = "";
+
+    /// <summary>What it can do besides tasks (<see cref="AgentSocketProtocol.Features"/>); empty from older versions.</summary>
+    public IReadOnlyList<string> Features { get; init; } = [];
 }

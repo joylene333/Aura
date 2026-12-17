@@ -14,6 +14,8 @@ Routes
 - POST/DELETE /flowdesk/devices/{id}/a2a-key  Create (or replace) / delete the key A2A clients use for it (admin token)
 - GET  /flowdesk/a2a/.well-known/agent-card.json  The A2A agent card
 - POST /flowdesk/a2a                       A2A (JSON-RPC), with a computer's A2A key: see a2a.py
+- GET  /flowdesk/a2a/search/.well-known/agent-card.json  The web search agent's card
+- POST /flowdesk/a2a/search                A web search on that computer (A2A, same key): see search.py
 - PUT /flowdesk/devices/{id}/applications  Names people use for its applications, or program paths (admin token)
 - GET/PUT/DELETE /flowdesk/llm             The model FlowDesk uses, never the key (admin token)
 - WS /aura/ws, GET /aura/                  The addresses from before the rename to FlowDesk, still served
@@ -39,6 +41,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import protocol as p
 from .a2a import routes as a2a_routes
+from .search import handle_search_result, routes as search_routes
 from .taskpage import routes as task_page_routes
 from .broker import get_broker
 from .config import get_config
@@ -123,6 +126,10 @@ async def handle_device_message(device: Device, machine: str, message: dict) -> 
         previous = None if kind == p.HELLO else (await broker.list_statuses()).get(device.id)
         status["connectedAt"] = (previous or {}).get("connectedAt") or time.time()
         await broker.set_status(device.id, status)
+        return
+
+    if kind == p.SEARCH_RESULT:
+        await handle_search_result(device, message)
         return
 
     payload_key = {p.PROGRESS: "progress", p.INPUT_REQUEST: "request", p.RESULT: "result"}.get(kind)
@@ -354,6 +361,7 @@ routes = [
     Route("/flowdesk/devices/{device_id:str}/a2a-key", create_a2a_key, methods=["POST"]),
     Route("/flowdesk/devices/{device_id:str}/a2a-key", delete_a2a_key, methods=["DELETE"]),
     *a2a_routes,
+    *search_routes,
     *task_page_routes,
     # The addresses from before the product was renamed FlowDesk: computers not yet updated still
     # connect to /aura/ws, and old bookmarks of the admin page are sent on.

@@ -31,11 +31,20 @@ public static class AgentSocketProtocol
         public const string Progress = "task.progress";
         public const string InputRequest = "task.input_request";
         public const string Result = "task.result";
+        public const string SearchResult = "search.result";
 
         // server -> FlowDesk
         public const string Start = "task.start";
         public const string Cancel = "task.cancel";
         public const string Reply = "task.reply";
+        public const string SearchStart = "search.start";
+    }
+
+    /// <summary>What a FlowDesk can do besides running tasks, listed in <see cref="AgentStatus.Features"/>.</summary>
+    public static class Features
+    {
+        /// <summary>It answers <see cref="MessageTypes.SearchStart"/>.</summary>
+        public const string WebSearch = "webSearch";
     }
 
     public static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
@@ -70,4 +79,10 @@ public sealed class SocketMessage
     public UserInputRequest? Request { get; init; }
     public UserInputReply? Reply { get; init; }
     public TaskResult? Result { get; init; }
+
+    /// <summary>For search.start.</summary>
+    public WebSearchRequest? Search { get; init; }
+
+    /// <summary>For search.result.</summary>
+    public WebSearchResult? SearchResult { get; init; }
 }

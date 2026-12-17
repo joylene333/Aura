@@ -4,6 +4,7 @@ using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading.Channels;
 using FlowDesk.Agent.Logging;
+using FlowDesk.Agent.Search;
 using FlowDesk.Contracts;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -58,8 +59,13 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
     private ClientWebSocket? _socket;
     private readonly IDisposable _tokenSecret;
 
-    public SocketAgentHost(SocketAgentHostOptions options, ComputerUseAgent agent, IApplicationLauncher launcher, ILogger<SocketAgentHost>? logger = null)
+    private readonly WebSearcher? _searcher;
+
+    /// <param name="searcher">Answers web searches the server sends, beside any task; null when this FlowDesk does not search.</param>
+    public SocketAgentHost(SocketAgentHostOptions options, ComputerUseAgent agent, IApplicationLauncher launcher, ILogger<SocketAgentHost>? logger = null,
+        WebSearcher? searcher = null)
     {
+        _searcher = searcher;
         _options = options;
         _agent = agent;
         _launcher = launcher;
@@ -270,6 +276,10 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
                     }
                 }
                 break;
+            case AgentSocketProtocol.MessageTypes.SearchStart when frame.Search is not null:
+                // Its own lane: a search uses FlowDesk's hidden browser, not the screen, so it runs beside a task.
+                _ = Task.Run(() => RunSearchAsync(frame.Search));
+                break;
             case AgentSocketProtocol.MessageTypes.Reply when frame.Reply is not null:
                 if (_pending.TryGetValue(frame.Reply.RequestId, out var pending) && pending.Request.TaskId == frame.Reply.TaskId)
                 {
@@ -423,6 +433,31 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
         }
     }
 
+    private async Task RunSearchAsync(WebSearchRequest request)
+    {
+        WebSearchResult result;
+        if (_searcher is null)
+        {
+            result = new WebSearchResult
+            {
+                SearchId = request.SearchId, Outcome = WebSearchOutcome.Failed,
+                Answer = "Web search is not available in FlowDesk on this computer.",
+            };
+        }
+        else
+        {
+            try
+            {
+                result = await _searcher.SearchAsync(request, _lifetime.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return; // FlowDesk is closing
+            }
+        }
+        Enqueue(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.SearchResult, SearchResult = result });
+    }
+
     private void SendStatus() => Enqueue(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.Status, Status = BuildStatus() });
 
     private AgentStatus BuildStatus()
@@ -439,6 +474,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
             InstalledApplications = _launcher.Installed().Select(a => a.Name).Take(1000).ToList(),
             OnlyListedApplications = _launcher.OnlyListed,
             Platform = OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : "other",
+            Features = _searcher is null ? [] : [AgentSocketProtocol.Features.WebSearch],
         };
     }
 

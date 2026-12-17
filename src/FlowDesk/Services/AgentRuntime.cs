@@ -1,5 +1,6 @@
 using FlowDesk.Agent;
 using FlowDesk.Agent.Hosting;
+using FlowDesk.Agent.Search;
 using FlowDesk.Agent.Linux;
 using FlowDesk.Agent.MacOS;
 using FlowDesk.Agent.Windows;
@@ -23,6 +24,11 @@ public sealed class AgentRuntime : IAsyncDisposable
     private readonly IUiAutomation? _uiAutomation;
     private readonly IFocusReader? _focusReader;
     private readonly bool _linuxDesktop;
+
+    // Web searches, in FlowDesk's own hidden browser (the installed Edge or Chrome); kept across reconnections, so its
+    // recent answers and its open browser survive a change of settings.
+    private PlaywrightBrowser? _browser;
+    private WebSearcher? _searcher;
 
     /// <summary>Where task recordings go when "Record each task" is on.</summary>
     public static string RecordingsDirectory { get; } =
@@ -135,7 +141,7 @@ public sealed class AgentRuntime : IAsyncDisposable
         {
             ServerUrl = serverUrl,
             DeviceToken = settings.DeviceToken,
-        }, agent, launcher, _loggers.CreateLogger<SocketAgentHost>());
+        }, agent, launcher, _loggers.CreateLogger<SocketAgentHost>(), Searcher());
         socketHost.WaitingForUser += r => WaitingForUser?.Invoke(r);
         _host = socketHost;
 
@@ -174,5 +180,15 @@ public sealed class AgentRuntime : IAsyncDisposable
         _overlay = null;
     }
 
-    public ValueTask DisposeAsync() => new(StopAsync());
+    private WebSearcher Searcher()
+    {
+        _browser ??= new PlaywrightBrowser(logger: _loggers.CreateLogger<PlaywrightBrowser>());
+        return _searcher ??= new WebSearcher(_browser, new AgentFactory(), logger: _loggers.CreateLogger<WebSearcher>());
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync();
+        if (_browser is not null) await _browser.DisposeAsync();
+    }
 }

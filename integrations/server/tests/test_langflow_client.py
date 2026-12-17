@@ -89,7 +89,7 @@ async def test_the_shipped_flows_a2a_agent_reaches_flowdesk(store, broker, serve
     from urllib.parse import urlsplit
 
     flow = json.loads(FLOW.read_text())
-    [node] = [n["data"]["node"] for n in flow["data"]["nodes"] if n["data"]["type"] == "A2AAgent"]
+    [node] = [n["data"]["node"] for n in flow["data"]["nodes"] if n["id"] == "A2AAgent-FlwDk"]
     t = node["template"]
     device, _ = store.pair("Front desk")
     _, key = store.create_a2a_key(device.id)
@@ -106,3 +106,30 @@ async def test_the_shipped_flows_a2a_agent_reaches_flowdesk(store, broker, serve
     component.set_attributes({"input_value": "yes"})
     done = await asyncio.wait_for(component.send_to_agent(), 30)
     assert "FlowDesk finished the task on Front desk." in str(getattr(done, "text", done))
+
+
+async def test_the_shipped_flows_web_search_tool_reaches_flowdesk(store, broker, server_url):
+    """The flow's second A2A Agent (web search), run as Langflow runs it: FlowDesk's answer is the tool's reply."""
+    import json
+    from urllib.parse import urlsplit
+
+    from test_search import ANSWER, SearchingFlowDesk
+
+    flow = json.loads(FLOW.read_text())
+    [node] = [n["data"]["node"] for n in flow["data"]["nodes"] if n["id"] == "A2AAgent-WbSrc"]
+    t = node["template"]
+    device, _ = store.pair("Front desk")
+    _, key = store.create_a2a_key(device.id)
+    flowdesk = SearchingFlowDesk(broker, device)
+    await flowdesk.connect()
+
+    component = lfx_a2a.A2AAgentComponent()
+    url = urlsplit(server_url)._replace(path=urlsplit(t["agent_url"]["value"]).path).geturl()
+    component.set_attributes({"mode": t["mode"]["value"], "agent_url": url, "api_key": key,
+                              "timeout": t["timeout"]["value"], "input_value": "Who designed the Eiffel Tower?"})
+    answer = await asyncio.wait_for(component.send_to_agent(), 30)
+    assert str(getattr(answer, "text", answer)).strip() == ANSWER
+    assert flowdesk.searches[0]["query"] == "Who designed the Eiffel Tower?"
+
+    # The card URL works as the Agent URL too.
+    assert (await asyncio.wait_for(langflow(url + "/.well-known/agent-card.json", key, "Eiffel Tower"), 30)).strip() == ANSWER
