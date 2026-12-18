@@ -26,6 +26,8 @@ public sealed class LinuxUiAutomation(LinuxFocusReader reader) : IUiAutomation
 
     public UiActionResult SelectOption(int controlId, string option) =>
         reader.Act(controlId, ActionTimeout, (e, c) => LinuxFocusReader.Choose(e, c, option));
+
+    public bool? ShowsWebPage(TimeSpan timeout) => reader.ShowsWebPage(timeout);
 }
 
 public sealed partial class LinuxFocusReader
@@ -88,6 +90,72 @@ public sealed partial class LinuxFocusReader
         }
         if (pid <= 0) return null;
         return OnThread<UiSnapshot>(() => ReadControls(pid, monitor, title), timeout);
+    }
+
+    /// <summary>The most elements looked at to find a page: it sits a few levels under the window, past the toolbars.</summary>
+    private const int MaxVisitedForPage = 500;
+
+    /// <summary>Pages in Chromium-based browsers, Firefox, Epiphany and web views are "document web" elements.</summary>
+    internal bool? ShowsWebPage(TimeSpan timeout)
+    {
+        int pid;
+        X11Rect monitor;
+        try
+        {
+            (pid, monitor) = X11.Shared.Run(x =>
+            {
+                var active = x.ActiveWindow();
+                return (active == 0 ? 0 : x.ProcessOf(active), x.PrimaryMonitor());
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not find the active window");
+            return null;
+        }
+        if (pid <= 0) return null;
+        return OnThread(() => FindWebPage(pid, monitor), timeout)?.Value;
+    }
+
+    private static System.Runtime.CompilerServices.StrongBox<bool>? FindWebPage(int pid, X11Rect monitor)
+    {
+        var window = ActiveWindowOf(pid);
+        if (window == IntPtr.Zero) return null;
+        var queue = new Queue<(IntPtr Element, int Depth)>();
+        queue.Enqueue((window, 0));
+        var visited = 0;
+        try
+        {
+            if (Bounds(window, monitor) is not { } frame) return null;
+            while (queue.Count > 0 && visited++ < MaxVisitedForPage)
+            {
+                var (element, depth) = queue.Dequeue();
+                try
+                {
+                    var role = atspi_accessible_get_role(element, out var error);
+                    if (Failed(error)) continue;
+                    if (role == RoleDocumentWeb)
+                    {
+                        if (Bounds(element, monitor) is { } page && WebPageWindows.Fills(page, frame)) return new(true);
+                        continue;
+                    }
+                    if (depth >= 16) continue;
+                    var count = Math.Min(atspi_accessible_get_child_count(element, out error), 200);
+                    if (Failed(error)) continue;
+                    for (var i = 0; i < count; i++)
+                    {
+                        var child = atspi_accessible_get_child_at_index(element, i, out error);
+                        if (!Failed(error) && child != IntPtr.Zero) queue.Enqueue((child, depth + 1));
+                    }
+                }
+                finally { g_object_unref(element); }
+            }
+            return new(false);
+        }
+        finally
+        {
+            foreach (var (element, _) in queue) g_object_unref(element);
+        }
     }
 
     internal UiActionResult Act(int controlId, TimeSpan timeout, Func<IntPtr, UiControl, UiActionResult> action)

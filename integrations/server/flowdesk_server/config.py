@@ -78,6 +78,9 @@ class FlowDeskConfig:
     # What FlowDesk draws on the screenshots it sends to the model (FLOWDESK_SCREEN_MARKS): off, controls or grid.
     # Empty leaves it to FlowDesk (controls).
     screen_marks: str = ""
+    # How FlowDesk works on web pages (FLOWDESK_WEB_PAGES): controls (their control list) or pixels (the screenshot and
+    # the page's text only). Empty leaves it to FlowDesk (controls).
+    web_pages: str = ""
     # The most steps a task may take (FLOWDESK_MAX_STEPS, 1 to 500). None leaves it to FlowDesk (60).
     max_steps: int | None = None
 
@@ -111,6 +114,7 @@ class FlowDeskConfig:
             llm_api_key=env("LLM_API_KEY") or os.getenv(_API_KEY_FALLBACKS.get(provider, ""), ""),
             llm_endpoint=endpoint,
             screen_marks=_screen_marks(),
+            web_pages=_web_pages(),
             max_steps=_max_steps(),
         )
 
@@ -126,6 +130,8 @@ class FlowDeskConfig:
             settings["endpoint"] = self.llm_endpoint
         if self.screen_marks:
             settings["screenMarks"] = self.screen_marks
+        if self.web_pages:
+            settings["webPages"] = self.web_pages
         return settings
 
 
@@ -137,6 +143,18 @@ def _screen_marks() -> str:
     value = env("SCREEN_MARKS").strip().lower()
     if value and value not in SCREEN_MARKS:
         logger.warning("FLOWDESK_SCREEN_MARKS must be one of %s; leaving it to FlowDesk (controls).", ", ".join(SCREEN_MARKS))
+        return ""
+    return value
+
+
+WEB_PAGES = ("controls", "pixels")
+"""How FlowDesk may work on web pages; the first is FlowDesk's default."""
+
+
+def _web_pages() -> str:
+    value = env("WEB_PAGES").strip().lower()
+    if value and value not in WEB_PAGES:
+        logger.warning("FLOWDESK_WEB_PAGES must be one of %s; leaving it to FlowDesk (controls).", ", ".join(WEB_PAGES))
         return ""
     return value
 

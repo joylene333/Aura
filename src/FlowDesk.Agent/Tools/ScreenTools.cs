@@ -279,11 +279,23 @@ internal sealed partial class ComputerTools
     }
 
     /// <summary>How the screen's text, given with a screenshot, starts: earlier copies are removed from the conversation.</summary>
-    internal const string ScreenTextPrefix = "Text on the screen (this window lists no controls";
+    internal const string ScreenTextPrefix = "Text on the screen (";
+
+    /// <summary>The window in front shows a web page, worked from the screenshot (<see cref="WebPagesByPixels"/>).</summary>
+    internal bool OnWebPage { get; set; }
+
+    /// <summary>Web pages get their text instead of a control list (<see cref="FlowDesk.Contracts.WebPageModes.Pixels"/>).</summary>
+    public bool WebPagesByPixels { get; init; }
+
+    /// <summary>Said with a web page's screenshot when its text could not be read.</summary>
+    internal const string WebPageWithoutText = ScreenTextPrefix + "a web page: no control list is given for it) could not be read. " +
+                                               "Aim by the screenshot, and zoom in on small things before clicking them.";
 
     private string? Targets(IReadOnlyList<TextLine> lines) => lines.Count == 0
         ? null
-        : FormatLines(lines, "the screen (this window lists no controls, so FlowDesk read its text to help you aim)", 60, 2500);
+        : FormatLines(lines, OnWebPage
+            ? "the screen (a web page: no control list is given for it, so FlowDesk read its text to help you aim)"
+            : "the screen (this window lists no controls, so FlowDesk read its text to help you aim)", 60, 2500);
 
     // ---- waiting on the screen -----------------------------------------------------------------------
 

@@ -76,6 +76,22 @@ public interface IUiAutomation
 
     /// <summary>Chooses an entry of a drop-down or list by its text.</summary>
     UiActionResult SelectOption(int controlId, string option);
+
+    /// <summary>
+    /// Whether the foreground window shows a web page: a browser's or web view's page fills most of it. A quick look
+    /// for the page only, not a control list. Null when it cannot be told.
+    /// </summary>
+    bool? ShowsWebPage(TimeSpan timeout) => null;
+}
+
+/// <summary>What counts as a window showing a web page, the same on every platform.</summary>
+public static class WebPageWindows
+{
+    /// <summary>The page must cover this share of the window: a small web view inside an application does not count.</summary>
+    public const double MinShare = 0.4;
+
+    public static bool Fills(ScreenRect page, ScreenRect window) =>
+        !page.IsEmpty && !window.IsEmpty && (double)page.Width * page.Height >= MinShare * window.Width * window.Height;
 }
 
 /// <summary>

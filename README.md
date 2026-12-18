@@ -41,6 +41,9 @@ person would, using a computer-use agent built on
   Temporary provider errors (rate limits, overload, dropped connections) are retried, by FlowDesk alone and
   never behind its back: a slow local model is waited for (up to 10 minutes a call) rather than sent the same
   call again.
+* **Web pages by pixels, if your model prefers.** On the admin page, "On web pages" can be set to Pixels: on a
+  web page FlowDesk then gives the model the screenshot and the page's text (as places to click) instead of the
+  page's control list, which is often incomplete on web pages. Other windows keep their control list.
 * **Quick at forms, and checks what it typed.** FlowDesk fills the fields of a form in one step, reads each value
   back from the field and retypes one that lost characters, checks the task's data for missing values while it
   starts, and skips its final check once every entry read back right and the save was seen. Each result says where

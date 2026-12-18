@@ -107,8 +107,34 @@ public sealed class LlmSettings
     /// </summary>
     public string? ScreenMarks { get; init; }
 
+    /// <summary>
+    /// How FlowDesk works on web pages (a window showing a page, in any browser or app made of web pages): one of
+    /// <see cref="WebPageModes"/>. A page's controls are often unnamed or missing, and some models do better aiming at
+    /// the screenshot, so it belongs with the model. Default <see cref="WebPageModes.Controls"/>.
+    /// </summary>
+    public string? WebPages { get; init; }
+
     /// <summary>Hides the key when the object is logged.</summary>
     public override string ToString() => $"{Provider}:{Model}";
+}
+
+/// <summary>How FlowDesk works on web pages (<see cref="LlmSettings.WebPages"/>).</summary>
+public static class WebPageModes
+{
+    /// <summary>As in any other window: the page's control list, with the screenshot.</summary>
+    public const string Controls = "controls";
+
+    /// <summary>
+    /// The screenshot and the page's text (read by OCR, as places to aim at), without the control list. What was typed
+    /// is still read back from the focused field.
+    /// </summary>
+    public const string Pixels = "pixels";
+
+    public static readonly IReadOnlyList<string> All = [Controls, Pixels];
+
+    /// <summary>The mode to use for a setting: an unknown or empty one means <see cref="Controls"/>.</summary>
+    public static string Normalize(string? mode) =>
+        All.FirstOrDefault(m => m.Equals(mode?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? Controls;
 }
 
 /// <summary>What FlowDesk draws on the model's screenshots (<see cref="LlmSettings.ScreenMarks"/>).</summary>

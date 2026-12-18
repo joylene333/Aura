@@ -209,6 +209,8 @@ public sealed class ComputerUseAgent(
                 _options.UseControlList ? uiAutomation : null, windowGuard, apps, CaptureScreen, _focus)
             {
                 Marks = ScreenMarkModes.Normalize(request.Llm.ScreenMarks),
+                WebPagesByPixels = WebPageModes.Normalize(request.Llm.WebPages) == WebPageModes.Pixels &&
+                                   _options.UseControlList && uiAutomation is not null,
                 Times = times,
                 Text = _text,
                 Vision = VisionFor(request),
@@ -235,7 +237,8 @@ public sealed class ComputerUseAgent(
                         screenText: tools.Text is not null,
                         lookUp: tools.LookUp is not null,
                         vision: tools.Vision is not null,
-                        displays: displays.Count),
+                        displays: displays.Count,
+                        webPagesByPixels: tools.WebPagesByPixels),
                     Tools = tools.Create(),
                     // One action per turn: the model must see the result before acting again.
                     AllowMultipleToolCalls = false,
@@ -531,9 +534,14 @@ public sealed class ComputerUseAgent(
 
         // The control list and the focused field are read at the same time as the screenshot is recorded and encoded:
         // each can take a while in a busy application, and none waits for the others.
+        // With web pages worked by pixels, a page gets no control list: a quick look tells whether one is in front.
+        var webPageSeen = tools.WebPagesByPixels
+            ? Task.Run(() => uiAutomation!.ShowsWebPage(_options.ControlListTimeout) == true)
+            : Task.FromResult(false);
         var controlsRead = _options.UseControlList && uiAutomation is not null
             ? Task.Run(() =>
             {
+                if (webPageSeen.GetAwaiter().GetResult()) return null;
                 var read = Stopwatch.StartNew();
                 var snapshot = uiAutomation.Snapshot(_options.ControlListTimeout);
                 if (snapshot is not null)
@@ -571,12 +579,18 @@ public sealed class ComputerUseAgent(
         }
 
         // A window that lists no controls (a game, a picture, a remote desktop) gets its text read, as targets to aim at.
+        tools.OnWebPage = webPageSeen.GetAwaiter().GetResult();
         _fewControlsLastTime = tools.Controls is null || tools.Controls.Controls.Count < _options.FewControls;
         if (_options.ReadScreenText && _fewControlsLastTime &&
             tools.TextTargets(raw, _options.ScreenTextWait, CancellationToken.None) is { } targets)
         {
             contents.Add(new TextContent(targets));
             recording.Event(step, "screen-text", targets);
+        }
+        else if (tools.OnWebPage)
+        {
+            contents.Add(new TextContent(ComputerTools.WebPageWithoutText));
+            recording.Event(step, "screen-text", ComputerTools.WebPageWithoutText);
         }
 
         var focus = focusRead.GetAwaiter().GetResult();
