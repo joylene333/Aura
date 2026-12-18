@@ -18,10 +18,11 @@ async function api(method, path, body) {
 function message(id, text, ok) { $(id).textContent = text; $(id).className = 'msg ' + (ok ? 'ok' : 'bad'); }
 
 function show(signedIn) {
+  document.body.classList.toggle('signed-in', signedIn);
   $('signin').classList.toggle('hidden', signedIn);
-  for (const id of ['model', 'computers', 'signout']) $(id).classList.toggle('hidden', !signedIn);
+  for (const id of ['model', 'vision', 'computers', 'notes', 'signout']) $(id).classList.toggle('hidden', !signedIn);
   clearInterval(refreshTimer);
-  if (signedIn) { loadLlm(); loadComputers(); refreshTimer = setInterval(loadComputers, 5000); }
+  if (signedIn) { loadLlm(); loadVision(); loadComputers(); loadNotes(); refreshTimer = setInterval(loadComputers, 5000); }
 }
 
 async function signIn() {
@@ -91,6 +92,105 @@ $('llmReset').onclick = async () => {
   $('llmEndpoint').value = ''; $('llmModel').value = ''; $('llmNoKey').checked = false;
   message('llmMsg', 'Removed. Tasks use the model from .env.', true);
   loadLlm();
+};
+
+// ---- vision model ----
+
+async function loadVision() {
+  const r = await api('GET', 'llm/vision');
+  if (!r.ok) return;
+  const entered = r.data.entered;
+  const status = $('visionStatus');
+  status.textContent = '';
+  if (entered) {
+    const b = document.createElement('b');
+    b.textContent = `${label(entered.provider)} · ${entered.model}`;
+    status.append('Hard looks use ', b, ` at ${entered.endpoint} (${entered.hasKey ? 'key saved' : 'no key'}).`);
+    $('visionProvider').value = entered.provider;
+    $('visionEndpoint').value = entered.endpoint;
+    $('visionModel').value = entered.model;
+    $('visionNoKey').checked = !entered.hasKey;
+  } else {
+    status.append('None set: the main model does every look.');
+  }
+  $('visionKey').value = '';
+  $('visionKey').placeholder = entered && entered.hasKey ? 'Saved. Leave blank to keep it.' : 'sk-…';
+  $('visionKey').disabled = $('visionNoKey').checked;
+  $('visionReset').disabled = !entered;
+}
+
+$('visionNoKey').onchange = () => { $('visionKey').disabled = $('visionNoKey').checked; if ($('visionNoKey').checked) $('visionKey').value = ''; };
+
+$('visionSave').onclick = async () => {
+  const noKey = $('visionNoKey').checked;
+  const r = await api('PUT', 'llm/vision', {
+    provider: $('visionProvider').value, endpoint: $('visionEndpoint').value, model: $('visionModel').value,
+    apiKey: noKey ? '' : $('visionKey').value, keepKey: !noKey,
+  });
+  $('visionKey').value = '';
+  if (!r.ok) { message('visionMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
+  message('visionMsg', 'Saved. The next desktop task can use it for hard looks.', true);
+  loadVision();
+};
+
+$('visionReset').onclick = async () => {
+  await api('DELETE', 'llm/vision');
+  $('visionEndpoint').value = ''; $('visionModel').value = ''; $('visionNoKey').checked = false;
+  message('visionMsg', 'Removed. The main model does every look.', true);
+  loadVision();
+};
+
+// ---- tips about applications ----
+
+async function loadNotes() {
+  const r = await api('GET', 'notes');
+  if (!r.ok) return;
+  const body = $('noteRows');
+  body.innerHTML = '';
+  // Tips waiting for approval first.
+  const notes = r.data.slice().sort((a, b) => (a.approved - b.approved) || a.application.localeCompare(b.application));
+  const waiting = notes.filter(n => !n.approved).length;
+  $('navTips').textContent = String(waiting);
+  $('navTips').classList.toggle('hidden', waiting === 0);
+  if (!notes.length) { body.innerHTML = '<tr><td colspan="4" class="hint">No tips yet.</td></tr>'; return; }
+  for (const n of notes) {
+    const tr = document.createElement('tr');
+    const app = document.createElement('input'); app.value = n.application; app.maxLength = 80;
+    const text = document.createElement('input'); text.value = n.note; text.maxLength = 300;
+    const status = document.createElement('td');
+    const badge = document.createElement('span');
+    badge.className = 'badge ' + (n.approved ? 'ok' : 'wait');
+    badge.textContent = n.approved ? 'Approved' : 'Waiting for approval';
+    status.appendChild(badge);
+    if (!n.approved) status.append(` learned${n.computer ? ' on ' + n.computer : ''}`);
+    const tdApp = document.createElement('td'); tdApp.appendChild(app);
+    const tdText = document.createElement('td'); tdText.appendChild(text);
+    const actions = document.createElement('td');
+    const save = document.createElement('button');
+    save.textContent = n.approved ? 'Save' : 'Approve';
+    save.onclick = async () => {
+      const u = await api('PUT', `notes/${encodeURIComponent(n.id)}`, { application: app.value, note: text.value, approved: true });
+      if (!u.ok) { message('noteMsg', (u.data && u.data.error) || `Error ${u.status}`, false); return; }
+      message('noteMsg', n.approved ? 'Saved.' : 'Approved: new tasks get this tip.', true);
+      loadNotes();
+    };
+    actions.appendChild(save);
+    const del = document.createElement('button');
+    del.className = 'danger'; del.textContent = 'Delete';
+    del.style.marginLeft = '6px';
+    del.onclick = async () => { await api('DELETE', `notes/${encodeURIComponent(n.id)}`); loadNotes(); };
+    actions.appendChild(del);
+    tr.append(tdApp, tdText, status, actions);
+    body.appendChild(tr);
+  }
+}
+
+$('noteAdd').onclick = async () => {
+  const r = await api('POST', 'notes', { application: $('noteApp').value, note: $('noteText').value });
+  if (!r.ok) { message('noteMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
+  $('noteApp').value = ''; $('noteText').value = '';
+  message('noteMsg', 'Added. New tasks get this tip.', true);
+  loadNotes();
 };
 
 // ---- computers ----
@@ -163,6 +263,9 @@ async function loadComputers() {
     td.appendChild(btn); tr.appendChild(td);
     return tr;
   });
+  $('statPaired').textContent = String(r.data.length);
+  $('statOnline').textContent = String(r.data.filter(d => d.online).length);
+  $('navPcs').textContent = String(r.data.length);
   const body = $('pcs');
   body.innerHTML = '';
   if (rows.length) rows.forEach(tr => body.appendChild(tr));
@@ -271,3 +374,14 @@ $('copyKey').onclick = async () => {
 if (token) signIn(); else api('GET', 'llm').then(r => {
   if (r.status === 404 && r.data && r.data.error) { $('signinHint').textContent = r.data.error; $('signinBtn').disabled = true; }
 });
+
+// The side bar marks the section in view.
+const sections = ['model', 'vision', 'computers', 'notes'];
+const links = [...document.querySelectorAll('#nav a')];
+function markSection() {
+  let current = sections[0];
+  for (const id of sections) if ($(id).getBoundingClientRect().top < 140) current = id;
+  if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 4) current = sections[sections.length - 1];
+  for (const a of links) a.classList.toggle('on', a.getAttribute('href') === '#' + current);
+}
+window.addEventListener('scroll', markSection, { passive: true });

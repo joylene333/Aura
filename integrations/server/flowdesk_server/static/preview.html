@@ -4,24 +4,32 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
   <title>Langflow + FlowDesk preview</title>
   <style>
-    :root { --accent: #512BD4; --line: #e3e0ee; --bg: #f7f6fb; }
-    @media (prefers-color-scheme: dark) { :root { --line: #34313f; --bg: #16151b; } }
+    :root { --accent: #5b3fe0; --accent-2: #512BD4; --line: #e5e7ef; --bg: #f5f6fa; --grip: #b9bdcc; }
+    @media (prefers-color-scheme: dark) { :root { --accent: #8a74ff; --line: #262838; --bg: #0c0d13; --grip: #4a4e63; } }
     * { box-sizing: border-box; }
     html, body { height: 100%; }
-    body { margin: 0; display: flex; background: var(--bg); font: 14px/1.4 system-ui, "Segoe UI", sans-serif; overflow: hidden; }
+    body { margin: 0; display: flex; background: var(--bg); font: 13.5px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+           overflow: hidden; }
     iframe { border: 0; display: block; height: 100%; }
     #langflow { flex: 1; min-width: 0; }
-    #bar { flex: none; width: 10px; cursor: col-resize; background: var(--line); position: relative; touch-action: none; }
+    #bar { flex: none; width: 8px; cursor: col-resize; background: var(--line); position: relative; touch-action: none;
+           box-shadow: -1px 0 0 rgba(0, 0, 0, .03), 1px 0 0 rgba(0, 0, 0, .03); transition: background .15s; }
+    #bar::after { content: ""; position: absolute; left: 3px; top: calc(50% + 34px); width: 2px; height: 28px; border-radius: 2px;
+                  background: var(--grip); }
     #bar:hover, #bar:focus-visible, body.dragging #bar { background: var(--accent); outline: none; }
-    #hide, #show { position: absolute; border: 0; border-radius: 6px; background: var(--accent); color: #fff;
-                   font: inherit; cursor: pointer; }
-    #hide { top: 50%; left: -7px; width: 24px; height: 48px; transform: translateY(-50%); }
-    #side { flex: none; width: 40%; min-width: 0; }
+    #bar:hover::after, body.dragging #bar::after { background: rgba(255, 255, 255, .7); }
+    #hide, #show { position: absolute; border: 0; background: linear-gradient(135deg, #6a46f0, var(--accent-2)); color: #fff;
+                   font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 4px 14px rgba(81, 43, 212, .35); }
+    #hide { top: 50%; left: -8px; width: 24px; height: 48px; border-radius: 8px; transform: translateY(-50%); font-size: 16px; }
+    #hide:focus-visible, #show:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+    #side { flex: none; width: 40%; min-width: 0; box-shadow: -8px 0 24px rgba(16, 20, 40, .06); }
     #preview { width: 100%; }
-    #show { display: none; right: 0; top: 50%; transform: translateY(-50%); padding: 10px 6px; border-radius: 6px 0 0 6px;
-            writing-mode: vertical-rl; }
+    #show { display: none; right: 0; top: 50%; transform: translateY(-50%); padding: 14px 8px; border-radius: 10px 0 0 10px;
+            writing-mode: vertical-rl; letter-spacing: .02em; }
+    #show:hover, #hide:hover { filter: brightness(1.08); }
     body.collapsed #bar, body.collapsed #side { display: none; }
     body.collapsed #show { display: block; }
     body.dragging iframe { pointer-events: none; }  /* the frames would swallow the drag */
