@@ -271,6 +271,24 @@ The image size, and so its cost in tokens, does not change. A line after the scr
 are FlowDesk's, not part of the screen. The boxes follow the control list on Windows, a Mac and Linux; the grid works
 everywhere.
 
+### Web pages by pixels
+
+A web page's control list is often poor: elements built from plain page parts have no type or name, labels are
+not linked to their fields, and a long page lists hundreds of links next to the browser's own buttons. Some models
+do better without it. `LlmSettings.WebPages` (the admin page's "On web pages", or `FLOWDESK_WEB_PAGES`) chooses:
+
+| Setting | On a web page |
+|---|---|
+| `controls` (default) | As in any other window: the control list, numbered boxes and the control tools. |
+| `pixels` | No control list and no boxes. The page's text is read by OCR with each screenshot and given as places to aim at (only the parts that changed are read again), and the model is told to give fields by x and y. Typing is still read back from the focused field, and a click that missed its field is still noticed. |
+
+Each step FlowDesk asks the window in front whether a web page fills it (`IUiAutomation.ShowsWebPage`): one quick
+look for the page, not a control list. A page is a "Chrome" or "Gecko" document on Windows (Edge, Chrome, Brave,
+Opera, Firefox, WebView2 and Electron apps), an `AXWebArea` on a Mac (Safari, the Chromium browsers, Firefox,
+web views), and a "document web" element on Linux. It must cover at least 40% of the window, so a small web view
+inside a desktop application does not count. Every other window keeps its control list. The control tools stay
+available; on a web page they answer that there is no list.
+
 ### Going round in circles
 
 A model can get stuck doing the same thing: clicking a cell that is already selected, again and again, instead of

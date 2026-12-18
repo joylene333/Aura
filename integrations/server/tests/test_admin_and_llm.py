@@ -59,7 +59,7 @@ def test_entered_model_replaces_the_environment_and_the_key_is_never_returned():
 
     assert settings.current_llm_settings(get_config()) == {
         "provider": "openai-compatible", "model": "gpt-4.1", "apiKey": "page-entered-key-123",
-        "endpoint": "https://openrouter.ai/api/v1", "screenMarks": "controls"}
+        "endpoint": "https://openrouter.ai/api/v1", "screenMarks": "controls", "webPages": "controls"}
 
     assert client.delete("/flowdesk/llm", headers=ADMIN).status_code == 204
     assert settings.current_llm_settings(get_config())["apiKey"] == "test-api-key"
@@ -166,3 +166,40 @@ def test_screen_marks_and_the_step_limit_can_be_set_in_the_environment(monkeypat
     get_config.cache_clear()
     assert "screenMarks" not in get_config().llm_settings() and get_config().max_steps is None
     assert "FLOWDESK_SCREEN_MARKS must be one of" in caplog.text and "FLOWDESK_MAX_STEPS must be" in caplog.text
+
+
+def test_how_web_pages_are_worked_is_chosen_with_the_model_and_sent_with_each_task():
+    client = TestClient(app)
+    page = client.get("/flowdesk/").text
+    assert 'id="llmWebPages"' in page and 'value="pixels"' in page
+    assert client.get("/flowdesk/llm", headers=ADMIN).json()["environment"]["webPages"] == "controls"
+
+    saved = client.put("/flowdesk/llm", json=body(webPages="pixels"), headers=ADMIN)
+    assert saved.status_code == 200 and saved.json()["webPages"] == "pixels"
+    assert client.get("/flowdesk/llm", headers=ADMIN).json()["entered"]["webPages"] == "pixels"
+    assert settings.current_llm_settings(get_config())["webPages"] == "pixels"
+
+    assert settings.validate(body(), None)[0].web_pages == "controls"
+    assert settings.validate(body(webPages=" Pixels "), None)[0].web_pages == "pixels"
+    refused = client.put("/flowdesk/llm", json=body(webPages="sparkles"), headers=ADMIN)
+    assert refused.status_code == 400 and "controls, pixels" in refused.json()["error"]
+
+
+def test_how_web_pages_are_worked_can_be_set_in_the_environment(monkeypatch, caplog):
+    assert "webPages" not in get_config().llm_settings()
+
+    monkeypatch.setenv("FLOWDESK_WEB_PAGES", "Pixels")
+    get_config.cache_clear()
+    assert get_config().llm_settings()["webPages"] == "pixels"
+
+    monkeypatch.setenv("FLOWDESK_WEB_PAGES", "sparkles")
+    get_config.cache_clear()
+    assert "webPages" not in get_config().llm_settings()
+    assert "FLOWDESK_WEB_PAGES must be one of" in caplog.text
+
+
+def test_the_vision_model_is_not_sent_how_web_pages_are_worked():
+    client = TestClient(app)
+    assert client.put("/flowdesk/llm/vision", json=body(webPages="pixels"), headers=ADMIN).status_code == 200
+    vision = settings.current_vision_settings()
+    assert vision is not None and "webPages" not in vision and "screenMarks" not in vision

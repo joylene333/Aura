@@ -8,6 +8,7 @@ internal static class SystemPrompt
     /// <param name="platform">The kind of computer. The Windows wording is the original; other platforms get their own.</param>
     /// <param name="focusReadback">Each screenshot comes with the control that has the keyboard focus and its value.</param>
     /// <param name="screenText">read_text can read the screen's text (OCR).</param>
+    /// <param name="webPagesByPixels">Web pages get no control list (<see cref="FlowDesk.Contracts.WebPageModes.Pixels"/>).</param>
     /// <param name="lookUp">look_up can search the web from the computer.</param>
     /// <param name="vision">look_closer can ask a second model that sees pictures better.</param>
     /// <param name="displays">How many displays the computer has; show_display moves between them when there are several.</param>
@@ -15,7 +16,7 @@ internal static class SystemPrompt
         bool canAskUser = false, bool approvalRequired = false,
         bool controlTools = false, IReadOnlyList<string>? windowLimit = null, bool completionCheck = false, bool canSwitch = false,
         DesktopPlatform platform = DesktopPlatform.Windows, bool focusReadback = false,
-        bool screenText = false, bool lookUp = false, bool vision = false, int displays = 1)
+        bool screenText = false, bool lookUp = false, bool vision = false, int displays = 1, bool webPagesByPixels = false)
     {
         var mac = platform == DesktopPlatform.MacOS;
         var linux = platform == DesktopPlatform.Linux;
@@ -68,6 +69,14 @@ internal static class SystemPrompt
               - To fill several fields of a form you can see, use fill_form with each field's x and y and its value:
                 one call fills them in order, replaces what each held, and reads each back where it can.
               """;
+
+        if (webPagesByPixels)
+            acting += "\n" + (screenText
+                ? "- On a web page (in a browser or an application made of web pages) you get no control list: aim by the screenshot\n" +
+                  "  and by the text on the screen that comes with it (each line with the position of its centre).\n"
+                : "- On a web page (in a browser or an application made of web pages) you get no control list: aim by the screenshot.\n") +
+                "  Give type_text and fill_form the x and y of each field; what you type is read back from the field. Zoom in on\n" +
+                "  small links, boxes and drop-down entries before clicking them.\n";
 
         var asking = !canAskUser
             ? """

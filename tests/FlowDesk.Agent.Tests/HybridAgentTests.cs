@@ -34,6 +34,16 @@ internal sealed class FakeUiAutomation : IUiAutomation
     public UiActionResult SetChecked(int controlId, bool isChecked) => Do($"check {controlId} {isChecked}");
     public UiActionResult SelectOption(int controlId, string option) => Do($"select {controlId} {option}");
 
+    /// <summary>What the window says when asked whether it shows a web page; null: it cannot tell.</summary>
+    public bool? WebPage { get; set; }
+    public int WebPageLooks { get; private set; }
+
+    public bool? ShowsWebPage(TimeSpan timeout)
+    {
+        WebPageLooks++;
+        return WebPage;
+    }
+
     private UiActionResult Do(string call)
     {
         Calls.Add(call);

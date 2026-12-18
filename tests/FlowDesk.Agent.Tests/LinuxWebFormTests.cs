@@ -197,4 +197,39 @@ public class LinuxWebFormTests(ITestOutputHelper output)
             Close(browser, profile);
         }
     }
+
+    /// <summary>"On web pages: Pixels" asks the window in front whether it shows a page: a browser's page does, an editor does not.</summary>
+    [LinuxBrowserAccessibilityFact]
+    public void A_browser_showing_a_page_counts_as_a_web_page_and_an_editor_does_not()
+    {
+        var reader = LinuxFocusReader.Create();
+        reader.Read(Timeout);
+        var ui = new LinuxUiAutomation(reader);
+        var browser = OpenForm(ui, out var profile, out _);
+        try
+        {
+            var timer = Stopwatch.StartNew();
+            Assert.True(LinuxDesktopTests.WaitFor(() => ui.ShowsWebPage(Timeout), seen => seen == true, seconds: 10) == true);
+            output.WriteLine($"Seen as a web page in {timer.ElapsedMilliseconds} ms");
+
+            using (var editor = LinuxDesktopTests.Start("mousepad", "--disable-server"))
+            {
+                try
+                {
+                    Assert.True(LinuxDesktopTests.WaitFor(() => ui.ShowsWebPage(Timeout), seen => seen == false, seconds: 20) == false,
+                        "The editor in front was taken for a web page.");
+                }
+                finally
+                {
+                    editor.Kill(entireProcessTree: true);
+                }
+            }
+            Assert.True(LinuxDesktopTests.WaitFor(() => ui.ShowsWebPage(Timeout), seen => seen == true, seconds: 10) == true,
+                "The browser was not taken for a web page again once the editor closed.");
+        }
+        finally
+        {
+            Close(browser, profile);
+        }
+    }
 }

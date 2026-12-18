@@ -91,6 +91,44 @@ public sealed class WindowsUiAutomation : IUiAutomation
         return null;
     }
 
+    // ---- is it a web page? -----------------------------------------------------------------------------
+
+    private const int FrameworkId = 30024, DocumentType = 50030;
+
+    public bool? ShowsWebPage(TimeSpan timeout)
+    {
+        var work = Task.Run(FindWebPage);
+        try
+        {
+            if (work.Wait(timeout)) return work.Result;
+            _logger.LogDebug("The active window did not say within {Ms:0} ms whether it shows a web page", timeout.TotalMilliseconds);
+        }
+        catch (AggregateException ex)
+        {
+            _logger.LogDebug(ex.InnerException, "Could not tell whether the active window shows a web page");
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// A page of a Chromium-based browser or web view (Edge, Chrome, Brave, Opera, WebView2 and Electron apps) or of
+    /// Firefox is a document whose framework is "Chrome" or "Gecko"; documents of Word, Notepad and the like are not.
+    /// </summary>
+    private bool? FindWebPage()
+    {
+        if (_automation.Value is not { } automation) return null;
+        var window = GetForegroundWindow();
+        if (window == IntPtr.Zero) return null;
+        var root = automation.ElementFromHandle(window);
+        var condition = automation.CreateAndCondition(
+            automation.CreatePropertyCondition(ControlType, DocumentType),
+            automation.CreateOrCondition(automation.CreatePropertyCondition(FrameworkId, "Chrome"), automation.CreatePropertyCondition(FrameworkId, "Gecko")));
+        if (root.FindFirst(TreeScope.TreeScope_Descendants, condition) is not { } page) return false;
+        return WebPageWindows.Fills(Rect(page.CurrentBoundingRectangle), Rect(root.CurrentBoundingRectangle));
+
+        static ScreenRect Rect(tagRECT r) => new(r.left, r.top, r.right - r.left, r.bottom - r.top);
+    }
+
     private UiSnapshot? Read()
     {
         if (_automation.Value is not { } automation) return null;

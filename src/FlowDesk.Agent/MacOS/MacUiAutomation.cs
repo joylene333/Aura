@@ -41,6 +41,57 @@ public sealed class MacUiAutomation(ILogger<MacUiAutomation>? logger = null) : I
 
     public UiActionResult SelectOption(int controlId, string option) => Act(controlId, (e, c) => Choose(e, c, option));
 
+    public bool? ShowsWebPage(TimeSpan timeout) => Run(FindWebPage, timeout)?.Value;
+
+    /// <summary>The most elements looked at to find a page: it sits a few levels under the window, past the toolbars.</summary>
+    private const int MaxVisitedForPage = 500;
+
+    /// <summary>Pages in Safari, Chromium-based browsers, Firefox and web views are all AXWebArea elements.</summary>
+    private static System.Runtime.CompilerServices.StrongBox<bool>? FindWebPage()
+    {
+        using var system = new CfObject(AXUIElementCreateSystemWide());
+        if (system.IsNull) return null;
+        AXUIElementSetMessagingTimeout(system.Handle, 0.25f);
+        using var app = MacFocusReader.Copy(system.Handle, "AXFocusedApplication");
+        if (app.IsNull || AXUIElementGetPid(app.Handle, out var pid) != AXSuccess) return null;
+        MacWebContent.Enable(pid);
+        using var focusedWindow = MacFocusReader.Copy(app.Handle, "AXFocusedWindow");
+        using var mainWindow = focusedWindow.IsNull ? MacFocusReader.Copy(app.Handle, "AXMainWindow") : default;
+        var window = focusedWindow.IsNull ? mainWindow.Handle : focusedWindow.Handle;
+        if (window == IntPtr.Zero) return null;
+        if (MacFocusReader.Bounds(window) is not { } frame) return null;
+
+        // Breadth first: the page is near the top of the tree, and nothing inside it needs looking at.
+        var queue = new Queue<(IntPtr Element, int Depth)>();
+        queue.Enqueue((CFRetain(window), 0));
+        var visited = 0;
+        try
+        {
+            while (queue.Count > 0 && visited++ < MaxVisitedForPage)
+            {
+                var (element, depth) = queue.Dequeue();
+                try
+                {
+                    if (MacFocusReader.String(element, "AXRole") == "AXWebArea" && MacFocusReader.Bounds(element) is { } page &&
+                        WebPageWindows.Fills(page, frame))
+                        return new(true);
+                    if (depth >= 16) continue;
+                    using var children = MacFocusReader.Copy(element, "AXChildren");
+                    if (!IsType(children.Handle, CFArrayGetTypeID())) continue;
+                    var count = Math.Min(CFArrayGetCount(children.Handle), 200);
+                    for (var i = 0; i < count; i++)
+                        if (CFArrayGetValueAtIndex(children.Handle, i) is var child && child != IntPtr.Zero) queue.Enqueue((CFRetain(child), depth + 1));
+                }
+                finally { CFRelease(element); }
+            }
+            return new(false);
+        }
+        finally
+        {
+            foreach (var (element, _) in queue) CFRelease(element);
+        }
+    }
+
     /// <summary>One call at a time, in the background, given up after the timeout (an application may not answer).</summary>
     private T? Run<T>(Func<T?> work, TimeSpan timeout) where T : class
     {
