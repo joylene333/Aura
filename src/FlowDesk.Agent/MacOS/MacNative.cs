@@ -75,6 +75,7 @@ internal static class MacNative
     [DllImport(ApplicationServices)] public static extern int AXUIElementCopyAttributeValue(IntPtr element, IntPtr attribute, out IntPtr value);
     [DllImport(ApplicationServices)] public static extern int AXUIElementSetAttributeValue(IntPtr element, IntPtr attribute, IntPtr value);
     [DllImport(ApplicationServices)] public static extern int AXUIElementPerformAction(IntPtr element, IntPtr action);
+    [DllImport(ApplicationServices)] public static extern int AXUIElementIsAttributeSettable(IntPtr element, IntPtr attribute, [MarshalAs(UnmanagedType.U1)] out bool settable);
     [DllImport(ApplicationServices)] public static extern int AXUIElementGetPid(IntPtr element, out int pid);
     [DllImport(ApplicationServices)] public static extern int AXUIElementSetMessagingTimeout(IntPtr element, float seconds);
     [DllImport(ApplicationServices)] public static extern nuint AXValueGetTypeID();
@@ -162,6 +163,31 @@ internal static class MacNative
     {
         using var name = new CfString(key);
         return CFDictionaryGetValue(dictionary, name.Handle);
+    }
+}
+
+/// <summary>
+/// Asks an application to describe its web content to the Accessibility API. Chromium browsers (Chrome, Edge, Brave,
+/// Opera, Vivaldi) and Electron apps leave a page's fields out until a screen reader asks, and they read
+/// AXManualAccessibility as that request; other applications ignore it. Asked once per process.
+/// </summary>
+[SupportedOSPlatform("macos")]
+internal static class MacWebContent
+{
+    private static readonly HashSet<int> Asked = [];
+    private static readonly Lock Gate = new();
+
+    public static void Enable(int pid)
+    {
+        if (pid <= 0) return;
+        lock (Gate)
+        {
+            if (!Asked.Add(pid)) return;
+        }
+        using var app = new CfObject(MacNative.AXUIElementCreateApplication(pid));
+        if (app.IsNull) return;
+        using var name = new CfString("AXManualAccessibility");
+        MacNative.AXUIElementSetAttributeValue(app.Handle, name.Handle, MacNative.CFBoolean(true));
     }
 }
 

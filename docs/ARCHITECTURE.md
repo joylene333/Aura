@@ -108,9 +108,10 @@ the most reliable layer available, observe, and check the result before calling 
 ### Controls first, the screen last
 
 Each observation the model gets has three parts: the screenshot, the list of controls in the active
-window, and its own plan. The control list comes from **Windows UI Automation**, the accessibility tree
-that screen readers use (`WindowsUiAutomation`). Each listed control has a number, type, name, value,
-state and position:
+window, and its own plan. The control list comes from the accessibility tree that screen readers use:
+**Windows UI Automation** (`WindowsUiAutomation`), the Mac's **Accessibility API** (`MacUiAutomation`) and
+**AT-SPI** on Linux (`LinuxUiAutomation`). Each listed control has a number, type, name, value, state and
+position:
 
 ```
 Controls in the active window "Customers - ERP". Use these numbers with set_field, press_control, ...
@@ -152,6 +153,30 @@ told what happened so it can check the result on the next screenshot. Applicatio
 at all (some custom-drawn or Citrix-published ones) get no list, and the model works from the screenshot
 alone, as before.
 
+
+### Web pages and forms
+
+A browser describes the page it shows to the same accessibility tree, so a web form's fields are in the control list
+like a desktop application's, on all three platforms. Browsers need asking: Chromium browsers (Chrome, Edge, Brave,
+Opera, Vivaldi) and Electron apps on a Mac read `AXManualAccessibility` as the request (`MacWebContent`); on Linux
+they describe a page only while a screen reader runs or when started with `--force-renderer-accessibility`, which
+FlowDesk adds when it starts a program built on Chromium (`ChromiumPrograms`, known by the engine files beside it,
+not by name). A browser that was already running keeps its own setting, and FlowDesk then works from the screenshot.
+Windows' Chromium browsers and Firefox everywhere answer when asked.
+
+* **Fields named by their labels.** Many forms tie a label to its field only by where it is (a table of label and
+  field cells). A field with no name of its own is named by the text just left of it on the same line, or just above
+  it (`UiControlLists.LabelFor`), so `[12] Edit "First Name"` and `[13] Edit "Last Name"` in a two-column form are
+  told apart. Fields and focused controls are kept first when a window has more controls than the list holds.
+* **A click on the label, not the field.** When FlowDesk reads the keyboard focus after its click and finds the page
+  itself (a web document, whose value is the address), the click missed the field: nothing is typed and no Ctrl+A is
+  pressed (it would select the whole page), and the model is told to click inside the box or use the field's number.
+  The same `type_text` call again types to the page, for a game or a shortcut.
+* **Loose arguments.** A model's call is fitted to the tool's schema before it runs (`ToolCalls.Coerce`): a number
+  where text is expected becomes text, "yes" or "true" a boolean, and other names models use (`id`, `text`) the
+  right ones.
+* **The same refusal twice.** A second identical refused call in a row ends the step, so the model looks at a new
+  screenshot instead of sending the same call again and again.
 ### The keyboard focus, read back
 
 After every step FlowDesk also asks the system which control has the keyboard focus and what it holds, and adds one
@@ -243,8 +268,8 @@ with marks and others worse:
 | `off` | Nothing. |
 
 The image size, and so its cost in tokens, does not change. A line after the screenshot tells the model the marks
-are FlowDesk's, not part of the screen. The control list comes from Windows UI Automation, so on a Mac and on Linux
-the boxes appear once those platforms have a control list too; the grid works everywhere.
+are FlowDesk's, not part of the screen. The boxes follow the control list on Windows, a Mac and Linux; the grid works
+everywhere.
 
 ### Going round in circles
 
@@ -278,9 +303,11 @@ and less to read per step. FlowDesk also trims its own waits.
 
 * **A whole form in one step.** `fill_form` takes the fields of the form on screen, each by its number in the
   control list (set directly) or by the point to click in it, and fills them in order: click, select all, type,
-  read back. A form of eight fields is one step instead of eight or sixteen. Every field is checked before any is
-  filled, so a mistake in the call changes nothing; values with a tab or line break are refused (they would move on
-  or submit the form). Between fields it checks, as `type_rows` does, that the person has not taken the mouse and
+  read back. A form of eight fields is one step instead of eight or sixteen. Where each field is, is checked before
+  any is filled, so a wrong place in the call changes nothing. A field given without a value, or with a tab or line
+  break in it (which would move on or submit the form), is skipped and reported, and the others are filled. A check
+  box (`checked`) or drop-down (`option`) given by its number is set too; one that cannot be is reported and the form
+  goes on. Between fields it checks, as `type_rows` does, that the person has not taken the mouse and
   that the allowed window is still in front. It stops at the first field that does not read back as given, and the
   result has a line per field.
 * **Every entry read back.** Where the focus reader can read a field (all three platforms, for most applications),
@@ -352,10 +379,16 @@ the application itself, so every change goes through the same screens and valida
   dates, text starting with =, + or -) are typed after an apostrophe. The model never works out a number to
   enter: in a spreadsheet a calculated value goes in as a formula, elsewhere it asks for the value (or fails
   the task). The server's agent card and the shipped Langflow flow ask the calling agent for cell addresses and formulas too.
-* **Retries.** Rate limits, overloaded or failing provider servers (408, 409, 425, 429, 5xx, 529),
-  dropped connections and timeouts are retried up to 3 times, waiting 2, 4, then 8 seconds (with a little
+* **Retries.** Rate limits, overloaded or failing provider servers (408, 409, 425, 429, 5xx, 529) and
+  dropped connections are retried up to 3 times, waiting 2, 4, then 8 seconds (with a little
   jitter); the progress stream shows a short warning. Errors that won't fix themselves, such as a wrong key (401),
-  fail the task at once.
+  fail the task at once. FlowDesk alone retries: the OpenAI and Anthropic clients are built with their own retries
+  off (`AgentFactory`). Left on, the OpenAI client gave up on a call after 100 seconds and sent it again, up to
+  3 times; a local model still working on the first copy then had several to compute, each slower than the last.
+* **A slow model is waited for.** One model call may take up to `AgentFactory.ModelCallTimeout` (10 minutes): a
+  local model reading a long conversation can take minutes. A call that times out is not sent again (the model is
+  most likely still busy with it); the task fails with "The model did not answer within 10 minutes", naming the
+  model server as the cause.
 
 How it stays reliable:
 
@@ -412,7 +445,11 @@ How it stays reliable:
   in the summary. The window limit is the backstop if it is fooled anyway.
 * **The person stays in charge.** If the mouse moves between FlowDesk's own actions, someone has taken over:
   FlowDesk stops at once and reports `InterruptedByUser`. There is also a Stop button in the window and the
-  tray menu, and replying `stop` in the chat (an A2A `CancelTask`) stops FlowDesk too.
+  tray menu, and replying `stop` in the chat (an A2A `CancelTask`) stops FlowDesk too. A stop takes effect within
+  a fraction of a second whatever FlowDesk is doing (waiting for the model, `wait`/`wait_until`, the data or
+  completion check, waiting for a person's answer), and is reported as `Cancelled`, never as a failure. Typing is
+  done in pieces of about 200 ms (`Typing.cs`), so a long text or a form stops between two pieces rather than
+  after the last key (`StopTests`).
 * **No task runs for nobody.** The server checks each connected computer's current task every 10 seconds
   (`watchdog.py`). A task the server has no record of (it restarted, or lost the task) is cancelled after two
   checks in a row, and a new request finds the computer free. A request while FlowDesk waits for an answer is told
@@ -423,13 +460,21 @@ How it stays reliable:
 Not every application lists its controls: games, remote desktops, canvases, charts and many custom apps are only
 pixels. For those FlowDesk reads the screen the way a person does, on Windows, a Mac and Linux alike.
 
-* **Screen text (OCR).** `ScreenText.cs` reads text with the system's own engine: Windows.Media.Ocr through one
-  long-running PowerShell (Windows 10 and 11, the languages Windows has installed), Apple's Vision framework through
+* **Screen text (OCR).** `ScreenText.cs` reads text with the system's own engine: Windows.Media.Ocr called in-process
+  (`WinRtOcrEngine`, Windows 10 2004 and later, the languages Windows has installed; the Windows build targets
+  `net10.0-windows10.0.19041.0` for it), so PowerShell is not needed, and it works where group policy blocks
+  PowerShell. Where that call cannot be made at all, FlowDesk falls back to one long-running PowerShell (`FallbackEngine`,
+  for good); if PowerShell fails to start twice in a row (blocked by policy), screen text is turned off rather than
+  tried again on every step. Apple's Vision framework through
   JXA (macOS), and Tesseract on Linux (`tesseract-ocr`; FlowDesk logs a warning and works without it if it is
   missing). An area is cropped, enlarged for small text and mapped back, so every result is in screenshot pixels.
   `read_text` reads an area or finds a text ("where is Save?"); when a window lists fewer than three controls,
   FlowDesk adds the text it sees to the observation as click targets. Screen text is labelled as data, never
-  instructions. Tesseract skips light text on a solid button; FlowDesk's answer tells the model to read just the
+  instructions. After the first read, only the parts of the screen that changed are read again (`ScreenChange.cs`:
+  16-pixel squares compared with the last read, each part widened to take in any line it touches), and the rest of
+  the text is kept; a screen where much changed is read whole. On a 1280x800 Linux screen this took the time spent
+  reading text from about 1 second a step to about 0.3. When the last screenshot's window listed few controls, the
+  text is read alongside the control list rather than after it. Tesseract skips light text on a solid button; FlowDesk's answer tells the model to read just the
   button's own area then.
 * **Boards.** `set_grid` marks a board (rows x columns) and shows it with its cells numbered; `read_grid` returns it as
   a table: each cell's inside is read by OCR, cells OCR skipped are read again side by side as one line (a lone
@@ -767,7 +812,7 @@ same interfaces, chosen by `AgentRuntime` at start-up:
 | `IInstalledApplications` | Start menu shortcuts and Store apps | `.app` bundles in the Applications folders; the program each runs comes from its `Info.plist` | The `.desktop` files of the applications menu (XDG folders, Flatpak, Snap); the program is the one its `Exec` line runs, except for launchers such as `flatpak`, which say nothing about whose windows are whose |
 | `IApplicationWindows` | Window enumeration, `SetForegroundWindow` | Window server list; the Accessibility API raises and un-minimises a window, `open` as fallback | The window manager's client list (EWMH); activation requested as a panel does, input focus as fallback |
 | `IWindowGuard` (window limit) | Window under the point, its process and parent processes | The same, with the application identified by its bundle so its helper programs count as part of it. The menu bar belongs to the frontmost application. | The topmost window under the point, through the window manager's frame to the application window; its process from the X server (XRes), which also gives the real process inside a sandbox. Parent processes up to five levels count, so a launcher script's or Flatpak's program belongs to the application it started. |
-| `IUiAutomation` (control list) | UI Automation | Not yet: the Mac works from screenshots | Not yet (AT-SPI would be the counterpart) |
+| `IUiAutomation` (control list) | UI Automation | The Accessibility API (Chromium and Electron apps asked for their page with `AXManualAccessibility`) | AT-SPI, on the focus reader's GLib thread; Chromium-based programs FlowDesk starts get `--force-renderer-accessibility` |
 | `IFocusReader` (keyboard focus) | UI Automation | The Accessibility API | AT-SPI, on a thread with its own GLib main loop |
 | `IScreenOverlay` (frame) | Layered window | Not yet | Not yet |
 | Token storage, start at sign-in | DPAPI, the `Run` registry key | The login Keychain, a launch agent | The desktop's keyring (libsecret), else the owner-only settings file; an XDG autostart entry |

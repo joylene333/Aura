@@ -6,4 +6,10 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <Version>0.1.0</Version>
   </PropertyGroup>
+  <PropertyGroup>
+    <FlowDeskWindowsTargetFramework>net10.0-windows10.0.19041.0</FlowDeskWindowsTargetFramework>
+    <FlowDeskAppTargetFramework>net10.0</FlowDeskAppTargetFramework>
+    <FlowDeskAppTargetFramework Condition="'$(RuntimeIdentifier)' != '' and $(RuntimeIdentifier.StartsWith('win'))">$(FlowDeskWindowsTargetFramework)</FlowDeskAppTargetFramework>
+    <FlowDeskAppTargetFramework Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">$(FlowDeskWindowsTargetFramework)</FlowDeskAppTargetFramework>
+  </PropertyGroup>
 </Project>

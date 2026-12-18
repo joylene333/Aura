@@ -21,7 +21,7 @@ namespace FlowDesk.Agent.Linux;
 /// on (as a screen reader does) for the applications started after it.
 /// </remarks>
 [SupportedOSPlatform("linux")]
-public sealed class LinuxFocusReader : IFocusReader
+public sealed partial class LinuxFocusReader : IFocusReader
 {
     private const string LibAtspi = "libatspi.so.0";
     private const string LibGLib = "libglib-2.0.so.0";
@@ -29,8 +29,8 @@ public sealed class LinuxFocusReader : IFocusReader
     private const string LibGio = "libgio-2.0.so.0";
 
     // AtspiStateType and AtspiRole values (atspi-constants.h).
-    private const int StateActive = 1, StateDefunct = 6, StateFocused = 12, StateManagesDescendants = 31;
-    private const int RolePasswordText = 40, RoleMenuBar = 34, RoleStatusBar = 54, RoleToolBar = 63;
+    private const int StateActive = 1, StateDefunct = 6, StateEditable = 7, StateFocused = 12, StateManagesDescendants = 31;
+    private const int RolePasswordText = 40, RoleMenuBar = 34, RoleStatusBar = 54, RoleToolBar = 63, RoleDocumentFrame = 82, RoleDocumentWeb = 95;
     private const int CoordScreen = 0;
     private const nuint GTypeObject = 20 << 2; // G_TYPE_OBJECT
 
@@ -406,7 +406,9 @@ public sealed class LinuxFocusReader : IFocusReader
             IsPassword: password,
             Row: row,
             Column: column,
-            Bounds: Bounds(element, monitor));
+            Bounds: Bounds(element, monitor),
+            // A browser's page itself (Firefox, Chromium): a click on a label or the background leaves the focus there.
+            IsWebPage: role is RoleDocumentWeb or RoleDocumentFrame && !HasState(element, StateEditable));
     }
 
     /// <summary>The control's text, or its number for a slider or spin button; never called for a password field.</summary>

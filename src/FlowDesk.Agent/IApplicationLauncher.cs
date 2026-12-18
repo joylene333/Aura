@@ -154,6 +154,12 @@ public sealed class ApplicationLauncher(
             }
             if (!string.IsNullOrWhiteSpace(application.Arguments))
                 foreach (var arg in application.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries)) start.ArgumentList.Add(arg);
+            if (Linux.ChromiumPrograms.Is(start.FileName) && !start.ArgumentList.Contains(Linux.ChromiumPrograms.AccessibilityFlag))
+            {
+                // So the page's fields are in the control list (see ChromiumPrograms).
+                start.ArgumentList.Add(Linux.ChromiumPrograms.AccessibilityFlag);
+                start.Environment["ACCESSIBILITY_ENABLED"] = "1";
+            }
             using var process = Process.Start(start) ?? throw new InvalidOperationException("The program did not start.");
             processId = process.Id;
             _logger.LogInformation("Started {Name} ({Source}: {Target}), process {ProcessId}", application.Name, application.Source,

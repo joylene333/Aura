@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Web form test</title>
+<style>
+  body { font: 15px sans-serif; margin: 24px; background: #fff; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  table { border-collapse: collapse; }
+  td { padding: 6px 10px; }
+  td.label { text-align: right; color: #333; }
+  input[type=text], input[type=email], select { width: 220px; padding: 4px; font: inherit; }
+  #result { margin-top: 12px; white-space: pre; font-family: monospace; }
+</style>
+</head>
+<body>
+<h1>Contact details</h1>
+<!-- Two columns of label + field, where the labels are plain table cells: nothing ties a label to its field but
+     where it is, as on many real forms. -->
+<table>
+  <tr><td class="label">First Name</td><td><input type="text" id="f1"></td>
+      <td class="label">Last Name</td><td><input type="text" id="f2"></td></tr>
+  <tr><td class="label">Company</td><td><input type="text" id="f3"></td>
+      <td class="label">E-mail</td><td><input type="email" id="f4"></td></tr>
+  <tr><td class="label">City</td><td><input type="text" id="f5"></td>
+      <td class="label">Country</td><td><select id="f6"><option></option><option>France</option><option>India</option><option>Japan</option></select></td></tr>
+  <tr><td class="label">Subscribe</td><td><input type="checkbox" id="f7"></td>
+      <td class="label">Notes</td><td><input type="text" id="f8"></td></tr>
+</table>
+<button id="send" onclick="show()">Send</button>
+<div id="result"></div>
+<script>
+  function value(id) { const e = document.getElementById(id); return e.type === 'checkbox' ? e.checked : e.value; }
+  function show() {
+    const ids = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8'];
+    document.getElementById('result').textContent = ids.map(id => id + '=' + value(id)).join('\n');
+    document.title = 'Sent: ' + ids.map(value).join('|');
+  }
+</script>
+</body>
+</html>

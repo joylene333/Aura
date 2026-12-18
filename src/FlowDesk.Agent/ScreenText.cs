@@ -49,8 +49,21 @@ public sealed class ScreenTextReader(ITextEngine engine, ILogger? logger = null)
     {
         DesktopPlatform.MacOS => new MacVisionEngine(),
         DesktopPlatform.Linux => new TesseractEngine(),
-        _ => new WindowsOcrEngine(logger),
+        _ => WindowsEngine(logger),
     }, logger);
+
+    /// <summary>
+    /// Windows' OCR, called directly in the Windows build. The PowerShell way is kept for builds without the Windows
+    /// target (made on Linux or a Mac), and as a fallback should the direct call not work on some Windows.
+    /// </summary>
+    private static ITextEngine WindowsEngine(ILogger? logger)
+    {
+#if WINDOWS
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
+            return new FallbackEngine(new Windows.WinRtOcrEngine(logger), new WindowsOcrEngine(logger), logger);
+#endif
+        return new WindowsOcrEngine(logger);
+    }
 
     /// <summary>
     /// The text in <paramref name="area"/> of the screenshot (all of it when null), top to bottom. Bounds are in the
@@ -289,6 +302,39 @@ public sealed class MacVisionEngine : ITextEngine
 }
 
 /// <summary>
+/// One engine, and another for when the first cannot work on this computer at all (not for a single picture it could
+/// not read): after the first fails to start, the second is used from then on.
+/// </summary>
+public sealed class FallbackEngine(ITextEngine first, ITextEngine second, ILogger? logger = null) : ITextEngine
+{
+    private readonly ILogger _log = logger ?? NullLogger.Instance;
+    private volatile bool _useSecond;
+
+    public string? Problem => _useSecond ? second.Problem : first.Problem;
+
+    public int MaxSide => _useSecond ? second.MaxSide : first.MaxSide;
+
+    public async Task<IReadOnlyList<TextLine>> RecognizeAsync(string pngPath, CancellationToken cancellationToken)
+    {
+        if (!_useSecond)
+        {
+            try
+            {
+                return await first.RecognizeAsync(pngPath, cancellationToken);
+            }
+            catch (Exception ex) when (ex is TypeLoadException or DllNotFoundException or EntryPointNotFoundException or
+                                           System.Runtime.InteropServices.COMException or TypeInitializationException or
+                                           PlatformNotSupportedException)
+            {
+                _log.LogInformation(ex, "This computer's OCR cannot be called directly; reading text the other way from now on");
+                _useSecond = true;
+            }
+        }
+        return await second.RecognizeAsync(pngPath, cancellationToken);
+    }
+}
+
+/// <summary>
 /// Windows' own OCR (Windows.Media.Ocr, Windows 10 and 11), reached through Windows PowerShell, which every Windows has:
 /// nothing to install. One PowerShell is started the first time and kept, so later reads take a fraction of a second.
 /// It reads in the languages of the user's Windows profile.
@@ -345,8 +391,16 @@ public sealed class WindowsOcrEngine(ILogger? logger = null) : ITextEngine, IDis
     private Process? _shell;
     private string? _scriptFile;
     private int _maxSide = 2600;
+    private int _failedStarts;
+    private volatile string? _cannotStart;
 
-    public string? Problem => OperatingSystem.IsWindows() ? null : "Windows' OCR is only on Windows.";
+    /// <summary>
+    /// PowerShell failing to start twice in a row is taken as for good (a policy that blocks it, as on many work
+    /// computers): it is not started again for every screenshot, each time costing seconds for nothing.
+    /// </summary>
+    internal const int StartsBeforeGivingUp = 2;
+
+    public string? Problem => !OperatingSystem.IsWindows() ? "Windows' OCR is only on Windows." : _cannotStart;
 
     public int MaxSide => _maxSide;
 
@@ -355,7 +409,8 @@ public sealed class WindowsOcrEngine(ILogger? logger = null) : ITextEngine, IDis
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var shell = await ShellAsync(cancellationToken);
+            if (_cannotStart is { } problem) throw new InvalidOperationException(problem);
+            var shell = await StartedShellAsync(cancellationToken);
             await shell.StandardInput.WriteLineAsync(pngPath.AsMemory(), cancellationToken);
             await shell.StandardInput.FlushAsync(cancellationToken);
             string? reply;
@@ -381,6 +436,28 @@ public sealed class WindowsOcrEngine(ILogger? logger = null) : ITextEngine, IDis
         }
     }
 
+    private async Task<Process> StartedShellAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var shell = await ShellAsync(cancellationToken);
+            _failedStarts = 0;
+            return shell;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            if (++_failedStarts >= StartsBeforeGivingUp)
+            {
+                _cannotStart = "Windows PowerShell, which reads the screen's text on this computer, could not start " +
+                               $"({ex.Message}); screen text is not read.";
+                _log.LogWarning(ex, "Windows PowerShell could not start for OCR; screen text is not read from now on");
+            }
+            throw;
+        }
+    }
+
+    internal Func<ProcessStartInfo, Process?> StartProcess { get; init; } = Process.Start;
+
     private async Task<Process> ShellAsync(CancellationToken cancellationToken)
     {
         if (_shell is { HasExited: false } running) return running;
@@ -398,7 +475,7 @@ public sealed class WindowsOcrEngine(ILogger? logger = null) : ITextEngine, IDis
         };
         foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", _scriptFile })
             start.ArgumentList.Add(arg);
-        var shell = Process.Start(start) ?? throw new InvalidOperationException("Could not start Windows PowerShell for OCR.");
+        var shell = StartProcess(start) ?? throw new InvalidOperationException("Could not start Windows PowerShell for OCR.");
         _ = shell.StandardError.ReadToEndAsync(CancellationToken.None).ContinueWith(t =>
         {
             if (t.IsCompletedSuccessfully && !string.IsNullOrWhiteSpace(t.Result)) _log.LogDebug("OCR PowerShell said: {Error}", Sensitive.Text(t.Result.Trim()));

@@ -46,6 +46,7 @@ public sealed class MacFocusReader(ILogger<MacFocusReader>? logger = null) : IFo
 
         using var focused = Copy(system.Handle, "AXFocusedUIElement");
         if (focused.IsNull || AXUIElementGetPid(focused.Handle, out var pid) != AXSuccess) return null;
+        MacWebContent.Enable(pid);
 
         // A table or spreadsheet can keep the focus itself and mark one cell as selected.
         using var cell = SelectedCell(focused.Handle);
@@ -69,7 +70,9 @@ public sealed class MacFocusReader(ILogger<MacFocusReader>? logger = null) : IFo
             IsPassword: password,
             Row: row is not null && column is not null ? row : null,
             Column: row is not null && column is not null ? column : null,
-            Bounds: Bounds(element));
+            Bounds: Bounds(element),
+            // The page itself (Safari, Chrome, Edge, Firefox): a click on a label or the background leaves the focus there.
+            IsWebPage: role == "AXWebArea");
     }
 
     /// <summary>The single selected cell of a focused table, if that is what has the focus.</summary>
@@ -82,19 +85,19 @@ public sealed class MacFocusReader(ILogger<MacFocusReader>? logger = null) : IFo
         return cell == IntPtr.Zero ? default : new CfObject(CFRetain(cell));
     }
 
-    private static CfObject Copy(IntPtr element, string attribute)
+    internal static CfObject Copy(IntPtr element, string attribute)
     {
         using var name = new CfString(attribute);
         return AXUIElementCopyAttributeValue(element, name.Handle, out var value) == AXSuccess ? new CfObject(value) : default;
     }
 
-    private static string? String(IntPtr element, string attribute)
+    internal static string? String(IntPtr element, string attribute)
     {
         using var value = Copy(element, attribute);
         return ReadString(value.Handle);
     }
 
-    private static string? Value(IntPtr element)
+    internal static string? Value(IntPtr element)
     {
         using var value = Copy(element, "AXValue");
         if (value.IsNull) return null;
@@ -113,7 +116,7 @@ public sealed class MacFocusReader(ILogger<MacFocusReader>? logger = null) : IFo
     }
 
     /// <summary>Where the control is, in pixels of the main display (the Accessibility API uses points).</summary>
-    private static ScreenRect? Bounds(IntPtr element)
+    internal static ScreenRect? Bounds(IntPtr element)
     {
         using var position = Copy(element, "AXPosition");
         using var size = Copy(element, "AXSize");

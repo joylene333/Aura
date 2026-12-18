@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- The Windows build calls Windows' own OCR (Windows.Media.Ocr) directly; the other builds have no use for it. -->
+    <TargetFrameworks>net10.0;$(FlowDeskWindowsTargetFramework)</TargetFrameworks>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RootNamespace>FlowDesk.Agent</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Web search's browser driver (Node.js) is copied by the app and the tests, for the platform they are built for.

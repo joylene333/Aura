@@ -78,6 +78,84 @@ public interface IUiAutomation
     UiActionResult SelectOption(int controlId, string option);
 }
 
+/// <summary>
+/// What every platform's control list does the same way: fields without a name take their label from the text beside
+/// or above them (web forms and older dialogs often leave the label unconnected), and a window with more controls than
+/// are listed keeps its fields before its links and buttons, so a long page's form is not cut off by its menus.
+/// </summary>
+public static class UiControlLists
+{
+    /// <summary>What the model is told when the application did not answer an action on a control in time.</summary>
+    public static string NoAnswer(int controlId) =>
+        $"The application did not answer in time, so it is not known whether [{controlId}] was acted on (it may be busy or " +
+        "showing a dialog). Look at the new screenshot before trying again.";
+
+    /// <summary>The kinds of control a person fills in.</summary>
+    public static readonly HashSet<string> FieldTypes = ["Edit", "ComboBox", "CheckBox", "RadioButton", "Spinner", "Slider"];
+
+    /// <summary>A text on screen that may label a control: what it says and where.</summary>
+    public readonly record struct Label(string Text, ScreenRect Bounds);
+
+    /// <summary>The label for an unnamed field: the nearest text to its left on the same line, else just above it.</summary>
+    public static string? LabelFor(ScreenRect field, IReadOnlyList<Label> labels)
+    {
+        var middle = field.Top + field.Height / 2;
+        Label? best = null;
+        var bestGap = int.MaxValue;
+        foreach (var label in labels)
+        {
+            if (string.IsNullOrWhiteSpace(label.Text) || label.Text.Length > 80) continue;
+            var b = label.Bounds;
+            // Left of the field, on its line.
+            if (b.Left + b.Width <= field.Left + 4 && b.Top <= middle && b.Top + b.Height >= middle)
+            {
+                var gap = field.Left - (b.Left + b.Width);
+                if (gap < 300 && gap < bestGap) (best, bestGap) = (label, gap);
+            }
+        }
+        if (best is { } left) return Clean(left.Text);
+        foreach (var label in labels)
+        {
+            if (string.IsNullOrWhiteSpace(label.Text) || label.Text.Length > 80) continue;
+            var b = label.Bounds;
+            // Above the field, overlapping it across.
+            var gap = field.Top - (b.Top + b.Height);
+            if (gap >= -4 && gap < 40 && b.Left < field.Left + field.Width && b.Left + b.Width > field.Left && gap < bestGap)
+                (best, bestGap) = (label, gap);
+        }
+        return best is { } above ? Clean(above.Text) : null;
+    }
+
+    private static string Clean(string text) => text.Trim().TrimEnd(':', '*').Trim();
+
+    /// <summary>Names the unnamed fields from their labels.</summary>
+    public static List<UiControl> NameFields(List<UiControl> controls, IReadOnlyList<Label> labels)
+    {
+        if (labels.Count == 0) return controls;
+        return controls.Select(c => c.Name.Length == 0 && FieldTypes.Contains(c.Type) && LabelFor(c.Bounds, labels) is { } label
+            ? c with { Name = label }
+            : c).ToList();
+    }
+
+    /// <summary>
+    /// The controls to list: unnamed fields named from their labels, and at most <paramref name="max"/> of them in their
+    /// order, fields and the focused control first, then the rest as they come. Each is numbered from 1, with the id it
+    /// was read under, so the reader can keep its element. Says whether any were left out.
+    /// </summary>
+    public static (List<(int ReadId, UiControl Control)> Kept, bool Truncated) Prepare(
+        IReadOnlyList<UiControl> controls, IReadOnlyList<Label> labels, int max)
+    {
+        var named = NameFields(controls.ToList(), labels);
+        var keep = new HashSet<int>();
+        foreach (var c in named.Where(c => c.HasFocus || FieldTypes.Contains(c.Type)))
+            if (keep.Count < max) keep.Add(c.Id);
+        foreach (var c in named)
+            if (keep.Count < max) keep.Add(c.Id);
+        var kept = named.Where(c => keep.Contains(c.Id)).Select((c, i) => (c.Id, c with { Id = i + 1 })).ToList();
+        return (kept, kept.Count < named.Count);
+    }
+}
+
 /// <summary>Turns a snapshot into the text the model reads next to the screenshot.</summary>
 public static class UiControlList
 {

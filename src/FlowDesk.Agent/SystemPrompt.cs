@@ -120,8 +120,8 @@ internal static class SystemPrompt
                      (canSwitch ? "\n- With each screenshot FlowDesk also tells you which of the applications you use have a window open." : "");
 
         var focus = focusReadback
-            ? "\n- With each screenshot FlowDesk also reports the control that has the keyboard focus, and its value (from Windows,\n" +
-              "  not the screenshot), when the application makes it known. Before typing, check that it is the field or cell you\n" +
+            ? "\n- With each screenshot FlowDesk also reports the control that has the keyboard focus, and its value\n" +
+              "  (from Windows, not the screenshot), when the application makes it known. Before typing, check that it is the field or cell you\n" +
               "  mean; after typing, check that it holds the value exactly as given. Where it and the screenshot disagree, trust it."
             : "";
         var spreadsheetFocus = focusReadback

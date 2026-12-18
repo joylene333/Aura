@@ -1,4 +1,5 @@
 using System.ClientModel;
+using System.ClientModel.Primitives;
 using Anthropic;
 using FlowDesk.Contracts;
 using Microsoft.Agents.AI;
@@ -15,6 +16,13 @@ public interface IAgentFactory
 
 public sealed class AgentFactory : IAgentFactory
 {
+    /// <summary>
+    /// How long one model call may take. A local model reading a long prompt with screenshots can take minutes, so this
+    /// is far above the client libraries' default of 100 seconds. FlowDesk's stop button and the task's time limit still
+    /// end a call at once.
+    /// </summary>
+    public static TimeSpan ModelCallTimeout { get; internal set; } = TimeSpan.FromMinutes(10);
+
     public AIAgent Create(LlmSettings llm, ChatClientAgentOptions options)
     {
         ArgumentNullException.ThrowIfNull(llm);
@@ -43,7 +51,9 @@ public sealed class AgentFactory : IAgentFactory
     private static IAnthropicClient CreateAnthropicClient(LlmSettings llm)
     {
         // Credentials come only from the task: no environment variables or local profiles.
-        IAnthropicClient client = new AnthropicClient { ApiKey = llm.ApiKey };
+        // No retries inside the client: FlowDesk retries temporary errors itself (ComputerUseAgent.RunModelAsync), and
+        // never resends a call the server is still working on.
+        IAnthropicClient client = new AnthropicClient { ApiKey = llm.ApiKey, MaxRetries = 0, Timeout = ModelCallTimeout };
         return string.IsNullOrWhiteSpace(llm.Endpoint)
             ? client
             : client.WithOptions(o => o with { BaseUrl = llm.Endpoint });
@@ -51,7 +61,10 @@ public sealed class AgentFactory : IAgentFactory
 
     private static OpenAIClient CreateOpenAIClient(string apiKey, string? endpoint)
     {
-        var clientOptions = new OpenAIClientOptions();
+        // The client library would otherwise give up on a call after 100 seconds and send it again, up to three times,
+        // while a local model server goes on working on each copy: every step then takes longer than the last.
+        // FlowDesk retries temporary errors itself (ComputerUseAgent.RunModelAsync).
+        var clientOptions = new OpenAIClientOptions { NetworkTimeout = ModelCallTimeout, RetryPolicy = new ClientRetryPolicy(maxRetries: 0) };
         if (!string.IsNullOrWhiteSpace(endpoint))
             clientOptions.Endpoint = new Uri(endpoint);
         return new OpenAIClient(new ApiKeyCredential(apiKey), clientOptions);

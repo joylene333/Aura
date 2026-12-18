@@ -44,6 +44,7 @@ public sealed class ComputerUseAgent(
     private ScreenPoint? _workPoint;
     private readonly IFocusReader? _focus = (options ?? new ComputerUseOptions()).ReadFocus ? focusReader : null;
     private readonly ScreenTextReader? _text = screenText?.Problem is null ? screenText : null;
+    private bool _fewControlsLastTime;
 
     private const string OldScreenshotNote = "[Earlier screenshot removed to save space.]";
 
@@ -473,10 +474,30 @@ public sealed class ComputerUseAgent(
         {
             return Result(TaskOutcome.Cancelled, "Cancelled.");
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             _logger.LogWarning("The task ran out of time ({Minutes:0.#} minutes)", timeout.TotalMinutes);
             return Result(TaskOutcome.Failed, $"Timed out after {timeout.TotalMinutes:0.#} minutes of work.");
+        }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested)
+        {
+            // Stopped while a call was under way: model clients report that as their own error, not as cancellation.
+            _logger.LogDebug(ex, "The task was stopped during a call");
+            return Result(TaskOutcome.Cancelled, "Cancelled.");
+        }
+        catch (Exception ex) when (ct.IsCancellationRequested)
+        {
+            _logger.LogDebug(ex, "The task ran out of time during a call");
+            _logger.LogWarning("The task ran out of time ({Minutes:0.#} minutes)", timeout.TotalMinutes);
+            return Result(TaskOutcome.Failed, $"Timed out after {timeout.TotalMinutes:0.#} minutes of work.");
+        }
+        catch (Exception ex) when (IsModelTimeout(ex))
+        {
+            var limit = AgentFactory.ModelCallTimeout;
+            var within = limit.TotalMinutes >= 1 ? $"{limit.TotalMinutes:0.#} minutes" : $"{limit.TotalSeconds:0} seconds";
+            _logger.LogWarning(ex, "The model did not answer within {Limit}", within);
+            return Result(TaskOutcome.Failed, $"The model did not answer within {within}. " +
+                "Check that the model server is running and not busy with other work.");
         }
         catch (Exception ex)
         {
@@ -521,6 +542,9 @@ public sealed class ComputerUseAgent(
             })
             : Task.FromResult<UiSnapshot?>(null);
         var focusRead = _focus is not null ? Task.Run(() => FocusLine(scaler)) : Task.FromResult<string?>(null);
+        // A window that listed few controls last time most likely does again: its text is read meanwhile, not after.
+        var readText = _options.ReadScreenText && (!_options.UseControlList || uiAutomation is null || _fewControlsLastTime);
+        if (readText) tools.StartReadingText(raw);
         Record(raw, report, recording, step);
 
         var contents = new List<AIContent>();
@@ -547,7 +571,8 @@ public sealed class ComputerUseAgent(
         }
 
         // A window that lists no controls (a game, a picture, a remote desktop) gets its text read, as targets to aim at.
-        if (_options.ReadScreenText && (tools.Controls is null || tools.Controls.Controls.Count < _options.FewControls) &&
+        _fewControlsLastTime = tools.Controls is null || tools.Controls.Controls.Count < _options.FewControls;
+        if (_options.ReadScreenText && _fewControlsLastTime &&
             tools.TextTargets(raw, _options.ScreenTextWait, CancellationToken.None) is { } targets)
         {
             contents.Add(new TextContent(targets));
@@ -636,6 +661,14 @@ public sealed class ComputerUseAgent(
             _logger.LogDebug(ex, "Could not read the keyboard focus");
             return null;
         }
+    }
+
+    /// <summary>A model call that took longer than the client waits (not a stop or the task's time limit).</summary>
+    private static bool IsModelTimeout(Exception exception)
+    {
+        for (var ex = exception; ex is not null; ex = ex.InnerException)
+            if (ex is TaskCanceledException or TimeoutException) return true;
+        return false;
     }
 
     /// <summary>Asks the model, retrying when the provider has a temporary problem (rate limit, overload, network).</summary>
@@ -737,8 +770,8 @@ public sealed class ComputerUseAgent(
     /// <summary>Added to the check's instructions when FlowDesk can read the keyboard focus.</summary>
     private const string FocusCheckInstructions = """
 
-        FlowDesk may also say which control has the keyboard focus now and its value (from Windows, not the
-        screenshot). That comes from the computer, not from the agent: use it like the screen, for example to read
+        FlowDesk may also say which control has the keyboard focus now and its value
+        (from Windows, not the screenshot). That comes from the computer, not from the agent: use it like the screen, for example to read
         a value or a cell address that is too small to make out.
         """;
 

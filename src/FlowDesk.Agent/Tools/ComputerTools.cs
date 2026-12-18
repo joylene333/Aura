@@ -171,6 +171,7 @@ internal sealed partial class ComputerTools(
     {
         protected override async ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken)
         {
+            ToolCalls.Coerce(JsonSchema, arguments);
             if (ToolCalls.Missing(JsonSchema, arguments) is { Count: > 0 } missing)
                 return tools.BadCall(Name, ToolCalls.MissingMessage(Name, JsonSchema, missing, arguments));
             try
@@ -326,15 +327,29 @@ internal sealed partial class ComputerTools(
 
         text ??= "";
         var field = ReadTypingField(x, y);
-        if (TypingProblem(field, text, clearFirst) is { } problem) return Refuse("type_text", problem);
+        // A click meant for a field that landed on the page around it: typing would go nowhere. The same call again
+        // types to the page as asked (a game or a keyboard shortcut on a page takes keys that way).
+        if (field is { OnPage: true } && x is not null && y is not null)
+        {
+            var call = $"page\n{x},{y}\n{text}";
+            if (_refusedTyping != call)
+            {
+                _refusedTyping = call;
+                return Refuse("type_text", "Nothing was typed: " + MissedField(x.Value, y.Value) +
+                                           " To type to the page itself (a game or a keyboard shortcut), call type_text again exactly the same.");
+            }
+            _refusedTyping = null;
+        }
+        else if (TypingProblem(field, text, clearFirst) is { } problem) return Refuse("type_text", problem);
 
-        if (clearFirst)
+        // Ctrl+A on a page selects the whole page, not a field's text.
+        if (clearFirst && field is not { OnPage: true })
         {
             computer.PressKeys(PlatformText.SelectAll(options.Platform));
             await Task.Delay(50, cancellationToken);
         }
 
-        computer.TypeText(text, options.TypingDelay);
+        computer.TypeText(text, options.TypingDelay, cancellationToken);
         RememberTyping(field, text, clearFirst);
         var replaced = clearFirst || field?.Value is { Length: 0 };
         var check = await ReadBack(field, text, replaced, field?.Key ?? $"typed|{++_unnamedEntries}", cancellationToken);
@@ -403,7 +418,7 @@ internal sealed partial class ComputerTools(
                 Sensitive.Data(after.Value));
             computer.PressKeys(PlatformText.SelectAll(options.Platform));
             await Task.Delay(50, cancellationToken);
-            computer.TypeText(text, options.SlowTypingDelay);
+            computer.TypeText(text, options.SlowTypingDelay, cancellationToken);
             await Task.Delay(ReadBackDelay, cancellationToken);
             var again = ReadTypingField(null, null);
             if (again?.Value is not null && again.Key == before.Key && Holds(again.Value, expected, replaced))
@@ -447,7 +462,8 @@ internal sealed partial class ComputerTools(
     // typing into a cell replaces it.
 
     /// <summary>The field FlowDesk is about to type into: who it is (to tell fields apart) and what it holds.</summary>
-    private sealed record TypingField(string Key, string? Value);
+    /// <param name="OnPage">The focus is a web page itself, not a field in it.</param>
+    private sealed record TypingField(string Key, string? Value, bool OnPage = false);
 
     private sealed class FieldHistory
     {
@@ -476,6 +492,9 @@ internal sealed partial class ComputerTools(
             _log.LogDebug(ex, "Could not read the field before typing");
         }
         if (control is { IsPassword: true } || control?.Row is not null || control?.Column is not null) return null;
+        // A web page has the focus, not a field in it: its "value" is its address, nothing that was typed.
+        if (control is { IsWebPage: true } && control.ProcessId != Environment.ProcessId)
+            return new TypingField($"{control.ProcessId}|page", null, OnPage: true);
         if (control is not null && control.ProcessId != Environment.ProcessId)
         {
             // Fields of one window differ by name; unnamed ones by where they are.
@@ -574,13 +593,15 @@ internal sealed partial class ComputerTools(
     public const int MaxFormFields = 30;
 
     private const string FillFormDescription =
-        "Fills in several fields of a form in one go, in the order given: for each, it clicks the field, replaces what it holds " +
-        "(Ctrl+A, then types) and reads it back where FlowDesk can read it. It stops at a field that does not read back as given, " +
-        "and the result says how each field went. Use it for the fields of the form you can see, once you know where each " +
-        "is; drop-downs, check boxes and buttons are done with their own tools.";
+        "Fills in several fields of a form in one go, in the order given: for each text field, it clicks inside it, replaces what " +
+        "it holds (Ctrl+A, then types) and reads it back where FlowDesk can read it. Give every field a value. It stops at a " +
+        "field that does not read back as given, skips a field given without a value, and the result says how each field went. " +
+        "Use it for the fields of the form you can see, once you know where each field's box is (not its label); buttons are " +
+        "done with their own tools.";
 
     private const string FillFormControls =
-        " A field in the control list is given by its number and set directly; others by the x and y of where to click in them.";
+        " A field in the control list is given by its number and set directly; others by the x and y of a point inside their box. " +
+        "Check boxes, radio buttons and drop-downs given by number can be set in the same call, with checked or option instead of value.";
 
     /// <summary>One field for fill_form.</summary>
     internal sealed class FormField
@@ -594,9 +615,18 @@ internal sealed partial class ComputerTools(
         [Description("Y of where to click in the field, in screenshot pixels, when it is not given by number.")]
         public int? Y { get; init; }
 
-        [Description("The exact value to enter.")]
+        [Description("The exact value to enter in a text field.")]
         public string? Value { get; init; }
+
+        [Description("For a check box or radio button given by its number: true to tick it, false to clear it.")]
+        public bool? Checked { get; init; }
+
+        [Description("For a drop-down given by its number: the entry to choose, as it reads.")]
+        public string? Option { get; init; }
     }
+
+    /// <summary>What fill_form does with one field.</summary>
+    private enum FieldWork { Text, Check, Choose }
 
     private async Task<string> FillForm(
         [Description("The fields, in the order to fill them.")] FormField[] fields,
@@ -608,40 +638,77 @@ internal sealed partial class ComputerTools(
         if (fields.Length > MaxFormFields)
             return Refuse("fill_form", $"That is more than {MaxFormFields} fields: split it into several calls. Nothing was filled.");
 
-        // Every field is checked before any is filled, so a mistake in the call changes nothing.
-        var targets = new List<(FormField Field, UiControl? Control, ScreenPoint Point)>();
+        // Where each field is, is checked before any is filled, so a call with a wrong place changes nothing. A field the
+        // call gives no value for is skipped and reported, and the others are filled: one slip does not undo the whole call.
+        var targets = new List<(int Number, FormField Field, FieldWork Work, UiControl? Control, ScreenPoint Point)>();
+        var skipped = new List<string>();
         for (var i = 0; i < fields.Length; i++)
         {
             var field = fields[i];
-            if (field is null || field.Value is null)
-                return Refuse("fill_form", $"Field {i + 1} has no value. Nothing was filled.");
-            if (field.Value.IndexOfAny(['\t', '\r', '\n']) >= 0)
-                return Refuse("fill_form", $"The value of field {i + 1} contains a tab or a line break, which would move on or submit " +
-                                           "the form. Type that field with type_text instead. Nothing was filled.");
+            if (field is null)
+            {
+                skipped.Add($"{i + 1}. Skipped: the field is empty in the call.");
+                continue;
+            }
+            var where = field.Control is { } n ? $"[{n}]" : field.X is not null && field.Y is not null ? $"({field.X}, {field.Y})" : $"field {i + 1}";
+            FieldWork work;
+            if (field.Value is not null)
+            {
+                if (field.Value.IndexOfAny(['\t', '\r', '\n']) >= 0)
+                {
+                    skipped.Add($"{i + 1}. Skipped {where}: its value contains a tab or a line break, which would move on or submit the " +
+                                "form. Type it with type_text instead.");
+                    continue;
+                }
+                work = FieldWork.Text;
+            }
+            else if (field.Checked is not null || field.Option is not null)
+            {
+                if (field.Control is null)
+                {
+                    skipped.Add($"{i + 1}. Skipped {where}: checked and option work for a field given by its number in the control " +
+                                "list. Click a check box or radio button instead, or open the drop-down and click the entry.");
+                    continue;
+                }
+                work = field.Checked is not null ? FieldWork.Check : FieldWork.Choose;
+            }
+            else
+            {
+                skipped.Add($"{i + 1}. Skipped {where}: the call gave it no value. Give it a \"value\" (text), or for a check box " +
+                            "\"checked\", or for a drop-down \"option\"; leave out fields that should stay as they are.");
+                continue;
+            }
+
             if (field.Control is { } id)
             {
                 if (ui is null)
-                    return Refuse("fill_form", "There is no control list here: give each field by its x and y. Nothing was filled.");
-                if (!TryControl(id, out var control, out var error)) return Refuse("fill_form", $"Field {i + 1}: {error}");
-                targets.Add((field, control, default));
+                    return Refuse("fill_form", "There is no control list here: give each field by the x and y of a point inside its box. Nothing was filled.");
+                if (!TryControl(id, out var control, out var error)) return Refuse("fill_form", $"Field {i + 1}: {error} Nothing was filled.");
+                targets.Add((i + 1, field, work, control, default));
             }
             else if (field.X is { } x && field.Y is { } y)
             {
                 if (!TryMap(x, y, out var point, out var error)) return Refuse("fill_form", $"Field {i + 1}: {error}");
                 if (guard?.CheckPoint(point) is { } outside) return Refuse("fill_form", $"Field {i + 1}: {outside}");
-                targets.Add((field, null, point));
+                targets.Add((i + 1, field, work, null, point));
             }
             else
             {
-                return Refuse("fill_form", $"Field {i + 1} needs either its number in the control list or its x and y. Nothing was filled.");
+                return Refuse("fill_form", $"Field {i + 1} needs either its number in the control list or the x and y of a point inside its box. Nothing was filled.");
             }
         }
+        if (targets.Count == 0)
+            return Refuse("fill_form", "Nothing was filled:\n" + string.Join("\n", skipped));
         if (guard?.CheckForeground() is { } elsewhere) return Refuse("fill_form", elsewhere);
-        var key = string.Join("\n", fields.Select(f => $"{f.Control}|{f.X},{f.Y}|{f.Value}"));
+        var key = string.Join("\n", targets.Select(t => $"{t.Field.Control}|{t.Field.X},{t.Field.Y}|{t.Field.Value}|{t.Field.Checked}|{t.Field.Option}"));
         if (Repeats(new ActionKey("fill_form", key)) is { } again) return Refuse("fill_form", again);
 
-        foreach (var field in fields) LogData.Add(field.Value!);
-        _log.LogInformation("Fill {Count} fields", fields.Length);
+        foreach (var (_, field, _, _, _) in targets)
+        {
+            if (field.Value is { } v) LogData.Add(v);
+            if (field.Option is { } o) LogData.Add(o);
+        }
+        _log.LogInformation("Fill {Count} fields{Skipped}", targets.Count, skipped.Count > 0 ? $", {skipped.Count} skipped" : "");
 
         var lines = new List<string>();
         string? stopped = null;
@@ -663,19 +730,25 @@ internal sealed partial class ComputerTools(
                 }
             }
 
-            var (field, control, point) = targets[i];
-            var (line, ok) = control is not null
-                ? await FillControl(control, field.Value!, cancellationToken)
-                : await FillAt(field.X!.Value, field.Y!.Value, point, field.Value!, cancellationToken);
+            var (number, field, work, control, point) = targets[i];
+            var (line, ok) = work switch
+            {
+                FieldWork.Check => SetCheckBox(control!, field.Checked!.Value),
+                FieldWork.Choose => ChooseOption(control!, field.Option!),
+                _ => control is not null
+                    ? await FillControl(control, field.Value!, cancellationToken)
+                    : await FillAt(field.X!.Value, field.Y!.Value, point, field.Value!, cancellationToken),
+            };
             // FlowDesk moved the pointer itself: only a move after this counts as the person taking over.
             RememberCursor();
-            lines.Add($"{i + 1}. {line}");
+            lines.Add($"{number}. {line}");
             if (line.StartsWith("Not filled", StringComparison.Ordinal))
             {
                 stopped = "FlowDesk stopped at that field. Look at the screenshot, deal with it, and call fill_form again with the fields not filled yet.";
                 break;
             }
-            filled++;
+            // A check box or drop-down that could not be set does not stop the form, but is not counted as filled.
+            if (!line.StartsWith("Not set", StringComparison.Ordinal)) filled++;
             if (!ok)
             {
                 stopped = "FlowDesk stopped after that field because it did not read back as given. Check it on the screenshot, " +
@@ -689,7 +762,7 @@ internal sealed partial class ComputerTools(
             _log.LogInformation("fill_form stopped after {Filled} of {Fields} fields", filled, targets.Count);
             report(ProgressKind.Warning, stopped);
         }
-        var note = "\n" + string.Join("\n", lines) + (stopped is null ? "" : "\n" + stopped);
+        var note = "\n" + string.Join("\n", lines.Concat(skipped)) + (stopped is null ? "" : "\n" + stopped);
         return await End($"Filled {filled} of {targets.Count} field{(targets.Count == 1 ? "" : "s")}", cancellationToken, note: note);
     }
 
@@ -707,7 +780,7 @@ internal sealed partial class ComputerTools(
             computer.PressKeys(PlatformText.SelectAll(options.Platform));
             await Task.Delay(50, cancellationToken);
             var before = ReadTypingField(null, null);
-            computer.TypeText(value, options.TypingDelay);
+            computer.TypeText(value, options.TypingDelay, cancellationToken);
             check = await ReadBack(before is null ? null : before with { Value = "" }, value, true, EntryKey(target), cancellationToken);
         }
         else if (!result.Success)
@@ -721,17 +794,42 @@ internal sealed partial class ComputerTools(
         return ($"{label} = \"{Abbreviate(value)}\".{check}", _entries.GetValueOrDefault(EntryKey(target)) != EntryCheck.Differs);
     }
 
+    /// <summary>Ticks or clears a check box or radio button from the control list, for fill_form; a failure does not stop the form.</summary>
+    private (string Line, bool Ok) SetCheckBox(UiControl target, bool on)
+    {
+        var result = ui!.SetChecked(target.Id, on);
+        return result.Success
+            ? (result.Message + ".", true)
+            : ($"Not set [{target.Id}] {Label(target)}: {result.Message}" + (result.Unsupported ? " Click it instead." : ""), true);
+    }
+
+    /// <summary>Chooses a drop-down entry from the control list, for fill_form; a failure does not stop the form.</summary>
+    private (string Line, bool Ok) ChooseOption(UiControl target, string option)
+    {
+        var result = ui!.SelectOption(target.Id, option);
+        return result.Success
+            ? (result.Message + ".", true)
+            : ($"Not set [{target.Id}] {Label(target)}: {result.Message}" + (result.Unsupported ? " Open it and click the entry instead." : ""), true);
+    }
+
+    /// <summary>A click meant for a text field landed on the page around it.</summary>
+    private static string MissedField(int x, int y) =>
+        $"the click at ({x}, {y}) did not put the cursor in a text field: the keyboard focus is on the page itself (a label, " +
+        "text or the background), so nothing was typed. Click inside the field's box, which is usually right of or below its " +
+        "label, or give the field by its number in the control list.";
+
     /// <summary>Clicks a field, replaces what it holds, and reads it back; says how it went, and whether to go on.</summary>
     private async Task<(string Line, bool Ok)> FillAt(int x, int y, ScreenPoint point, string value, CancellationToken cancellationToken)
     {
         computer.Click(point, MouseButton.Left, 1);
         await Task.Delay(150, cancellationToken);
         var field = ReadTypingField(x, y);
+        if (field is { OnPage: true }) return ($"Not filled at ({x}, {y}): {MissedField(x, y)}", false);
         // Replacing a field's value is the point; erasing a whole document someone wrote is not.
         if (field is not null && ErasesOthersWork(field) is { } problem) return ($"Not filled at ({x}, {y}): {problem}", false);
         computer.PressKeys(PlatformText.SelectAll(options.Platform));
         await Task.Delay(50, cancellationToken);
-        computer.TypeText(value, options.TypingDelay);
+        computer.TypeText(value, options.TypingDelay, cancellationToken);
         RememberTyping(field, value, clearFirst: true);
         var key = field?.Key ?? $"point|{x},{y}";
         var check = await ReadBack(field, value, replaced: true, key, cancellationToken);
@@ -805,7 +903,7 @@ internal sealed partial class ComputerTools(
             for (var j = 0; j < row.Length; j++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!string.IsNullOrEmpty(row[j])) computer.TypeText(row[j], options.TypingDelay);
+                if (!string.IsNullOrEmpty(row[j])) computer.TypeText(row[j], options.TypingDelay, cancellationToken);
                 computer.PressKeys(j < row.Length - 1 ? [VirtualKey.Tab] : [VirtualKey.Enter]);
                 await Task.Delay(30, cancellationToken);
             }
@@ -1123,7 +1221,7 @@ internal sealed partial class ComputerTools(
             computer.PressKeys(PlatformText.SelectAll(options.Platform));
             await Task.Delay(50, cancellationToken);
             var field = ReadTypingField(null, null);
-            computer.TypeText(text, options.TypingDelay);
+            computer.TypeText(text, options.TypingDelay, cancellationToken);
             var typedCheck = await ReadBack(field is null ? null : field with { Value = "" }, text, true, EntryKey(target), cancellationToken);
             return await End($"Typed \"{Abbreviate(text)}\" into [{control}] {Label(target)} (it does not take values directly)", cancellationToken,
                 note: typedCheck);
@@ -1188,7 +1286,7 @@ internal sealed partial class ComputerTools(
             if (FallbackPoint(target, out var refusal) is not { } point) return Refuse("select_option", refusal!);
             computer.Click(point, MouseButton.Left, 1);
             await Task.Delay(200, cancellationToken);
-            computer.TypeText(option, options.TypingDelay);
+            computer.TypeText(option, options.TypingDelay, cancellationToken);
             computer.PressKeys([VirtualKey.Enter]);
             return await End($"Typed \"{Abbreviate(option)}\" into [{control}] {Label(target)} and pressed Enter (check the result)", cancellationToken);
         }
@@ -1362,6 +1460,7 @@ internal sealed partial class ComputerTools(
     private async Task<string> End(string description, CancellationToken cancellationToken, bool countsAsAction = true, string note = "")
     {
         if (countsAsAction) ActionCount++;
+        _lastRefusal = null;
         if (_pending is { } action) Progress.Performed(action, description);
         _pending = null;
         report(ProgressKind.Action, description);
@@ -1449,8 +1548,24 @@ internal sealed partial class ComputerTools(
         _log.LogWarning("Refused {Tool}: {Reason}", tool, Sensitive.Text(reason));
         if (Acting.Contains(tool)) Progress.Refused(tool);
         _pending = null;
-        return reason;
+        // Some refusals come after FlowDesk's own click (a click that missed the field): that is not the person moving
+        // the mouse. A move by the person before this call was already caught when it began.
+        RememberCursor();
+        // A model that sends the same refused call again would loop inside one step, each time resending the whole
+        // conversation: the second time, the step ends, so it looks at a fresh screenshot before it tries anything else.
+        var refusal = tool + "\n" + reason;
+        _sameRefusals = refusal == _lastRefusal ? _sameRefusals + 1 : 1;
+        _lastRefusal = refusal;
+        if (_sameRefusals < 2) return reason;
+        _log.LogInformation("{Tool} refused {Times} times in a row for the same reason; ending the step", tool, _sameRefusals);
+        EndTurn();
+        return reason + $" This is the same answer as for your last {tool} call: calling it the same way again will not " +
+               "work. Change the call as this says, or do something else. A new screenshot follows.";
     }
+
+    /// <summary>The last refusal, and how many times in a row it was given.</summary>
+    private string? _lastRefusal;
+    private int _sameRefusals;
 
     private static bool TryParseButton(string button, out MouseButton result) =>
         Enum.TryParse(string.IsNullOrWhiteSpace(button) ? "left" : button.Trim(), ignoreCase: true, out result);

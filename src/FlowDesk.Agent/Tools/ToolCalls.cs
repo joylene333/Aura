@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 
 namespace FlowDesk.Agent.Tools;
@@ -20,6 +22,136 @@ internal static class ToolCalls
             if (!arguments.TryGetValue(name, out var value) || value is null || value is JsonElement { ValueKind: JsonValueKind.Null })
                 missing.Add(name);
         return missing;
+    }
+
+    /// <summary>
+    /// Fits the call's arguments to the schema where the meaning is plain, so a small slip does not cost a round trip:
+    /// a number or true/false where text is asked becomes that text ("value": 12345 for a ZIP code), text holding a
+    /// whole number where a number is asked becomes the number ("x": "442"), and an object's property given under a
+    /// common other name becomes the one the schema asks for ("text" for "value", "id" for "control"). Everything else
+    /// is left as it is, for the tool's own checks.
+    /// </summary>
+    public static void Coerce(JsonElement schema, AIFunctionArguments arguments)
+    {
+        if (schema.ValueKind != JsonValueKind.Object || !schema.TryGetProperty("properties", out var properties) ||
+            properties.ValueKind != JsonValueKind.Object)
+            return;
+        foreach (var property in properties.EnumerateObject())
+        {
+            if (!arguments.TryGetValue(property.Name, out var value) || value is null) continue;
+            JsonNode? node;
+            try
+            {
+                // A model's call comes as JSON; arguments built in code are turned into it the same way.
+                node = value is JsonElement element ? JsonNode.Parse(element.GetRawText()) : JsonSerializer.SerializeToNode(value);
+            }
+            catch (Exception ex) when (ex is NotSupportedException or JsonException or InvalidOperationException)
+            {
+                continue;
+            }
+            Changed = false;
+            var fitted = Fit(property.Value, node);
+            if (!ReferenceEquals(fitted, node) || Changed)
+                arguments[property.Name] = fitted is null ? null : JsonSerializer.SerializeToElement(fitted);
+        }
+    }
+
+    [ThreadStatic] private static bool Changed;
+
+    /// <summary>Other names models use for an object's properties.</summary>
+    private static readonly Dictionary<string, string[]> Aliases = new(StringComparer.Ordinal)
+    {
+        ["value"] = ["text", "content", "input", "val"],
+        ["control"] = ["id", "controlId", "control_id", "number"],
+        ["option"] = ["choice", "entry"],
+        ["checked"] = ["check", "tick", "ticked"],
+    };
+
+    private static JsonNode? Fit(JsonElement schema, JsonNode? node)
+    {
+        if (node is null || schema.ValueKind != JsonValueKind.Object) return node;
+        var types = Types(schema);
+        switch (node)
+        {
+            case JsonValue value when types.Contains("string") && !types.Contains("number") && !types.Contains("integer"):
+                if (value.GetValueKind() is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)
+                {
+                    Changed = true;
+                    return JsonValue.Create(value.GetValueKind() switch
+                    {
+                        JsonValueKind.True => "true",
+                        JsonValueKind.False => "false",
+                        _ => value.ToJsonString(),
+                    });
+                }
+                return node;
+            case JsonValue value when (types.Contains("integer") || types.Contains("number")) && value.GetValueKind() == JsonValueKind.String:
+                var text = value.GetValue<string>().Trim();
+                if (types.Contains("integer") && long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var whole))
+                {
+                    Changed = true;
+                    return JsonValue.Create(whole);
+                }
+                if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) &&
+                    (!types.Contains("integer") || number == Math.Floor(number)))
+                {
+                    Changed = true;
+                    return types.Contains("integer") ? JsonValue.Create((long)number) : JsonValue.Create(number);
+                }
+                return node;
+            case JsonValue value when types.Contains("boolean") && value.GetValueKind() == JsonValueKind.String:
+                var flag = value.GetValue<string>().Trim().ToLowerInvariant();
+                if (flag is "true" or "yes" or "on" or "checked" or "false" or "no" or "off" or "unchecked")
+                {
+                    Changed = true;
+                    return JsonValue.Create(flag is "true" or "yes" or "on" or "checked");
+                }
+                return node;
+            case JsonArray array when schema.TryGetProperty("items", out var items):
+                for (var i = 0; i < array.Count; i++)
+                {
+                    var item = array[i];
+                    var fitted = Fit(items, item);
+                    if (!ReferenceEquals(fitted, item))
+                    {
+                        array[i] = null;
+                        array[i] = fitted;
+                    }
+                }
+                return array;
+            case JsonObject obj when schema.TryGetProperty("properties", out var props) && props.ValueKind == JsonValueKind.Object:
+                foreach (var (name, others) in Aliases)
+                {
+                    if (!props.TryGetProperty(name, out _) || obj.ContainsKey(name)) continue;
+                    var alias = others.FirstOrDefault(a => obj.ContainsKey(a) && !props.TryGetProperty(a, out _));
+                    if (alias is null) continue;
+                    var moved = obj[alias];
+                    obj.Remove(alias);
+                    obj[name] = moved;
+                    Changed = true;
+                }
+                foreach (var prop in props.EnumerateObject())
+                {
+                    if (!obj.TryGetPropertyValue(prop.Name, out var child)) continue;
+                    var fitted = Fit(prop.Value, child);
+                    if (!ReferenceEquals(fitted, child))
+                    {
+                        obj.Remove(prop.Name);
+                        obj[prop.Name] = fitted;
+                    }
+                }
+                return obj;
+            default:
+                return node;
+        }
+    }
+
+    private static HashSet<string> Types(JsonElement schema)
+    {
+        if (!schema.TryGetProperty("type", out var type)) return [];
+        return type.ValueKind == JsonValueKind.Array
+            ? type.EnumerateArray().Select(t => t.GetString()).OfType<string>().ToHashSet()
+            : type.GetString() is { } one ? [one] : [];
     }
 
     /// <summary>The binding of the arguments failed: a value of the wrong kind, or one the tool cannot read.</summary>

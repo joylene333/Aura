@@ -6,7 +6,8 @@ namespace FlowDesk.Agent;
 
 /// <summary>
 /// Tells a temporary failure of the model provider (rate limit, overload, server error, dropped
-/// connection, HTTP timeout) from a permanent one (bad key, unknown model, invalid request).
+/// connection) from a permanent one (bad key, unknown model, invalid request) and from a call that took too long,
+/// which is not sent again.
 /// Provider SDKs wrap HTTP errors in their own exception types, so the status code is looked for on
 /// any exception in the chain that exposes one.
 /// </summary>
@@ -28,7 +29,9 @@ internal static class TransientErrors
                 continue; // look at what it wraps
             }
             if (ex is SocketException or IOException) return true;
-            if (ex is TaskCanceledException or TimeoutException) return true; // the HTTP client's own timeout, not ours
+            // The HTTP client's own timeout, not ours: the model took longer than FlowDesk waits for one call. Sending the
+            // same call again would only add to the work of a server that is still busy with the first one.
+            if (ex is TaskCanceledException or TimeoutException) return false;
         }
 
         var text = exception.Message;

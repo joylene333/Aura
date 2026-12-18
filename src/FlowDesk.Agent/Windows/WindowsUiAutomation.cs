@@ -18,6 +18,9 @@ namespace FlowDesk.Agent.Windows;
 public sealed class WindowsUiAutomation : IUiAutomation
 {
     public const int MaxControls = 150;
+
+    /// <summary>The most controls looked at in a window, before the fields are put first and the list is cut to <see cref="MaxControls"/>.</summary>
+    private const int MaxRead = 1500;
     private static readonly TimeSpan ActionTimeout = TimeSpan.FromSeconds(3);
 
     // Property, pattern and control type IDs from UIAutomationClient.h (checked against the interop assembly).
@@ -26,7 +29,7 @@ public sealed class WindowsUiAutomation : IUiAutomation
         IsExpandCollapseAvailable = 30028, IsInvokeAvailable = 30031, IsSelectionItemAvailable = 30036,
         IsToggleAvailable = 30041, IsValueAvailable = 30043, ValueValue = 30045, ValueIsReadOnly = 30046, ToggleStateProperty = 30086;
     private const int InvokePattern = 10000, ValuePattern = 10002, ExpandCollapsePattern = 10005, SelectionItemPattern = 10010, TogglePattern = 10015;
-    private const int ListItemType = 50007;
+    private const int ListItemType = 50007, TextType = 50020;
 
     private static readonly Dictionary<int, string> ListedTypes = new()
     {
@@ -102,16 +105,23 @@ public sealed class WindowsUiAutomation : IUiAutomation
         var found = root.FindAllBuildCache(TreeScope.TreeScope_Descendants, condition, cache);
 
         var controls = new List<UiControl>();
-        var elements = new Dictionary<int, (IUIAutomationElement, UiControl)>();
+        var read = new Dictionary<int, IUIAutomationElement>();
+        var labels = new List<UiControlLists.Label>();
         var truncated = false;
         for (var i = 0; i < found.Length; i++)
         {
             var element = found.GetElement(i);
-            if (!ListedTypes.TryGetValue(element.CachedControlType, out var type)) continue;
             var r = element.CachedBoundingRectangle;
             var bounds = new ScreenRect(r.left, r.top, r.right - r.left, r.bottom - r.top);
             if (bounds.IsEmpty) continue;
-            if (controls.Count >= MaxControls) { truncated = true; break; }
+            // Texts on screen are not listed, but name the fields next to them that have no name of their own.
+            if (element.CachedControlType == TextType)
+            {
+                if (element.CachedName is { Length: > 0 } text) labels.Add(new UiControlLists.Label(text, bounds));
+                continue;
+            }
+            if (!ListedTypes.TryGetValue(element.CachedControlType, out var type)) continue;
+            if (controls.Count >= MaxRead) { truncated = true; break; }
 
             var abilities = UiControlAbilities.None;
             if (Flag(element, IsValueAvailable)) abilities |= UiControlAbilities.SetValue;
@@ -122,7 +132,7 @@ public sealed class WindowsUiAutomation : IUiAutomation
 
             var password = element.CachedIsPassword != 0;
             var control = new UiControl(
-                Id: controls.Count + 1,
+                Id: i + 1,
                 Type: type,
                 Name: element.CachedName?.Trim() ?? "",
                 AutomationId: NullIfEmpty(element.CachedAutomationId),
@@ -137,11 +147,15 @@ public sealed class WindowsUiAutomation : IUiAutomation
                 Abilities: abilities,
                 ProcessId: element.CachedProcessId);
             controls.Add(control);
-            elements[control.Id] = (element, control);
+            read[control.Id] = element;
         }
 
+        // Fields first when there are too many, then numbered as listed; each number keeps its element.
+        var (kept, cut) = UiControlLists.Prepare(controls, labels, MaxControls);
+        var elements = kept.ToDictionary(k => k.Control.Id, k => (read[k.ReadId], k.Control));
+
         lock (_gate) _elements = elements;
-        return new UiSnapshot(root.CurrentName ?? "", root.CurrentProcessId, controls, truncated);
+        return new UiSnapshot(root.CurrentName ?? "", root.CurrentProcessId, kept.Select(k => k.Control).ToList(), truncated || cut);
     }
 
     private static bool Flag(IUIAutomationElement element, int property) =>
