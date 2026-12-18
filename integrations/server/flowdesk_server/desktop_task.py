@@ -17,7 +17,7 @@ from typing import Any
 from . import protocol as p
 from .broker import Broker
 from .config import FlowDeskConfig
-from .settings import current_llm_settings, llm_settings_problem
+from .settings import current_llm_settings, current_vision_settings, llm_settings_problem
 from .watchdog import is_orphaned, is_waiting
 
 logger = logging.getLogger("flowdesk_server")
@@ -31,6 +31,17 @@ def app_names(device_id: str) -> dict[str, str] | None:
 
     device = get_device_store().get(device_id)
     return dict(device.app_names) if device and device.app_names else None
+
+
+def approved_notes() -> list[dict]:
+    """The tips about applications a person approved on the admin page; FlowDesk picks the ones a task is about."""
+    from .server import get_note_store
+
+    try:
+        return get_note_store().approved()
+    except OSError:
+        logger.warning("Could not read the tips about applications", exc_info=True)
+        return []
 
 
 FREE_SECONDS = 15.0
@@ -79,6 +90,10 @@ async def start_task(broker: Broker, config: FlowDeskConfig, device_id: str, sta
                                         "at": time.time(), **dispatched})
     request = {k: v for k, v in request.items() if v is not None}
     request.setdefault("llm", current_llm_settings(config))
+    if "visionLlm" not in request and (vision := current_vision_settings()):
+        request["visionLlm"] = vision
+    if "appNotes" not in request and (notes := approved_notes()):
+        request["appNotes"] = notes
     if config.max_steps and "maxSteps" not in request:
         request["maxSteps"] = config.max_steps
     if problem := model_problem(request["llm"]):

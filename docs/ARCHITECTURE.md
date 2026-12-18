@@ -418,6 +418,41 @@ How it stays reliable:
   checks in a row, and a new request finds the computer free. A request while FlowDesk waits for an answer is told
   what it is waiting for, and FlowDesk gives up on a question nobody answers within 30 minutes.
 
+### Seeing and acting on any application
+
+Not every application lists its controls: games, remote desktops, canvases, charts and many custom apps are only
+pixels. For those FlowDesk reads the screen the way a person does, on Windows, a Mac and Linux alike.
+
+* **Screen text (OCR).** `ScreenText.cs` reads text with the system's own engine: Windows.Media.Ocr through one
+  long-running PowerShell (Windows 10 and 11, the languages Windows has installed), Apple's Vision framework through
+  JXA (macOS), and Tesseract on Linux (`tesseract-ocr`; FlowDesk logs a warning and works without it if it is
+  missing). An area is cropped, enlarged for small text and mapped back, so every result is in screenshot pixels.
+  `read_text` reads an area or finds a text ("where is Save?"); when a window lists fewer than three controls,
+  FlowDesk adds the text it sees to the observation as click targets. Screen text is labelled as data, never
+  instructions. Tesseract skips light text on a solid button; FlowDesk's answer tells the model to read just the
+  button's own area then.
+* **Boards.** `set_grid` marks a board (rows x columns) and shows it with its cells numbered; `read_grid` returns it as
+  a table: each cell's inside is read by OCR, cells OCR skipped are read again side by side as one line (a lone
+  character is repeated, since OCR drops single characters), and cells holding a picture are marked `?` for the
+  vision model or a close-up. `click_cell` and `fill_cells` act by cell; `fill_cells` reads every cell back.
+* **Waiting on the screen.** `wait_until` watches for the screen (or an area) to change, settle, or show or lose a
+  text, up to 60 seconds, so the model doesn't guess sleeps. It does not count as an action.
+* **Keys that did nothing.** `press_keys` takes a sequence ("left down left") in one call and stops at the first key
+  that changes nothing on the screen, saying so: usually the window needs a click to get the keyboard. The system
+  prompt asks the model to read on-screen instructions first and to click inside a window before typing into it.
+* **Every display.** `DisplayView` numbers the displays (the primary first) and shows the model one at a time; it
+  follows the window being worked in, and `show_display` switches. Clicks and keys use global coordinates
+  (`ScreenScaler.Origin`), so a task works on any display.
+* **A vision model for hard looks (optional).** Set on the admin page, it reads board cells OCR could not and
+  answers `look_closer` (a close-up with a question: "which piece is on e4?", "where is the blue button?"). Its key
+  is handled like the main model's: memory only, never logged.
+* **Looking things up.** `look_up` searches the web on the PC (the same hidden browser as web search) for how an
+  application or game works, without leaving the task. The answer is data, not instructions.
+* **Tips about applications.** People add tips on the admin page ("2048: click the board once, then use the arrow
+  keys"); FlowDesk sends the approved ones for the applications a task names or mentions. The model can save what it
+  learned (`save_app_note`) when a task succeeds; such tips wait on the admin page until a person approves them,
+  because a tip learned from a screen could carry planted instructions.
+
 ### The frame around the screen
 
 While a task runs, `ComputerUseAgent` drives an `IScreenOverlay`. On Windows that's `WindowsScreenOverlay`:
@@ -471,6 +506,11 @@ following its events, turning an answer into a reply).
 
 * **One key per computer.** The admin page (or `flowdesk-devices a2a-key`) makes an A2A key for a paired
   computer. Only its hash is stored. A request with that key can only reach that computer.
+* **Stopping the flow stops FlowDesk.** Langflow and Robility Flow send nothing when a person stops a flow: the run
+  is cancelled and its HTTP call closed. The server watches each blocking `SendMessage` (and each stream) for the
+  caller hanging up and then cancels the task on the computer (`FLOWDESK_A2A_STOP_WHEN_CALLER_LEAVES`, on by
+  default), so the person's next message starts a new task. While FlowDesk waits for an answer there is no open
+  call to close: replying `stop` (or the Stop button in FlowDesk's tray) ends it then.
 * **Questions go back to the caller.** When FlowDesk asks, the A2A task goes to `input-required` and the
   question (with a link to the screen) is returned. The caller's next message is the answer. Langflow sends
   each turn as a new message without a task id, so the server keeps a pointer to each computer's current A2A

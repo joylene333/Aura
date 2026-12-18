@@ -159,7 +159,7 @@ These last for that terminal window only:
 set LANGFLOW_SUPERUSER=admin
 set LANGFLOW_SUPERUSER_PASSWORD=choose-a-password
 # Windows PowerShell
-$env:LANGFLOW_SUPERUSER="admin"; $env:LANGFLOW_SUPERUSER_PASSWORD="choose-a-password"
+$env:LANGFLOW_SUPERUSER="admin"; $env:LANGFLOW_SUPERUSER_PASSWORD="<your password>"
 # Mac / Linux
 export LANGFLOW_SUPERUSER=admin LANGFLOW_SUPERUSER_PASSWORD=choose-a-password
 
@@ -354,7 +354,10 @@ dotnet publish src/FlowDesk -c Release -r linux-x64 --self-contained -o artifact
 Copy the folder to the Linux machine and start `./FlowDesk` from the desktop (not over SSH). If copying lost the
 program's permissions, run `chmod +x FlowDesk` first. It needs the X11 input and window libraries that desktops
 normally have; on a minimal system, `sudo apt install libxtst6 libxrandr2 libxres1 libsecret-1-0` (Debian, Ubuntu) or
-`sudo dnf install libXtst libXrandr libXres libsecret` (Fedora).
+`sudo dnf install libXtst libXrandr libXres libsecret` (Fedora). To read text on the screen (games, remote desktops,
+apps that list no controls), install Tesseract: `sudo apt install tesseract-ocr` or `sudo dnf install tesseract`.
+Windows and macOS read screen text with their own built-in engines; on Windows, the OCR language follows the
+languages installed in Windows settings.
 
 ## Upgrading from Aura
 

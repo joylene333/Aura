@@ -3,171 +3,437 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>FlowDesk admin</title>
   <style>
-    :root { --accent: #512BD4; --line: #e3e0ee; --muted: #6b6880; }
+    :root {
+      --brand: #512BD4; --accent: #5b3fe0; --accent-hover: #4a2fca; --accent-soft: #efebff; --accent-text: #4127b8;
+      --bg: #f5f6fa; --surface: #ffffff; --surface-2: #f9fafc; --line: #e5e7ef; --line-strong: #d3d6e2;
+      --text: #12141f; --muted: #5f6478; --faint: #8b90a3;
+      --green: #16794a; --green-soft: #e6f6ee; --green-dot: #1fb36b;
+      --red: #b42318; --red-soft: #fdeceb; --amber: #92570a; --amber-soft: #fff4e0;
+      --shadow: 0 1px 2px rgba(16, 20, 40, .04), 0 2px 8px rgba(16, 20, 40, .05);
+      --ring: 0 0 0 3px rgba(91, 63, 224, .22);
+      --radius: 14px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --accent: #8a74ff; --accent-hover: #9c89ff; --accent-soft: #241e45; --accent-text: #c3b8ff;
+        --bg: #0c0d13; --surface: #15161f; --surface-2: #1a1c27; --line: #262838; --line-strong: #33364a;
+        --text: #eceef6; --muted: #a0a5ba; --faint: #737891;
+        --green: #5fd39a; --green-soft: #12301f; --green-dot: #34d07f;
+        --red: #ff8a80; --red-soft: #3a1714; --amber: #f3b65b; --amber-soft: #352510;
+        --shadow: 0 1px 2px rgba(0, 0, 0, .3); --ring: 0 0 0 3px rgba(138, 116, 255, .3);
+      }
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; font: 15px/1.5 system-ui, "Segoe UI", sans-serif; color: #1d1b26; background: #f7f6fb; }
-    header { background: var(--accent); color: #fff; padding: 14px 24px; display: flex; gap: 16px; align-items: center; }
-    header strong { font-size: 18px; }
-    header span { color: #D9CFFF; font-size: 14px; flex: 1; }
-    header button { margin: 0; background: rgba(255,255,255,.15); }
-    main { max-width: 1000px; margin: 24px auto; padding: 0 24px; display: grid; gap: 24px; }
-    section { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
-    h2 { font-size: 15px; margin: 0 0 12px; }
-    label { display: block; font-size: 13px; color: var(--muted); margin: 4px 0 4px; }
-    select, input { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
-    button { margin-top: 14px; padding: 8px 16px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
-    button.secondary { background: #ece9f6; color: #1d1b26; }
-    button.danger { background: #fdecec; color: #b3261e; margin: 0; padding: 4px 10px; font-size: 13px; }
-    button:disabled { opacity: .5; cursor: default; }
-    .hint { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
-    .fields { display: grid; grid-template-columns: minmax(190px, 1.2fr) 2fr 1.4fr 1.6fr; gap: 0 14px; }
-    .pair { display: grid; grid-template-columns: 1fr auto; gap: 0 14px; align-items: end; }
-    .pair button { margin: 0; }
-    .check { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--muted); font-size: 13px; }
-    .check input { width: auto; }
-    .msg { font-size: 13px; margin-left: 10px; }
-    .msg.bad { color: #b3261e; } .msg.ok { color: #1e7b3a; }
-    details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 10px; }
-    details ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
-    code { font-size: 12px; background: #f1eff8; padding: 1px 4px; border-radius: 4px; word-break: break-all; }
-    table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 14px; }
-    th { text-align: left; color: var(--muted); font-weight: 500; font-size: 13px; }
-    th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
-    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #c9c5d6; margin-right: 6px; }
-    .dot.on { background: #1e9e4a; }
-    #newKey { display: none; margin-top: 14px; padding: 12px; border-radius: 8px; background: #e7f6ec; font-size: 14px; }
-    #newKey code { display: block; margin: 6px 0; padding: 8px; font-size: 13px; background: #fff; }
-    #newKey .hint { display: block; margin: 0 0 6px; overflow-wrap: anywhere; }
-    #signin { max-width: 460px; }
+    html { scroll-behavior: smooth; scroll-padding-top: 84px; }
+    body { margin: 0; font: 14.5px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+           color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; }
     .hidden { display: none !important; }
-    #pcs td button + button { margin-left: 6px; }
-    #names { margin-top: 18px; padding: 14px; border: 1px solid #d0d7de; border-radius: 8px; }
-    #names h3 { margin: 0 0 6px; font-size: 16px; }
-    #names .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-    #namesText { width: 100%; height: 190px; font-family: Consolas, Menlo, monospace; font-size: 13px; box-sizing: border-box; }
-    #installedList { list-style: none; margin: 6px 0 0; padding: 0; height: 160px; overflow: auto; border: 1px solid #d0d7de; border-radius: 6px; font-size: 13px; }
-    #installedList li { padding: 3px 8px; cursor: pointer; }
-    #installedList li:hover { background: #eef2f6; }
-    @media (max-width: 700px) { #names .cols { grid-template-columns: 1fr; } }
-    @media (max-width: 800px) { .fields, .pair { grid-template-columns: 1fr; } }
+    svg { flex: none; }
+
+    /* ---- layout: a side bar once signed in ---- */
+    .app { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); }
+    body.signed-in .app { grid-template-columns: 248px minmax(0, 1fr); }
+    aside { display: none; }
+    body.signed-in aside { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh;
+                           padding: 20px 14px; background: var(--surface); border-right: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: 11px; padding: 4px 10px 18px; }
+    .logo { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: #fff;
+            background: linear-gradient(135deg, #6a46f0, var(--brand) 60%, #3b1fa3); box-shadow: 0 4px 12px rgba(81, 43, 212, .35); }
+    .brand b { display: block; font-size: 16px; letter-spacing: -.01em; }
+    .brand small { display: block; color: var(--muted); font-size: 12px; margin-top: -2px; }
+    nav a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; color: var(--muted);
+            text-decoration: none; font-weight: 500; }
+    nav a:hover { background: var(--surface-2); color: var(--text); }
+    nav a.on { background: var(--accent-soft); color: var(--accent-text); }
+    nav .label { flex: 1; }
+    nav .count { font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--surface-2);
+                 border: 1px solid var(--line); color: var(--muted); }
+    nav .count.alert { background: var(--amber-soft); border-color: transparent; color: var(--amber); }
+    .side-foot { margin-top: auto; border-top: 1px solid var(--line); padding-top: 12px; }
+
+    .content { min-width: 0; }
+    .topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px; padding: 16px 32px;
+              background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(10px);
+              border-bottom: 1px solid var(--line); }
+    .topbar h1 { margin: 0; font-size: 18px; letter-spacing: -.01em; }
+    .topbar p { margin: 0; color: var(--muted); font-size: 13px; }
+    .topbar .grow { flex: 1; }
+    body:not(.signed-in) .topbar { display: none; }
+    .stats { display: flex; gap: 8px; flex-wrap: wrap; }
+    .stat { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; font-size: 12.5px;
+            background: var(--surface); border: 1px solid var(--line); color: var(--muted); }
+    .stat b { color: var(--text); }
+    .stat .dot { margin: 0; }
+    main { max-width: 1120px; margin: 0 auto; padding: 28px 32px 64px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
+    section { min-width: 0; }
+
+    /* ---- cards ---- */
+    section { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+    .card-head { display: flex; gap: 14px; align-items: flex-start; padding: 20px 24px 0; }
+    .icon { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft);
+            color: var(--accent-text); flex: none; }
+    .card-head h2 { margin: 0; font-size: 15.5px; letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; }
+    .card-head .sub { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+    .tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 2px 8px; border-radius: 999px;
+           background: var(--surface-2); border: 1px solid var(--line); color: var(--muted); }
+    .card-body { padding: 18px 24px 22px; }
+    .status-line { margin: 0 0 16px; padding: 10px 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line);
+                   color: var(--muted); font-size: 13.5px; }
+    .status-line b { color: var(--text); }
+    .hint { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+
+    /* ---- forms ---- */
+    label { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
+    select, input, textarea { width: 100%; font: inherit; color: var(--text); padding: 9px 12px; border: 1px solid var(--line-strong);
+                              border-radius: 9px; background: var(--surface); transition: border-color .15s, box-shadow .15s; }
+    select { appearance: none; padding-right: 34px; cursor: pointer;
+             background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+             background-position: calc(100% - 17px) 52%, calc(100% - 12px) 52%; background-size: 5px 5px; background-repeat: no-repeat; }
+    input::placeholder, textarea::placeholder { color: var(--faint); }
+    select:focus, input:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
+    input:disabled { background: var(--surface-2); color: var(--faint); }
+    .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+    .fields .wide { grid-column: span 2; }
+    .check { display: inline-flex; align-items: center; gap: 8px; margin: 14px 0 0; color: var(--muted); font-size: 13px; font-weight: 500; cursor: pointer; }
+    .check input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+    .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+    .actions.tight { margin-top: 8px; }
+    .row { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: end; }
+    .row.tips { grid-template-columns: minmax(140px, 1fr) minmax(220px, 3fr) auto; }
+
+    /* ---- buttons (the script adds .secondary and .danger) ---- */
+    button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 16px; border: 1px solid transparent;
+             border-radius: 9px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; font-size: 13.5px;
+             cursor: pointer; white-space: nowrap; transition: background .15s, border-color .15s, box-shadow .15s; }
+    button:hover { background: var(--accent-hover); }
+    button:focus-visible { outline: none; box-shadow: var(--ring); }
+    button.secondary { background: var(--surface); color: var(--text); border-color: var(--line-strong); }
+    button.secondary:hover { background: var(--surface-2); }
+    button.danger { background: transparent; color: var(--red); border-color: transparent; }
+    button.danger:hover { background: var(--red-soft); }
+    button.ghost { background: transparent; color: var(--muted); width: 100%; justify-content: flex-start; padding: 8px 10px; font-weight: 500; }
+    button.ghost:hover { background: var(--surface-2); color: var(--text); }
+    button:disabled { opacity: .45; cursor: default; }
+    td button { padding: 5px 10px; font-size: 12.5px; border-radius: 8px; }
+    .msg { font-size: 13px; font-weight: 500; }
+    .msg:empty { display: none; }
+    .msg.bad { color: var(--red); } .msg.ok { color: var(--green); }
+
+    details { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+    details summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 600; list-style: none; display: inline-flex; gap: 6px; align-items: center; }
+    details summary::-webkit-details-marker { display: none; }
+    details summary::before { content: "›"; display: inline-block; transition: transform .15s; font-size: 16px; line-height: 1; }
+    details[open] summary::before { transform: rotate(90deg); }
+    details ul { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; display: grid; gap: 6px; }
+    code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--surface-2); border: 1px solid var(--line);
+           padding: 1px 5px; border-radius: 5px; word-break: break-all; }
+
+    /* ---- tables ---- */
+    .table-wrap { margin-top: 20px; border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em;
+         background: var(--surface-2); }
+    th, td { padding: 11px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover td { background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+    td:first-child { font-weight: 600; }
+    #pcs td:last-child:not(.hint) { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+    #noteRows td:last-child:not(.hint) { white-space: nowrap; text-align: right; }
+    #noteRows input { padding: 6px 10px; font-size: 13px; }
+    #noteRows td:first-child { width: 22%; }
+    td.hint { padding: 26px; color: var(--faint); font-weight: 400; margin: 0; }
+    .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; margin-right: 4px; }
+    .badge.ok { background: var(--green-soft); color: var(--green); }
+    .badge.wait { background: var(--amber-soft); color: var(--amber); }
+    #noteRows td:nth-child(3) { color: var(--muted); font-size: 12.5px; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); margin-right: 8px; vertical-align: 1px; }
+    .dot.on { background: var(--green-dot); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green-dot) 22%, transparent); }
+
+    /* ---- the key shown once ---- */
+    #newKey { display: none; margin-top: 18px; padding: 16px 18px; border-radius: 12px; background: var(--green-soft);
+              border: 1px solid color-mix(in srgb, var(--green) 30%, transparent); font-size: 13.5px; }
+    #newKey code { display: block; margin: 10px 0; padding: 10px 12px; font-size: 13px; background: var(--surface); user-select: all; }
+    #newKey .hint { display: block; margin: 0 0 10px; overflow-wrap: anywhere; }
+
+    /* ---- application names ---- */
+    #names { margin-top: 20px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+    #names h3 { margin: 0 0 6px; font-size: 15px; }
+    #names .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    #namesText { height: 210px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
+    #installedFilter { margin-bottom: 8px; }
+    #installedList { list-style: none; margin: 0; padding: 4px; height: 166px; overflow: auto; border: 1px solid var(--line-strong);
+                     border-radius: 9px; font-size: 13px; background: var(--surface); }
+    #installedList li { padding: 5px 9px; cursor: pointer; border-radius: 6px; }
+    #installedList li:hover { background: var(--accent-soft); color: var(--accent-text); }
+
+    /* ---- sign in ---- */
+    #signin { width: min(420px, 100%); margin: 12vh auto 0; padding: 32px; }
+    #signin .brand { padding: 0 0 22px; }
+    #signin h2 { margin: 0 0 4px; font-size: 20px; letter-spacing: -.015em; }
+    #signin .actions button { width: 100%; padding: 11px; }
+
+    @media (max-width: 900px) {
+      body.signed-in .app { grid-template-columns: minmax(0, 1fr); }
+      body.signed-in aside { z-index: 6; height: auto; flex-direction: row; align-items: center; gap: 6px;
+                             padding: 10px 14px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
+      aside .brand { padding: 0 8px 0 0; } aside .brand span:last-child, nav .count, nav .label { display: none; }
+      nav { display: flex; gap: 2px; } nav a { padding: 9px; }
+      .side-foot button.ghost { width: auto; }
+      .stats { display: none; }
+      .side-foot { margin: 0 0 0 auto; border: 0; padding: 0; }
+      .topbar { position: static; padding: 14px 18px; }
+      main { padding: 18px 16px 48px; }
+      .fields { grid-template-columns: minmax(0, 1fr); }
+      .fields .wide { grid-column: auto; }
+      .card-head, .card-body { padding-left: 16px; padding-right: 16px; }
+      .row, .row.tips, #names .cols { grid-template-columns: 1fr; }
+      #pcs td:last-child:not(.hint) { justify-content: flex-start; }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
   </style>
 </head>
 <body>
-<header>
-  <strong>FlowDesk</strong>
-  <span>Admin page of this FlowDesk server</span>
-  <button id="signout" class="hidden">Sign out</button>
-</header>
-<main>
-  <section id="signin">
-    <h2>Sign in</h2>
-    <p class="hint" id="signinHint">Enter this server's admin token (<code>FLOWDESK_ADMIN_TOKEN</code>).</p>
-    <label for="token">Admin token</label>
-    <input id="token" type="password" autocomplete="current-password">
-    <button id="signinBtn">Sign in</button>
-    <span id="signinMsg" class="msg" role="status"></span>
-  </section>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M7 10l2.5 2.5L14 8"/></symbol>
+  <symbol id="i-model" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-pc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-tip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3L21 2M17 6l3 3M15 8l2 2"/></symbol>
+</svg>
+<div class="app">
+  <aside aria-label="Sections">
+    <div class="brand">
+      <span class="logo"><svg width="19" height="19"><use href="#i-logo"/></svg></span>
+      <span><b>FlowDesk</b><small>Server admin</small></span>
+    </div>
+    <nav id="nav">
+      <a href="#model" class="on"><svg width="18" height="18"><use href="#i-model"/></svg><span class="label">Model</span></a>
+      <a href="#vision"><svg width="18" height="18"><use href="#i-eye"/></svg><span class="label">Vision model</span></a>
+      <a href="#computers"><svg width="18" height="18"><use href="#i-pc"/></svg><span class="label">Computers</span><span class="count" id="navPcs">0</span></a>
+      <a href="#notes"><svg width="18" height="18"><use href="#i-tip"/></svg><span class="label">App tips</span><span class="count alert hidden" id="navTips" title="Tips waiting for approval">0</span></a>
+    </nav>
+    <div class="side-foot">
+      <button id="signout" class="ghost hidden"><svg width="17" height="17"><use href="#i-out"/></svg>Sign out</button>
+    </div>
+  </aside>
 
-  <section id="model" class="hidden">
-    <h2>Model FlowDesk uses</h2>
-    <p class="hint" id="llmStatus">Loading…</p>
-    <div class="fields">
-      <div>
-        <label for="llmProvider">Provider</label>
-        <select id="llmProvider"><option value="openai-compatible">OpenAI-compatible</option></select>
+  <div class="content">
+    <header class="topbar">
+      <div class="grow">
+        <h1>Admin</h1>
+        <p>Set up the model, pair computers and review what FlowDesk learns.</p>
       </div>
-      <div>
-        <label for="llmEndpoint">Base URL</label>
-        <input id="llmEndpoint" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false">
+      <div class="stats" aria-live="polite">
+        <span class="stat"><span class="dot on"></span><b id="statOnline">0</b> online</span>
+        <span class="stat"><b id="statPaired">0</b> paired</span>
       </div>
-      <div>
-        <label for="llmModel">Model</label>
-        <input id="llmModel" placeholder="gpt-4.1" autocomplete="off" spellcheck="false">
-      </div>
-      <div>
-        <label for="llmKey">API key</label>
-        <input id="llmKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…">
-      </div>
-      <div>
-        <label for="llmMarks">Marks on its screenshots</label>
-        <select id="llmMarks">
-          <option value="controls">Numbered boxes on controls (recommended)</option>
-          <option value="grid">Boxes, and a grid where there are none</option>
-          <option value="off">None: plain screenshots</option>
-        </select>
-      </div>
-    </div>
-    <label class="check"><input type="checkbox" id="llmNoKey"> This server needs no key (for example Ollama or LM Studio)</label>
-    <button id="llmSave">Save</button>
-    <button id="llmReset" class="secondary">Use the .env settings</button>
-    <span id="llmMsg" class="msg" role="status"></span>
-    <details>
-      <summary>Examples and notes</summary>
-      <ul>
-        <li>OpenAI <code>https://api.openai.com/v1</code> · OpenRouter <code>https://openrouter.ai/api/v1</code> ·
-            Ollama <code>http://localhost:11434/v1</code> · LM Studio <code>http://localhost:1234/v1</code> ·
-            vLLM <code>http://&lt;server&gt;:8000/v1</code></li>
-        <li>The computer running FlowDesk calls this address, not this server, so <code>localhost</code> means that computer.</li>
-        <li>The model must accept images (screenshots) and tool calls.</li>
-        <li>Marks help the model aim. FlowDesk draws them on the screenshots it sends this model only; the screenshots
-            people see are never marked. Numbered boxes go on the controls FlowDesk can read (Windows); the grid, labelled
-            with coordinates, goes on screens it can't (games, drawings, remote desktops) and on close-ups. Some models aim
-            better with marks and some worse: try a few tasks before you change it for everyone.</li>
-        <li>Plain http is allowed only for localhost and the local network; anything else needs https.</li>
-        <li>Used for every task this server sends, instead of <code>FLOWDESK_LLM_*</code> in <code>.env</code>. Kept in this
-            server's memory only: a restart forgets it, and the key is never shown again or written to disk.</li>
-      </ul>
-    </details>
-  </section>
+    </header>
 
-  <section id="computers" class="hidden">
-    <h2>Computers</h2>
-    <p class="hint">Pair a computer, then paste its key into FlowDesk on that PC (tray icon → Settings → Pairing key).</p>
-    <div class="pair">
-      <div>
-        <label for="pcName">Computer name</label>
-        <input id="pcName" placeholder="Front desk PC" maxlength="80">
-      </div>
-      <button id="pairBtn">Create pairing key</button>
-    </div>
-    <span id="pairMsg" class="msg" role="status"></span>
-    <div id="newKey">
-      <strong><span id="newKeyKind">Pairing key</span> for <span id="newKeyName"></span></strong>. Copy it now: it is shown only once.
-      <code id="newKeyValue"></code>
-      <span id="newKeyHint" class="hint"></span>
-      <button id="copyKey" class="secondary">Copy</button>
-    </div>
-    <table>
-      <thead><tr><th>Computer</th><th>Status</th><th>Applications</th><th></th></tr></thead>
-      <tbody id="pcs"><tr><td colspan="4" class="hint">Loading…</td></tr></tbody>
-    </table>
-    <div id="names" class="hidden">
-      <h3>Application names for <span id="namesPc"></span></h3>
-      <p class="hint">FlowDesk opens the applications installed on this computer by name, so "Excel" or "Notepad" need nothing here.
-        Add a line for each name people use that differs from the installed name, for example <code>ERP = LegacyERP Client 7</code>.
-        For an application that is not in the Start menu, give the full path of its program on that computer instead, for example
-        <code>Billing = C:\Apps\Billing\billing.exe</code>. FlowDesk checks the program is there before opening it, and never opens
-        command shells or system tools this way.</p>
-      <div class="cols">
-        <div>
-          <label for="namesText">Name people use = installed application or program path, one per line</label>
-          <textarea id="namesText" spellcheck="false" placeholder="ERP = LegacyERP Client 7&#10;Billing = C:\Apps\Billing\billing.exe"></textarea>
+    <main>
+      <section id="signin">
+        <div class="brand">
+          <span class="logo"><svg width="19" height="19"><use href="#i-logo"/></svg></span>
+          <span><b>FlowDesk</b><small>Server admin</small></span>
         </div>
-        <div>
-          <label for="installedFilter">Installed on this computer (click one to add it)</label>
-          <input id="installedFilter" placeholder="Search" autocomplete="off">
-          <ul id="installedList"></ul>
-          <span id="installedHint" class="hint"></span>
+        <h2>Sign in</h2>
+        <p class="hint" id="signinHint">Enter this server's admin token (<code>FLOWDESK_ADMIN_TOKEN</code>).</p>
+        <label for="token">Admin token</label>
+        <input id="token" type="password" autocomplete="current-password">
+        <div class="actions">
+          <button id="signinBtn">Sign in</button>
+          <span id="signinMsg" class="msg" role="status"></span>
         </div>
-      </div>
-      <button id="namesSave">Save names</button>
-      <button id="namesClose" class="secondary">Close</button>
-      <span id="namesMsg" class="msg" role="status"></span>
-    </div>
-  </section>
-</main>
+      </section>
+
+      <section id="model" class="hidden">
+        <div class="card-head">
+          <span class="icon"><svg width="19" height="19"><use href="#i-model"/></svg></span>
+          <div><h2>Model FlowDesk uses</h2><p class="sub">The model that sees the screen and decides each step.</p></div>
+        </div>
+        <div class="card-body">
+          <p class="status-line" id="llmStatus">Loading…</p>
+          <div class="fields">
+            <div>
+              <label for="llmProvider">Provider</label>
+              <select id="llmProvider"><option value="openai-compatible">OpenAI-compatible</option></select>
+            </div>
+            <div class="wide">
+              <label for="llmEndpoint">Base URL</label>
+              <input id="llmEndpoint" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false">
+            </div>
+            <div>
+              <label for="llmModel">Model</label>
+              <input id="llmModel" placeholder="gpt-4.1" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="wide">
+              <label for="llmKey">API key</label>
+              <input id="llmKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…">
+            </div>
+            <div class="wide">
+              <label for="llmMarks">Marks on its screenshots</label>
+              <select id="llmMarks">
+                <option value="controls">Numbered boxes on controls (recommended)</option>
+                <option value="grid">Boxes, and a grid where there are none</option>
+                <option value="off">None: plain screenshots</option>
+              </select>
+            </div>
+          </div>
+          <label class="check"><input type="checkbox" id="llmNoKey"> This server needs no key (for example Ollama or LM Studio)</label>
+          <div class="actions">
+            <button id="llmSave">Save</button>
+            <button id="llmReset" class="secondary">Use the .env settings</button>
+            <span id="llmMsg" class="msg" role="status"></span>
+          </div>
+          <details>
+            <summary>Examples and notes</summary>
+            <ul>
+              <li>OpenAI <code>https://api.openai.com/v1</code> · OpenRouter <code>https://openrouter.ai/api/v1</code> ·
+                  Ollama <code>http://localhost:11434/v1</code> · LM Studio <code>http://localhost:1234/v1</code> ·
+                  vLLM <code>http://&lt;server&gt;:8000/v1</code></li>
+              <li>The computer running FlowDesk calls this address, not this server, so <code>localhost</code> means that computer.</li>
+              <li>The model must accept images (screenshots) and tool calls.</li>
+              <li>Marks help the model aim. FlowDesk draws them on the screenshots it sends this model only; the screenshots
+                  people see are never marked. Numbered boxes go on the controls FlowDesk can read (Windows); the grid, labelled
+                  with coordinates, goes on screens it can't (games, drawings, remote desktops) and on close-ups. Some models aim
+                  better with marks and some worse: try a few tasks before you change it for everyone.</li>
+              <li>Plain http is allowed only for localhost and the local network; anything else needs https.</li>
+              <li>Used for every task this server sends, instead of <code>FLOWDESK_LLM_*</code> in <code>.env</code>. Kept in this
+                  server's memory only: a restart forgets it, and the key is never shown again or written to disk.</li>
+            </ul>
+          </details>
+        </div>
+      </section>
+
+      <section id="vision" class="hidden">
+        <div class="card-head">
+          <span class="icon"><svg width="19" height="19"><use href="#i-eye"/></svg></span>
+          <div><h2>Vision model <span class="tag">Optional</span></h2>
+            <p class="sub">A second model that sees pictures better, used only for hard looks.</p></div>
+        </div>
+        <div class="card-body">
+          <p class="status-line" id="visionStatus">Loading…</p>
+          <p class="hint">Used for reading a game board or a chart, finding where to click when nothing there is listed, and checking
+            a result the main model is unsure of. Leave it empty to use the main model for everything.</p>
+          <div class="fields">
+            <div>
+              <label for="visionProvider">Provider</label>
+              <select id="visionProvider"><option value="openai-compatible">OpenAI-compatible</option></select>
+            </div>
+            <div class="wide">
+              <label for="visionEndpoint">Base URL</label>
+              <input id="visionEndpoint" placeholder="https://openrouter.ai/api/v1" autocomplete="off" spellcheck="false">
+            </div>
+            <div>
+              <label for="visionModel">Model</label>
+              <input id="visionModel" placeholder="a model that accepts images" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="wide">
+              <label for="visionKey">API key</label>
+              <input id="visionKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…">
+            </div>
+          </div>
+          <label class="check"><input type="checkbox" id="visionNoKey"> This server needs no key</label>
+          <div class="actions">
+            <button id="visionSave">Save</button>
+            <button id="visionReset" class="secondary">Remove</button>
+            <span id="visionMsg" class="msg" role="status"></span>
+          </div>
+        </div>
+      </section>
+
+      <section id="computers" class="hidden">
+        <div class="card-head">
+          <span class="icon"><svg width="19" height="19"><use href="#i-pc"/></svg></span>
+          <div><h2>Computers</h2>
+            <p class="sub">Pair a computer, then paste its key into FlowDesk on that PC (tray icon → Settings → Pairing key).</p></div>
+        </div>
+        <div class="card-body">
+          <div class="row">
+            <div>
+              <label for="pcName">Computer name</label>
+              <input id="pcName" placeholder="Front desk PC" maxlength="80">
+            </div>
+            <button id="pairBtn"><svg width="16" height="16"><use href="#i-key"/></svg>Create pairing key</button>
+          </div>
+          <div class="actions tight"><span id="pairMsg" class="msg" role="status"></span></div>
+          <div id="newKey">
+            <strong><span id="newKeyKind">Pairing key</span> for <span id="newKeyName"></span></strong>. Copy it now: it is shown only once.
+            <code id="newKeyValue"></code>
+            <span id="newKeyHint" class="hint"></span>
+            <button id="copyKey" class="secondary">Copy</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Computer</th><th>Status</th><th>Applications</th><th></th></tr></thead>
+              <tbody id="pcs"><tr><td colspan="4" class="hint">Loading…</td></tr></tbody>
+            </table>
+          </div>
+          <div id="names" class="hidden">
+            <h3>Application names for <span id="namesPc"></span></h3>
+            <p class="hint">FlowDesk opens the applications installed on this computer by name, so "Excel" or "Notepad" need nothing here.
+              Add a line for each name people use that differs from the installed name, for example <code>ERP = LegacyERP Client 7</code>.
+              For an application that is not in the Start menu, give the full path of its program on that computer instead, for example
+              <code>Billing = C:\Apps\Billing\billing.exe</code>. FlowDesk checks the program is there before opening it, and never opens
+              command shells or system tools this way.</p>
+            <div class="cols">
+              <div>
+                <label for="namesText">Name people use = installed application or program path, one per line</label>
+                <textarea id="namesText" spellcheck="false" placeholder="ERP = LegacyERP Client 7&#10;Billing = C:\Apps\Billing\billing.exe"></textarea>
+              </div>
+              <div>
+                <label for="installedFilter">Installed on this computer (click one to add it)</label>
+                <input id="installedFilter" placeholder="Search" autocomplete="off">
+                <ul id="installedList"></ul>
+                <span id="installedHint" class="hint"></span>
+              </div>
+            </div>
+            <div class="actions">
+              <button id="namesSave">Save names</button>
+              <button id="namesClose" class="secondary">Close</button>
+              <span id="namesMsg" class="msg" role="status"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="notes" class="hidden">
+        <div class="card-head">
+          <span class="icon"><svg width="19" height="19"><use href="#i-tip"/></svg></span>
+          <div><h2>Tips about applications</h2>
+            <p class="sub">Hints the model gets for the applications a task is about. The screen always wins.</p></div>
+        </div>
+        <div class="card-body">
+          <p class="hint">For example <code>2048: click the board once, then move the tiles with the arrow keys</code>. FlowDesk also
+            saves tips it learns while it works: they wait here until you approve them, because a tip learned from a screen could
+            carry instructions someone planted there. Never put passwords or task data in a tip.</p>
+          <div class="row tips">
+            <div>
+              <label for="noteApp">Application</label>
+              <input id="noteApp" placeholder="Excel" maxlength="80">
+            </div>
+            <div>
+              <label for="noteText">Tip</label>
+              <input id="noteText" placeholder="To add a customer, use Customers > New, not the toolbar" maxlength="300">
+            </div>
+            <button id="noteAdd">Add tip</button>
+          </div>
+          <div class="actions tight"><span id="noteMsg" class="msg" role="status"></span></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Application</th><th>Tip</th><th>Status</th><th></th></tr></thead>
+              <tbody id="noteRows"><tr><td colspan="4" class="hint">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
 <script src="admin.js"></script>
 </body>
 </html>

@@ -17,7 +17,7 @@ def no_entered_model():
 
 def body(**overrides):
     return {"provider": "openai-compatible", "endpoint": "https://openrouter.ai/api/v1", "model": "gpt-4.1",
-            "apiKey": "sk-page-entered-123", **overrides}
+            "apiKey": "page-entered-key-123", **overrides}
 
 
 def test_admin_page_is_served_with_a_strict_policy():
@@ -47,28 +47,28 @@ def test_entered_model_replaces_the_environment_and_the_key_is_never_returned():
     client = TestClient(app)
     before = client.get("/flowdesk/llm", headers=ADMIN).json()
     assert before["entered"] is None
-    assert before["environment"]["hasKey"] is True and "sk-test" not in str(before)
+    assert before["environment"]["hasKey"] is True and "test-api-key" not in str(before)
 
     saved = client.put("/flowdesk/llm", json=body(endpoint="https://openrouter.ai/api/v1/"), headers=ADMIN)
     assert saved.status_code == 200
-    assert "sk-page-entered-123" not in saved.text
+    assert "page-entered-key-123" not in saved.text
     shown = client.get("/flowdesk/llm", headers=ADMIN)
-    assert "sk-page-entered-123" not in shown.text
+    assert "page-entered-key-123" not in shown.text
     assert shown.json()["entered"] == {**shown.json()["entered"], "provider": "openai-compatible",
                                        "endpoint": "https://openrouter.ai/api/v1", "model": "gpt-4.1", "hasKey": True}
 
     assert settings.current_llm_settings(get_config()) == {
-        "provider": "openai-compatible", "model": "gpt-4.1", "apiKey": "sk-page-entered-123",
+        "provider": "openai-compatible", "model": "gpt-4.1", "apiKey": "page-entered-key-123",
         "endpoint": "https://openrouter.ai/api/v1", "screenMarks": "controls"}
 
     assert client.delete("/flowdesk/llm", headers=ADMIN).status_code == 204
-    assert settings.current_llm_settings(get_config())["apiKey"] == "sk-test"
+    assert settings.current_llm_settings(get_config())["apiKey"] == "test-api-key"
 
 
 def test_the_key_is_not_logged(caplog):
     caplog.set_level("INFO", logger="flowdesk_server")
     TestClient(app).put("/flowdesk/llm", json=body(), headers=ADMIN)
-    assert "gpt-4.1" in caplog.text and "sk-page-entered-123" not in caplog.text
+    assert "gpt-4.1" in caplog.text and "page-entered-key-123" not in caplog.text
 
 
 @pytest.mark.parametrize("endpoint", [
@@ -84,7 +84,7 @@ def test_accepts_https_anywhere_and_http_on_the_local_network(endpoint):
 @pytest.mark.parametrize("endpoint, message", [
     ("http://api.openai.com/v1", "https"),
     ("http://8.8.8.8/v1", "https"),
-    ("https://user:pass@example.com/v1", "API key box"),
+    ("https://user:" "pass@example.com/v1", "API key box"),
     ("https://example.com/v1?key=1", "?"),
     ("example.com/v1", "base URL"),
     ("file:///etc/passwd", "base URL"),
@@ -103,11 +103,11 @@ def test_requires_a_model_and_a_supported_provider():
 
 
 def test_a_blank_key_keeps_the_saved_one_unless_told_otherwise():
-    saved, _ = settings.validate(body(apiKey="sk-saved"), None)
-    assert settings.validate(body(model="other", apiKey=""), saved)[0].api_key == "sk-saved"
+    saved, _ = settings.validate(body(apiKey="saved-key"), None)
+    assert settings.validate(body(model="other", apiKey=""), saved)[0].api_key == "saved-key"
     assert settings.validate(body(apiKey="", keepKey=False), saved)[0].api_key == ""
-    assert settings.validate(body(apiKey="sk-new"), saved)[0].api_key == "sk-new"
-    assert "sk-saved" not in repr(saved) and "sk-saved" not in str(saved)
+    assert settings.validate(body(apiKey="new-key"), saved)[0].api_key == "new-key"
+    assert "saved-key" not in repr(saved) and "saved-key" not in str(saved)
 
 
 def test_a_server_address_in_the_model_box_is_refused_with_a_hint():

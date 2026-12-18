@@ -169,6 +169,7 @@ See `.env.example`.
 | `FLOWDESK_A2A_URL` | The public A2A endpoint URL for the agent card, behind a proxy. By default it comes from the request. |
 | `FLOWDESK_A2A_WAIT_SECONDS` | How long a call waits for FlowDesk before answering "still working". Default 600; keep it below the client's timeout. |
 | `FLOWDESK_SEARCH_WAIT_SECONDS` | How long a web search may take before the caller is told FlowDesk did not answer. Default 100. |
+| `FLOWDESK_A2A_STOP_WHEN_CALLER_LEAVES` | Stop the task on the computer when the caller hangs up on its call, which is what stopping a flow in Langflow or Robility Flow does. Default on; `false` lets the task carry on. |
 | `FLOWDESK_A2A_REQUIRE_APPROVAL` | `false` stops FlowDesk asking before it saves, submits or deletes. Questions about missing values still come. Default on. |
 | `FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_MODEL`, `FLOWDESK_LLM_API_KEY`, `FLOWDESK_LLM_ENDPOINT` | The model FlowDesk uses, if not entered on the admin page (which wins): `openai-compatible` (any OpenAI-compatible server; set the endpoint to its base URL; the key may be empty for a local one), `openai`, `azure-openai` or `anthropic`. |
 | `FLOWDESK_SCREEN_MARKS` | What FlowDesk draws on the screenshots it sends the model, if not chosen on the admin page: `controls` (numbered boxes on the controls it can read; the default), `grid` (also a coordinate grid where there are none) or `off`. People's screenshots are never marked. |
@@ -183,6 +184,14 @@ See `.env.example`.
 * **Nothing is answered for the person.** FlowDesk's question tells the agent not to answer it, and so do the
   instructions in the shipped flow, but whether the agent obeys is up to its model. Pick a model that follows
   instructions, and keep `FLOWDESK_A2A_REQUIRE_APPROVAL` on.
+* **Stopping a flow stops FlowDesk.** Pressing Stop in Langflow or Robility Flow closes the flow's call to this
+  server, and the server then stops the task on the computer. While FlowDesk waits for an answer the flow has no
+  call open, so reply `stop` instead (or use FlowDesk's Stop on the computer).
+* **Vision model and tips.** The admin page also takes an optional second model for hard looks (game boards, charts,
+  where to click when nothing is listed), kept in memory like the main one, and tips about applications that tasks
+  get as hints. Tips FlowDesk learns wait there until you approve them. APIs: `GET/PUT/DELETE /flowdesk/llm/vision`,
+  `GET/POST /flowdesk/notes`, `PUT/DELETE /flowdesk/notes/{id}`, all with the admin token. Tips are kept in
+  `app-notes.json` beside the device store.
 * **One task per computer.** A new request while FlowDesk waits for an answer is told what it is waiting for;
   while it works, a message checks on it. A task the server no longer knows (it restarted mid-task) is stopped on
   the computer, so FlowDesk never keeps working for nobody, and a new task can start.

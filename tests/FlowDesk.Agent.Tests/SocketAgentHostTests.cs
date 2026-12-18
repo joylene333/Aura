@@ -124,7 +124,7 @@ public class SocketAgentHostTests
         TaskId = id,
         Instructions = "Enter the customer and save.",
         Data = JsonDocument.Parse("""{"name":"Ada"}""").RootElement,
-        Llm = new LlmSettings { Provider = LlmProviders.Anthropic, Model = "claude-opus-5-5", ApiKey = "k" },
+        Llm = new LlmSettings { Provider = LlmProviders.Anthropic, Model = "test-model", ApiKey = "k" },
         AllowUserInput = true,
         RequireApproval = true,
     };

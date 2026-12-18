@@ -114,7 +114,7 @@ async def test_a_search_runs_on_the_keys_computer_and_answers_with_its_sources(s
 
     [sent] = flowdesk.searches
     assert sent["query"] == "Who designed the Eiffel Tower?" and sent["maxPages"] == 2
-    assert sent["llm"]["apiKey"] == "sk-test"  # the model set on the server writes the answer, on the computer
+    assert sent["llm"]["apiKey"] == "test-api-key"  # the model set on the server writes the answer, on the computer
     # Nothing of it is left to follow as a task.
     assert await broker.get_value(f"a2a-current:{flowdesk.device.id}") is None
 

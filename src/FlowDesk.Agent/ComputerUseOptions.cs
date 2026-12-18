@@ -104,6 +104,18 @@ public sealed class ComputerUseOptions
     public TimeSpan FocusReadTimeout { get; set; } = TimeSpan.FromMilliseconds(500);
 
     /// <summary>
+    /// When the active window lists no controls (a game, a picture, a remote desktop, a custom-drawn window), the text on the
+    /// screen is read (OCR, on the computer) and given to the model with each screenshot, so it can aim at words.
+    /// </summary>
+    public bool ReadScreenText { get; set; } = true;
+
+    /// <summary>How long a screenshot waits for its text; a slower read is used with the next one if the screen has not changed.</summary>
+    public TimeSpan ScreenTextWait { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>A window with fewer controls than this in its list counts as listing none, for <see cref="ReadScreenText"/>.</summary>
+    public int FewControls { get; set; } = 3;
+
+    /// <summary>
     /// When the model calls task_complete, check a fresh screenshot with a separate model call before
     /// reporting success.
     /// </summary>

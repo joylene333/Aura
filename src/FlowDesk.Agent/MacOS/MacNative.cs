@@ -30,6 +30,7 @@ internal static class MacNative
 
     [DllImport(CoreGraphics)] public static extern uint CGMainDisplayID();
     [DllImport(CoreGraphics)] public static extern CGRect CGDisplayBounds(uint display);
+    [DllImport(CoreGraphics)] public static extern int CGGetActiveDisplayList(uint maxDisplays, [Out] uint[] displays, out uint count);
     [DllImport(CoreGraphics)] public static extern IntPtr CGDisplayCopyDisplayMode(uint display);
     [DllImport(CoreGraphics)] public static extern nuint CGDisplayModeGetPixelWidth(IntPtr mode);
     [DllImport(CoreGraphics)] public static extern nuint CGDisplayModeGetPixelHeight(IntPtr mode);

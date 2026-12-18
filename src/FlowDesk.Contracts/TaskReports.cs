@@ -63,6 +63,21 @@ public sealed class TaskResult
 
     /// <summary>Where the task's time went.</summary>
     public TaskTiming? Timing { get; init; }
+
+    /// <summary>
+    /// Tips the agent saved about using an application, for the next task in it. The server keeps them for a person to
+    /// review on the admin page: they are sent with tasks only once approved.
+    /// </summary>
+    public IReadOnlyList<AppNote>? LearnedNotes { get; init; }
+}
+
+/// <summary>A tip about using an application, such as "Click the board once, then move with the arrow keys".</summary>
+public sealed class AppNote
+{
+    /// <summary>The application's name, as people call it or as FlowDesk found it installed.</summary>
+    public required string Application { get; init; }
+
+    public required string Note { get; init; }
 }
 
 /// <summary>Where a task's time went: the parts add up to a little less than <see cref="TaskResult.Duration"/>.</summary>

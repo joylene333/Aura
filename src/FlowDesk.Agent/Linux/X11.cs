@@ -254,6 +254,32 @@ internal sealed class X11 : IDisposable
         XFlush(Display);
     }
 
+    /// <summary>Every monitor in root coordinates (XRandR), with which is the primary one; the whole screen without XRandR.</summary>
+    public IReadOnlyList<(X11Rect Rect, bool Primary)> Monitors()
+    {
+        var found = new List<(X11Rect, bool)>();
+        try
+        {
+            var monitors = XRRGetMonitors(Display, Root, 1, out var count);
+            if (monitors != IntPtr.Zero)
+            {
+                try
+                {
+                    var size = Marshal.SizeOf<XRRMonitorInfo>();
+                    for (var i = 0; i < count; i++)
+                    {
+                        var m = Marshal.PtrToStructure<XRRMonitorInfo>(monitors + i * size);
+                        if (m.width > 0 && m.height > 0) found.Add((new X11Rect(m.x, m.y, m.width, m.height), m.primary != 0));
+                    }
+                }
+                finally { XRRFreeMonitors(monitors); }
+            }
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { /* no XRandR */ }
+        if (found.Count == 0) found.Add((new X11Rect(0, 0, XDisplayWidth(Display, Screen), XDisplayHeight(Display, Screen)), true));
+        return found;
+    }
+
     /// <summary>The primary monitor in root coordinates (XRandR), else the whole screen.</summary>
     public X11Rect PrimaryMonitor()
     {

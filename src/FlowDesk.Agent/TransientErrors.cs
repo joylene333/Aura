@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 
 namespace FlowDesk.Agent;
 
@@ -54,5 +55,5 @@ internal static class TransientErrors
     /// <summary>2 s, 4 s, 8 s ... (from <paramref name="first"/>) with some jitter, capped at 30 s.</summary>
     public static TimeSpan Delay(int attempt, TimeSpan? first = null) =>
         TimeSpan.FromMilliseconds(Math.Min(30_000, (first ?? TimeSpan.FromSeconds(2)).TotalMilliseconds * Math.Pow(2, attempt - 1))
-                                  * (0.8 + Random.Shared.NextDouble() * 0.4));
+                                  * (0.8 + RandomNumberGenerator.GetInt32(0, 401) / 1000.0));
 }

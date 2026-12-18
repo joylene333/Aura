@@ -40,6 +40,19 @@ public sealed class ComputerUseTaskRequest
     /// <summary>LLM to drive the agent with. Kept in memory for this task only; never stored.</summary>
     public required LlmSettings Llm { get; init; }
 
+    /// <summary>
+    /// An optional second model that sees pictures better, used only for hard looks: reading a board or a chart, finding
+    /// where to click when nothing is listed there, checking a result. Any provider. Kept in memory for this task only;
+    /// never stored.
+    /// </summary>
+    public LlmSettings? VisionLlm { get; init; }
+
+    /// <summary>
+    /// Tips about using applications, approved by a person on the server's admin page. FlowDesk gives the model those for
+    /// the applications this task is about, as hints: the screen always wins.
+    /// </summary>
+    public IReadOnlyList<AppNote>? AppNotes { get; init; }
+
     /// <summary>Upper bound on agent steps (one step = one screenshot + model turn). Default 60.</summary>
     public int? MaxSteps { get; init; }
 

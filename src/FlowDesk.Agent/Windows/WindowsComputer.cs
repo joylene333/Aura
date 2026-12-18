@@ -24,16 +24,43 @@ public sealed class WindowsComputer : IComputer
 
     public ScreenSize GetScreenSize() => new(GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
 
-    public RawScreenshot CaptureScreen()
+    public RawScreenshot CaptureScreen() => Capture(0, 0, GetScreenSize());
+
+    public RawScreenshot CaptureDisplay(DisplayInfo display) =>
+        Capture(display.Bounds.Left, display.Bounds.Top, new ScreenSize(display.Bounds.Width, display.Bounds.Height));
+
+    /// <summary>Every monitor, from EnumDisplayMonitors: in the virtual screen's coordinates, where the primary one is at (0, 0).</summary>
+    public IReadOnlyList<DisplayInfo> GetDisplays()
     {
-        var size = GetScreenSize();
+        var found = new List<(ScreenRect Bounds, bool Primary)>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (monitor, _, _, _) =>
+        {
+            var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (GetMonitorInfo(monitor, ref info))
+            {
+                var r = info.rcMonitor;
+                found.Add((new ScreenRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top), (info.dwFlags & MONITORINFOF_PRIMARY) != 0));
+            }
+            return true;
+        }, IntPtr.Zero);
+        if (found.Count == 0)
+        {
+            var size = GetScreenSize();
+            return [new DisplayInfo(1, new ScreenRect(0, 0, size.Width, size.Height), true)];
+        }
+        return DisplayList.Number(found);
+    }
+
+    /// <summary>A part of the virtual screen (all monitors), from its top-left in the primary monitor's coordinates.</summary>
+    private static RawScreenshot Capture(int left, int top, ScreenSize size)
+    {
         var screenDc = GetDC(IntPtr.Zero);
         var memoryDc = CreateCompatibleDC(screenDc);
         var bitmap = CreateCompatibleBitmap(screenDc, size.Width, size.Height);
         var previous = SelectObject(memoryDc, bitmap);
         try
         {
-            if (!BitBlt(memoryDc, 0, 0, size.Width, size.Height, screenDc, 0, 0, SRCCOPY | CAPTUREBLT))
+            if (!BitBlt(memoryDc, 0, 0, size.Width, size.Height, screenDc, left, top, SRCCOPY | CAPTUREBLT))
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Screen capture failed.");
 
             var header = new BITMAPINFOHEADER

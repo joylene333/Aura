@@ -15,7 +15,7 @@ internal enum ToolOutcome { None, Completed, Failed, UserTookOver, StoppedFromCh
 /// of the latest screenshot. Each action ends the model's turn, so the model always looks at a
 /// fresh screenshot before it decides the next action.
 /// </summary>
-internal sealed class ComputerTools(
+internal sealed partial class ComputerTools(
     IComputer computer,
     ScreenScaler scaler,
     IApplicationLauncher launcher,
@@ -38,6 +38,13 @@ internal sealed class ComputerTools(
 
     /// <summary>Opens and switches between the allowed applications.</summary>
     public ApplicationSwitcher Apps => _apps;
+
+    // For the other parts of this class (ScreenTools.cs): the constructor's parameters are only in scope here.
+    private IComputer Computer => computer;
+    private ScreenScaler Scaler => scaler;
+    private IWindowGuard? Guard => guard;
+    private ComputerUseOptions Options => options;
+    private RawScreenshot Capture() => (captureScreen ?? computer.CaptureScreen)();
 
     public ToolOutcome Outcome { get; private set; }
     public string? OutcomeMessage { get; private set; }
@@ -82,7 +89,7 @@ internal sealed class ComputerTools(
     private static readonly HashSet<string> Acting =
     [
         "click", "drag", "scroll", "type_text", "type_rows", "press_keys", "set_field", "press_control", "set_checked",
-        "select_option", "open_application", "switch_to_application", "fill_form",
+        "select_option", "open_application", "switch_to_application", "fill_form", "fill_cells",
     ];
 
     /// <summary>Why this action should not be done again (it just changed nothing), or null to go ahead.</summary>
@@ -113,6 +120,12 @@ internal sealed class ComputerTools(
             AIFunctionFactory.Create(TaskFailed, "task_failed"),
             AIFunctionFactory.Create(UpdatePlan, "update_plan"),
             AIFunctionFactory.Create(NoteSaved, "note_saved"),
+            AIFunctionFactory.Create(WaitUntil, "wait_until"),
+            AIFunctionFactory.Create(SetGrid, "set_grid"),
+            AIFunctionFactory.Create(ReadGrid, "read_grid"),
+            AIFunctionFactory.Create(ClickCell, "click_cell"),
+            AIFunctionFactory.Create(FillCells, "fill_cells"),
+            AIFunctionFactory.Create(SaveAppNote, "save_app_note"),
         };
 
         if (ui is not null)
@@ -125,6 +138,7 @@ internal sealed class ComputerTools(
 
         if (ask is not null)
             tools.Add(AIFunctionFactory.Create(AskUser, "ask_user"));
+        AddScreenTools(tools);
 
         if (_apps.Catalog.CanOpen)
         {
@@ -838,28 +852,78 @@ internal sealed class ComputerTools(
     private static string Describe((int Row, int Column)? cell) =>
         cell is { } c ? $"row {c.Row + 1}, column {c.Column + 1}" : "a place FlowDesk cannot read (not a cell)";
 
+    /// <summary>The most keys one sequence presses.</summary>
+    public const int MaxSequence = 20;
+
     [Description("Presses a key or key chord, for example \"enter\", \"tab\", \"shift+tab\", \"ctrl+s\", \"alt+f4\", \"f2\", \"down\". " +
-                 "Use repeat to press it several times, for example tab 3 times.")]
+                 "Use repeat to press it several times, for example tab 3 times. To press several different keys in a row (moves in " +
+                 "a game or a list, for example \"up left left down\"), give them in sequence instead: FlowDesk presses them one " +
+                 "by one, lets the screen react after each, and stops early if a key changes nothing.")]
     private async Task<string> PressKeys(
-        [Description("Key names joined with '+'.")] string keys,
+        [Description("Key names joined with '+'. Leave empty when you give a sequence.")] string keys = "",
         [Description("How many times to press it, 1 to 30. Default 1.")] int repeat = 1,
+        [Description("Several keys or chords to press one after another, separated by spaces, for example \"up left left down\" " +
+                     "or \"tab tab enter\". At most 20.")] string sequence = "",
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
-        if (!KeyChordParser.TryParse(keys, out var chord, out var error)) return Refuse("press_keys", error!);
-        if (guard is { Active: true } && SystemShortcut(chord) is { } refused)
-            return Refuse("press_keys", refused);
+        var names = string.IsNullOrWhiteSpace(sequence)
+            ? string.IsNullOrWhiteSpace(keys) ? [] : [keys.Trim()]
+            : sequence.Split([' ', ','], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (names.Length == 0) return Refuse("press_keys", "Give the keys to press (keys) or several in a row (sequence). Nothing was pressed.");
+        if (names.Length > MaxSequence) return Refuse("press_keys", $"A sequence can have at most {MaxSequence} keys. Nothing was pressed.");
+
+        var chords = new List<IReadOnlyList<VirtualKey>>();
+        foreach (var name in names)
+        {
+            if (!KeyChordParser.TryParse(name, out var chord, out var error)) return Refuse("press_keys", $"{error} Nothing was pressed.");
+            if (guard is { Active: true } && SystemShortcut(chord) is { } refused) return Refuse("press_keys", refused);
+            chords.Add(chord);
+        }
         if (guard?.CheckForeground() is { } elsewhere) return Refuse("press_keys", elsewhere);
 
-        repeat = Math.Clamp(repeat, 1, 30);
-        if (Repeats(new ActionKey("press_keys", $"{string.Join("+", chord)}|{repeat}")) is { } again) return Refuse("press_keys", again);
-        _log.LogInformation("Press {Keys} x{Repeat}", string.Join("+", chord), repeat);
-        for (var i = 0; i < repeat; i++)
+        if (chords.Count == 1)
+        {
+            var chord = chords[0];
+            repeat = Math.Clamp(repeat, 1, 30);
+            if (Repeats(new ActionKey("press_keys", $"{string.Join("+", chord)}|{repeat}")) is { } again) return Refuse("press_keys", again);
+            _log.LogInformation("Press {Keys} x{Repeat}", string.Join("+", chord), repeat);
+            for (var i = 0; i < repeat; i++)
+            {
+                computer.PressKeys(chord);
+                if (repeat > 1) await Task.Delay(60, cancellationToken);
+            }
+            return await End($"Pressed {names[0]}{(repeat > 1 ? $" x{repeat}" : "")}", cancellationToken);
+        }
+
+        var all = string.Join(" ", chords.Select(c => string.Join("+", c)));
+        if (Repeats(new ActionKey("press_keys", all)) is { } same) return Refuse("press_keys", same);
+        _log.LogInformation("Press the sequence {Keys}", all);
+        var before = ScreenFingerprint.Of(computer.CaptureScreen());
+        var pressed = 0;
+        string? noChange = null;
+        foreach (var (chord, name) in chords.Zip(names))
         {
             computer.PressKeys(chord);
-            if (repeat > 1) await Task.Delay(60, cancellationToken);
+            pressed++;
+            await SettleAsync(cancellationToken);
+            var now = ScreenFingerprint.Of(computer.CaptureScreen());
+            if (now.LooksLike(before))
+            {
+                noChange = name;
+                break;
+            }
+            before = now;
         }
-        return await End($"Pressed {keys}{(repeat > 1 ? $" x{repeat}" : "")}", cancellationToken);
+        var done = string.Join(" ", names.Take(pressed));
+        var note = noChange is null
+            ? ""
+            : pressed == 1
+                ? $" The screen did not change after {noChange}, so the other keys were not pressed: the window may not have the " +
+                  "keyboard focus (click inside it once first), or that key does nothing here."
+                : $" The screen did not change after {noChange}, so the {names.Length - pressed} key(s) after it were not pressed.";
+        if (noChange is not null) _log.LogInformation("The screen did not change after {Key}; pressed {Pressed} of {Count}", noChange, pressed, names.Length);
+        return await End($"Pressed {done}{(pressed < names.Length ? $" ({pressed} of {names.Length})" : "")}", cancellationToken, note: note);
     }
 
     [Description("Waits for the application to finish loading or saving, then takes a new screenshot.")]

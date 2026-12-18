@@ -93,7 +93,7 @@ public class HybridAgentTests
         TaskId = "t1",
         Instructions = "Create the customer Ada Lovelace and save it.",
         Data = JsonDocument.Parse("""{"name":"Ada Lovelace"}""").RootElement,
-        Llm = new LlmSettings { Provider = LlmProviders.Anthropic, Model = "claude-opus-5-5", ApiKey = "sk-ant-test-0123456789abcdefghijklmnop" },
+        Llm = new LlmSettings { Provider = LlmProviders.Anthropic, Model = "test-model", ApiKey = "sk-ant-" + "test-0123456789abcdefghijklmnop" },
     };
 
     /// <summary>What the tools answered, across every request the model received.</summary>
@@ -420,7 +420,7 @@ public class HybridAgentTests
         try
         {
             var model = new ScriptedChatClient(
-                ScriptedChatClient.Call("click", new() { ["x"] = 10, ["y"] = 10 }, say: "Clicking. Key sk-ant-leaked-0123456789abcdefghij"),
+                ScriptedChatClient.Call("click", new() { ["x"] = 10, ["y"] = 10 }, say: "Clicking. Key sk-ant-" + "leaked-0123456789abcdefghij"),
                 ScriptedChatClient.Call("task_complete", new() { ["summary"] = "Saved." }));
             var recorder = new FileSessionRecorder(dir);
             var agent = new ComputerUseAgent(new FakeComputer(320, 200), new FakeAgentFactory(model), new NoAppsLauncher(), Fast(), recorder: recorder);

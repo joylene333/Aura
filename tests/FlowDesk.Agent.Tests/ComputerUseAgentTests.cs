@@ -17,7 +17,7 @@ public class ComputerUseAgentTests
         TaskId = "t1",
         Instructions = "Open the customer screen and enter the customer.",
         Data = JsonDocument.Parse("""{"name":"Ada Lovelace","email":"ada@example.com"}""").RootElement,
-        Llm = new LlmSettings { Provider = LlmProviders.Anthropic, Model = "claude-opus-5-5", ApiKey = "secret-key" },
+        Llm = new LlmSettings { Provider = LlmProviders.Anthropic, Model = "test-model", ApiKey = "test-api-key" },
         MaxSteps = maxSteps,
     };
 
@@ -47,7 +47,7 @@ public class ComputerUseAgentTests
 
         Assert.Contains(progress, p => p.Kind == ProgressKind.Thought && p.Message == "Opening the customer form.");
         Assert.Contains(progress, p => p.Kind == ProgressKind.Action && p.Message.StartsWith("Typed \"Ada Lovelace\""));
-        Assert.DoesNotContain(progress, p => p.Message.Contains("secret-key"));
+        Assert.DoesNotContain(progress, p => p.Message.Contains("test-api-key"));
     }
 
     [Fact]

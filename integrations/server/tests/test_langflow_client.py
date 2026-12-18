@@ -133,3 +133,55 @@ async def test_the_shipped_flows_web_search_tool_reaches_flowdesk(store, broker,
 
     # The card URL works as the Agent URL too.
     assert (await asyncio.wait_for(langflow(url + "/.well-known/agent-card.json", key, "Eiffel Tower"), 30)).strip() == ANSWER
+
+
+async def test_stopping_the_flow_while_flowdesk_works_stops_flowdesk(store, broker, server_url, monkeypatch):
+    """Stop in Langflow (or Robility Flow) cancels the running flow, which closes its call to this server: nothing else
+    reaches FlowDesk, so the hang-up itself stops the task on the computer."""
+    from flowdesk_server import a2a as a2a_module
+    from test_a2a import SilentFlowDesk
+
+    monkeypatch.setattr(a2a_module, "POLL_SECONDS", 0.1)
+
+    device, _ = store.pair("Front desk")
+    _, key = store.create_a2a_key(device.id)
+    flowdesk = SilentFlowDesk(broker, device)
+    await flowdesk.connect()
+
+    call = asyncio.ensure_future(langflow(server_url, key, "Enter 500 customers"))
+    for _ in range(100):
+        if any(m["type"] == p.START for m in flowdesk.received):
+            break
+        await asyncio.sleep(0.05)
+    call.cancel()  # the person presses Stop
+    with pytest.raises(asyncio.CancelledError):
+        await call
+
+    for _ in range(100):
+        if any(m["type"] == p.CANCEL for m in flowdesk.received):
+            break
+        await asyncio.sleep(0.05)
+    assert [m["type"] for m in flowdesk.received] == [p.START, p.CANCEL]
+
+    # The person knows it stopped: their next message starts a new task rather than reporting the old one's end.
+    monkeypatch.setenv("FLOWDESK_A2A_WAIT_SECONDS", "1")
+    nxt = await asyncio.wait_for(langflow(server_url, key, "Enter Bob"), 30)
+    assert "FlowDesk stopped before finishing" not in nxt and "FlowDesk is still working" in nxt
+    assert [m["type"] for m in flowdesk.received].count(p.START) == 2
+
+
+async def test_a_caller_that_stays_does_not_stop_the_task(store, broker, server_url, monkeypatch):
+    from flowdesk_server import a2a as a2a_module
+
+    monkeypatch.setenv("FLOWDESK_A2A_WAIT_SECONDS", "1")
+    monkeypatch.setattr(a2a_module, "POLL_SECONDS", 0.1)
+    from test_a2a import SilentFlowDesk
+
+    device, _ = store.pair("Front desk")
+    _, key = store.create_a2a_key(device.id)
+    flowdesk = SilentFlowDesk(broker, device)
+    await flowdesk.connect()
+    working = await asyncio.wait_for(langflow(server_url, key, "Enter 500 customers"), 30)
+    assert "FlowDesk is still working" in working
+    await asyncio.sleep(1)
+    assert p.CANCEL not in [m["type"] for m in flowdesk.received]

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Number merge</title>
+<!-- A number-merging puzzle for FlowDesk's real-task tests. New tiles appear in the first empty cell, so a run is repeatable. -->
+<style>
+  body { margin: 0; font-family: sans-serif; background: #fff; color: #111; }
+  #help { font-size: 22px; margin: 20px 24px 6px; }
+  #moves { font-size: 22px; margin: 0 24px; }
+  #board { position: absolute; left: 300px; top: 130px; width: 480px; height: 480px; background: #2c5aa0;
+           display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr); }
+  .cell { border: 5px solid #2c5aa0; background: #fff; display: flex; align-items: center; justify-content: center;
+          font-size: 60px; font-weight: bold; }
+  .cell.empty { background: #e4ebf5; }
+</style>
+</head>
+<body>
+<p id="help">How to play: click the board once, then move the tiles with the arrow keys. Equal tiles merge.</p>
+<p id="moves">Moves: 0</p>
+<div id="board"></div>
+<script>
+  let grid = [[2, 2, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 4]];
+  let moves = 0;
+  const board = document.getElementById('board');
+  function draw() {
+    board.innerHTML = '';
+    for (const row of grid) for (const value of row) {
+      const cell = document.createElement('div');
+      cell.className = 'cell' + (value ? '' : ' empty');
+      cell.textContent = value || '';
+      board.appendChild(cell);
+    }
+    document.getElementById('moves').textContent = 'Moves: ' + moves;
+  }
+  function slide(line) {
+    const tiles = line.filter(v => v);
+    for (let i = 0; i < tiles.length - 1; i++) if (tiles[i] === tiles[i + 1]) { tiles[i] *= 2; tiles.splice(i + 1, 1); }
+    while (tiles.length < 4) tiles.push(0);
+    return tiles;
+  }
+  function move(direction) {
+    const before = JSON.stringify(grid);
+    for (let i = 0; i < 4; i++) {
+      const read = k => direction === 'left' ? grid[i][k] : direction === 'right' ? grid[i][3 - k]
+                     : direction === 'up' ? grid[k][i] : grid[3 - k][i];
+      const line = slide([0, 1, 2, 3].map(read));
+      for (let k = 0; k < 4; k++) {
+        if (direction === 'left') grid[i][k] = line[k]; else if (direction === 'right') grid[i][3 - k] = line[k];
+        else if (direction === 'up') grid[k][i] = line[k]; else grid[3 - k][i] = line[k];
+      }
+    }
+    if (JSON.stringify(grid) === before) return;
+    outer: for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) if (!grid[r][c]) { grid[r][c] = 2; break outer; }
+    moves++;
+    draw();
+  }
+  document.addEventListener('keydown', e => {
+    const direction = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }[e.key];
+    if (direction) { e.preventDefault(); move(direction); }
+  });
+  draw();
+</script>
+</body>
+</html>

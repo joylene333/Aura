@@ -18,6 +18,8 @@ Routes
 - POST /flowdesk/a2a/search                A web search on that computer (A2A, same key): see search.py
 - PUT /flowdesk/devices/{id}/applications  Names people use for its applications, or program paths (admin token)
 - GET/PUT/DELETE /flowdesk/llm             The model FlowDesk uses, never the key (admin token)
+- GET/PUT/DELETE /flowdesk/llm/vision      The optional vision model, for hard looks, never the key (admin token)
+- GET/POST /flowdesk/notes, PUT/DELETE /flowdesk/notes/{id}  Tips about using applications (admin token): see notes.py
 - WS /aura/ws, GET /aura/                  The addresses from before the rename to FlowDesk, still served
 """
 
@@ -29,6 +31,8 @@ import binascii
 import hmac
 import json
 import logging
+import os
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -46,6 +50,7 @@ from .taskpage import routes as task_page_routes
 from .broker import get_broker
 from .config import get_config
 from .devices import Device, DeviceStore, pairing_key, validate_app_names
+from .notes import AppNoteStore, validate_note
 from . import settings as llm_settings
 from .screenshots import preview_page_url, watch_page_url
 from .watchdog import watch_device
@@ -64,8 +69,22 @@ def get_device_store() -> DeviceStore:
 
 
 def set_device_store(store: DeviceStore | None) -> None:
-    global _store
+    global _store, _notes
     _store = store
+    _notes = None
+
+
+_notes: AppNoteStore | None = None
+_notes_lock = threading.Lock()
+
+
+def get_note_store() -> AppNoteStore:
+    """The tips about applications, kept beside the paired computers."""
+    global _notes
+    with _notes_lock:
+        if _notes is None:
+            _notes = AppNoteStore(os.path.join(os.path.dirname(os.path.abspath(get_device_store().path)), "app-notes.json"))
+        return _notes
 
 
 def _bearer(headers) -> str | None:
@@ -147,6 +166,11 @@ async def handle_device_message(device: Device, machine: str, message: dict) -> 
         return  # sent again after a reconnect
     if kind == p.RESULT and not await broker.mark_once(f"result:{task_id}"):
         return
+    if kind == p.RESULT and payload.get("learnedNotes"):
+        # Tips FlowDesk learned wait for a person to approve them on the admin page before any task gets them.
+        added = get_note_store().add_learned(device.name, payload.get("learnedNotes"))
+        if added:
+            logger.info("FlowDesk on %s saved %d tip(s) about applications; they wait for approval on the admin page", device.name, added)
 
     screenshot = payload.pop("screenshot", None)
     media_type = payload.pop("screenshotMediaType", None) or "image/jpeg"
@@ -317,6 +341,97 @@ async def delete_llm(request: Request) -> Response:
     return Response(status_code=204)
 
 
+# ---- the vision model (admin) --------------------------------------------------------------------
+
+
+async def get_vision(request: Request) -> Response:
+    if (denied := _admin(request)) is not None:
+        return denied
+    entered = llm_settings.get_vision_settings()
+    return JSONResponse({"providers": list(llm_settings.PROVIDERS), "entered": entered.public() if entered else None},
+                        headers={"Cache-Control": "no-store"})
+
+
+async def put_vision(request: Request) -> Response:
+    if (denied := _admin(request)) is not None:
+        return denied
+    try:
+        body = await request.json()
+    except json.JSONDecodeError:
+        body = None
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "Send a JSON object."}, 400)
+    saved, error = llm_settings.validate(body, llm_settings.get_vision_settings())
+    if saved is None:
+        return JSONResponse({"error": error}, 400)
+    llm_settings.set_vision_settings(saved)
+    logger.info("FlowDesk's vision model set on the admin page: %s (key %s)", saved, "set" if saved.api_key else "none")
+    return JSONResponse(saved.public(), headers={"Cache-Control": "no-store"})
+
+
+async def delete_vision(request: Request) -> Response:
+    if (denied := _admin(request)) is not None:
+        return denied
+    llm_settings.set_vision_settings(None)
+    logger.info("FlowDesk's vision model was removed")
+    return Response(status_code=204)
+
+
+# ---- tips about applications (admin) --------------------------------------------------------------
+
+
+async def _json_object(request: Request) -> dict | None:
+    try:
+        body = await request.json()
+    except json.JSONDecodeError:
+        return None
+    return body if isinstance(body, dict) else None
+
+
+async def list_notes(request: Request) -> Response:
+    if (denied := _admin(request)) is not None:
+        return denied
+    return JSONResponse([n.public() for n in get_note_store().list()], headers={"Cache-Control": "no-store"})
+
+
+async def add_note(request: Request) -> Response:
+    if (denied := _admin(request)) is not None:
+        return denied
+    body = await _json_object(request)
+    if body is None:
+        return JSONResponse({"error": "Send a JSON object."}, 400)
+    cleaned, error = validate_note(body)
+    if cleaned is None:
+        return JSONResponse({"error": error}, 400)
+    note = get_note_store().add(*cleaned, approved=True, source="admin")
+    if note is None:
+        return JSONResponse({"error": "That tip is already there, or there are too many tips."}, 409)
+    return JSONResponse(note.public(), status_code=201)
+
+
+async def update_note(request: Request) -> Response:
+    if (denied := _admin(request)) is not None:
+        return denied
+    body = await _json_object(request)
+    if body is None:
+        return JSONResponse({"error": "Send a JSON object."}, 400)
+    cleaned, error = validate_note(body)
+    if cleaned is None:
+        return JSONResponse({"error": error}, 400)
+    note = get_note_store().update(request.path_params["note_id"], *cleaned, approved=body.get("approved") is True)
+    if note is None:
+        return JSONResponse({"error": "not found"}, 404)
+    return JSONResponse(note.public())
+
+
+async def delete_note(request: Request) -> Response:
+    if (denied := _admin(request)) is not None:
+        return denied
+    if not get_note_store().delete(request.path_params["note_id"]):
+        return JSONResponse({"error": "not found"}, 404)
+    return Response(status_code=204)
+
+
 # ---- the admin page ------------------------------------------------------------------------
 
 _STATIC = Path(__file__).parent / "static"
@@ -352,6 +467,13 @@ routes = [
     Route("/flowdesk/llm", get_llm, methods=["GET"]),
     Route("/flowdesk/llm", put_llm, methods=["PUT"]),
     Route("/flowdesk/llm", delete_llm, methods=["DELETE"]),
+    Route("/flowdesk/llm/vision", get_vision, methods=["GET"]),
+    Route("/flowdesk/llm/vision", put_vision, methods=["PUT"]),
+    Route("/flowdesk/llm/vision", delete_vision, methods=["DELETE"]),
+    Route("/flowdesk/notes", list_notes, methods=["GET"]),
+    Route("/flowdesk/notes", add_note, methods=["POST"]),
+    Route("/flowdesk/notes/{note_id:str}", update_note, methods=["PUT"]),
+    Route("/flowdesk/notes/{note_id:str}", delete_note, methods=["DELETE"]),
     WebSocketRoute("/flowdesk/ws", device_socket),
     Route("/flowdesk/screenshots/{blob_id:str}", screenshot, methods=["GET"]),
     Route("/flowdesk/devices", list_devices, methods=["GET"]),

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Contact form</title>
+<!-- A plain form for FlowDesk's real-task tests: its inputs have no accessible names FlowDesk could use, only text beside them. -->
+<style>
+  body { margin: 0; font-family: sans-serif; background: #fff; color: #111; }
+  form { position: absolute; left: 300px; top: 100px; width: 520px; }
+  .label { font-size: 26px; margin: 18px 0 8px; }
+  input { width: 500px; height: 46px; font-size: 24px; border: 2px solid #555; padding: 0 8px; }
+  #send { margin-top: 28px; font-size: 28px; width: 260px; padding: 10px 0; background: #2c5aa0; color: #fff; border: 0; }
+  #sent { position: absolute; left: 300px; top: 520px; font-size: 32px; font-weight: bold; }
+</style>
+</head>
+<body>
+<form onsubmit="return false">
+  <div class="label">Full name</div>
+  <input id="name" autocomplete="off">
+  <div class="label">Email address</div>
+  <input id="email" autocomplete="off">
+  <div><button id="send" type="button">Send</button></div>
+</form>
+<div id="sent"></div>
+<script>
+  document.getElementById('send').onclick = () => {
+    document.getElementById('sent').textContent =
+      'Sent: ' + document.getElementById('name').value + ' / ' + document.getElementById('email').value;
+  };
+</script>
+</body>
+</html>

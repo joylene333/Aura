@@ -59,6 +59,31 @@ def set_llm_settings(settings: LlmSettings | None) -> None:
         _current = settings
 
 
+_vision: LlmSettings | None = None
+
+
+def get_vision_settings() -> LlmSettings | None:
+    """The optional second model that sees pictures better, used only for hard looks (reading a board, finding
+    where to click when nothing is listed, checking a result). Held in memory like the main model."""
+    return _vision
+
+
+def set_vision_settings(settings: LlmSettings | None) -> None:
+    global _vision
+    with _lock:
+        _vision = settings
+
+
+def current_vision_settings() -> dict | None:
+    """The vision model for the next task in FlowDesk's wire format, or None when none is entered."""
+    entered = _vision
+    if not entered:
+        return None
+    wire = entered.to_wire()
+    wire.pop("screenMarks", None)
+    return wire
+
+
 def looks_like_url(value: str | None) -> bool:
     """A model name never contains a scheme: a value like http://host:port/v1 is a server address."""
     return "://" in (value or "")

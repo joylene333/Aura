@@ -46,11 +46,22 @@ public class WindowsTextUnchangedTests
             text.AppendLine(SystemPrompt.Build(size, c, canAsk, approvalRequired: canAsk, controls, limit, completionCheck: canAsk, canSwitch: true, platform: options.Platform));
         }
 
+        text.AppendLine("=== prompt: installed, every way of looking, 2 displays");
+        text.AppendLine(SystemPrompt.Build(size, catalog, true, approvalRequired: false, true, null, completionCheck: true, canSwitch: true,
+            platform: options.Platform, focusReadback: true, screenText: true, lookUp: true, vision: true, displays: 2));
+
         var launcher = new FakeLauncher();
         var switcher = new ApplicationSwitcher(new ApplicationCatalog(launcher), launcher, new FakeDesktop(), options);
         var tools = new ComputerTools(new FakeComputer(), new ScreenScaler(new ScreenSize(2560, 1600), 1280, 800), launcher, options,
             (_, _) => { }, (_, _, _) => Task.FromException<FlowDesk.Contracts.UserInputReply>(new NotSupportedException()), ui: new FakeUiAutomation(),
-            guard: new FakeWindowGuard(), switcher: switcher);
+            guard: new FakeWindowGuard(), switcher: switcher)
+        {
+            Text = new ScreenTextReader(new NoTextEngine()),
+            Vision = (_, _, _) => Task.FromResult(""),
+            LookUp = (_, _) => Task.FromResult(""),
+            Displays = 2,
+            ShowDisplay = _ => null,
+        };
         foreach (var tool in tools.Create().OfType<AIFunction>())
         {
             text.AppendLine($"=== tool: {tool.Name}");
@@ -61,6 +72,12 @@ public class WindowsTextUnchangedTests
         text.AppendLine("=== messages");
         text.AppendLine(PlatformText.For(options.Platform, ApplicationSwitcher.AlreadyOpenAdvice));
         return text.ToString();
+    }
+
+    private sealed class NoTextEngine : ITextEngine
+    {
+        public string? Problem => null;
+        public Task<IReadOnlyList<TextLine>> RecognizeAsync(string pngPath, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<TextLine>>([]);
     }
 
     private static string GoldenPath([CallerFilePath] string here = "") =>

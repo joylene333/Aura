@@ -10,7 +10,35 @@ public enum MouseButton { Left, Right, Middle }
 public sealed record RawScreenshot(ScreenSize Size, byte[] Bgra);
 
 /// <summary>
-/// The machine FlowDesk controls. Coordinates are physical screen pixels of the primary monitor.
+/// A display (monitor) of the computer. <paramref name="Bounds"/> are in the computer's coordinates: physical pixels with
+/// (0, 0) at the primary display's top-left, so a display left of or above it has negative ones.
+/// </summary>
+public sealed record DisplayInfo(int Number, ScreenRect Bounds, bool Primary)
+{
+    public bool Contains(ScreenPoint point) =>
+        point.X >= Bounds.Left && point.Y >= Bounds.Top && point.X < Bounds.Left + Bounds.Width && point.Y < Bounds.Top + Bounds.Height;
+}
+
+public static class DisplayList
+{
+    /// <summary>Numbers displays: the primary one is 1, the others follow from left to right, then top to bottom.</summary>
+    public static IReadOnlyList<DisplayInfo> Number(IEnumerable<(ScreenRect Bounds, bool Primary)> displays)
+    {
+        var found = displays.Where(d => !d.Bounds.IsEmpty).DistinctBy(d => d.Bounds).ToList();
+        if (found.Count > 0 && !found.Any(d => d.Primary))
+        {
+            // The one at (0, 0) is the primary display when none is marked.
+            var origin = found.FindIndex(d => d.Bounds.Left == 0 && d.Bounds.Top == 0);
+            found[origin >= 0 ? origin : 0] = (found[origin >= 0 ? origin : 0].Bounds, true);
+        }
+        return found.OrderByDescending(d => d.Primary).ThenBy(d => d.Bounds.Left).ThenBy(d => d.Bounds.Top)
+            .Select((d, i) => new DisplayInfo(i + 1, d.Bounds, i == 0)).ToList();
+    }
+}
+
+/// <summary>
+/// The machine FlowDesk controls. Coordinates are physical screen pixels with (0, 0) at the primary monitor's top-left;
+/// other monitors are at their place around it (see <see cref="GetDisplays"/>).
 /// <see cref="Windows.WindowsComputer"/> is the real implementation; tests use a fake.
 /// </summary>
 public interface IComputer
@@ -29,4 +57,14 @@ public interface IComputer
 
     /// <summary>Types text as Unicode keystrokes. Newlines become Enter and tabs become Tab.</summary>
     void TypeText(string text, TimeSpan delayBetweenKeys);
+
+    /// <summary>The displays, the primary one first. A computer that cannot tell has only the primary one.</summary>
+    IReadOnlyList<DisplayInfo> GetDisplays()
+    {
+        var size = GetScreenSize();
+        return [new DisplayInfo(1, new ScreenRect(0, 0, size.Width, size.Height), true)];
+    }
+
+    /// <summary>A screenshot of one display, at its size in the computer's coordinates.</summary>
+    RawScreenshot CaptureDisplay(DisplayInfo display) => CaptureScreen();
 }

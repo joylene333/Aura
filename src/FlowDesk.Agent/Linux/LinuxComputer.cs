@@ -23,7 +23,26 @@ public sealed class LinuxComputer : IComputer
     public RawScreenshot CaptureScreen() => _x.Run(x =>
     {
         var monitor = x.PrimaryMonitor();
-        var image = XGetImage(x.Display, x.Root, monitor.X, monitor.Y, (uint)monitor.Width, (uint)monitor.Height, AllPlanes, ZPixmap);
+        return Capture(x, monitor.X, monitor.Y, monitor.Width, monitor.Height);
+    });
+
+    /// <summary>Every monitor, relative to the primary one's top-left like every other coordinate.</summary>
+    public IReadOnlyList<DisplayInfo> GetDisplays() => _x.Run(x =>
+    {
+        var primary = x.PrimaryMonitor();
+        return DisplayList.Number(x.Monitors().Select(m =>
+            (new ScreenRect(m.Rect.X - primary.X, m.Rect.Y - primary.Y, m.Rect.Width, m.Rect.Height), m.Rect == primary)));
+    });
+
+    public RawScreenshot CaptureDisplay(DisplayInfo display) => _x.Run(x =>
+    {
+        var primary = x.PrimaryMonitor();
+        return Capture(x, primary.X + display.Bounds.Left, primary.Y + display.Bounds.Top, display.Bounds.Width, display.Bounds.Height);
+    });
+
+    private static RawScreenshot Capture(X11 x, int left, int top, int width, int height)
+    {
+        var image = XGetImage(x.Display, x.Root, left, top, (uint)width, (uint)height, AllPlanes, ZPixmap);
         if (image == IntPtr.Zero) throw new InvalidOperationException("The X server did not return a screenshot.");
         try { return ToBgra(Marshal.PtrToStructure<XImage>(image)); }
         finally
@@ -31,7 +50,7 @@ public sealed class LinuxComputer : IComputer
             var destroy = Marshal.PtrToStructure<XImage>(image).destroy_image;
             if (destroy != IntPtr.Zero) Marshal.GetDelegateForFunctionPointer<XDestroyImageFunc>(destroy)(image);
         }
-    });
+    }
 
     /// <summary>Converts the server's pixel layout (usually BGRX, 32 bits) to BGRA.</summary>
     internal static RawScreenshot ToBgra(XImage image)

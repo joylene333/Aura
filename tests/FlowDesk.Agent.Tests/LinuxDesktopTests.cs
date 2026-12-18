@@ -39,6 +39,23 @@ public class LinuxDesktopTests
     }
 
     [LinuxDesktopFact]
+    public void Lists_the_displays_and_captures_any_part_of_the_desktop()
+    {
+        Run("xsetroot", "-solid", "#204060");
+        var size = Computer.GetScreenSize();
+        var displays = Computer.GetDisplays();
+        var primary = Assert.Single(displays, d => d.Primary);
+        Assert.Equal(1, primary.Number);
+        Assert.Equal(new ScreenRect(0, 0, size.Width, size.Height), primary.Bounds);
+
+        // A second display is captured from its place on the desktop: here, as if the right half were one.
+        var right = new DisplayInfo(2, new ScreenRect(size.Width / 2, 0, size.Width / 2, size.Height), false);
+        var part = Computer.CaptureDisplay(right);
+        Assert.Equal(new ScreenSize(size.Width / 2, size.Height), part.Size);
+        Assert.Equal(ImageEncoder.Crop(Computer.CaptureScreen(), right.Bounds).Bgra, part.Bgra);
+    }
+
+    [LinuxDesktopFact]
     public void Moves_the_mouse()
     {
         Computer.MoveMouse(new ScreenPoint(321, 234));

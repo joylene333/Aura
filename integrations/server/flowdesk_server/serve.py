@@ -40,7 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     from .server import app
 
     config = get_config()
-    shown = "localhost" if host in ("127.0.0.1", "0.0.0.0", "::") else host
+    shown = "localhost" if host in ("127.0.0.1", "0.0.0.0", "::") else host  # nosec B104: only the address shown
     print(f"FlowDesk server on http://{shown}:{port}\n"
           f"  Admin page:  http://{shown}:{port}/flowdesk/\n"
           f"  A2A agent:   http://{shown}:{port}/flowdesk/a2a\n"
