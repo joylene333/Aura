@@ -403,12 +403,14 @@ public class HybridAgentTests
         Assert.Equal(transient, TransientErrors.IsTransient(new HttpRequestException("x", null, (HttpStatusCode)status), CancellationToken.None));
 
     [Fact]
-    public void Cancellation_by_the_requester_is_never_retried()
+    public void Cancellation_and_timeouts_are_never_retried()
     {
         using var cts = new CancellationTokenSource();
         cts.Cancel();
         Assert.False(TransientErrors.IsTransient(new TaskCanceledException(), cts.Token));
-        Assert.True(TransientErrors.IsTransient(new TaskCanceledException(), CancellationToken.None)); // an HTTP timeout
+        // A model that did not answer in time is not asked again: it is most likely still working on the first copy.
+        Assert.False(TransientErrors.IsTransient(new TaskCanceledException(), CancellationToken.None));
+        Assert.False(TransientErrors.IsTransient(new TimeoutException(), CancellationToken.None));
     }
 
     // ---- recording ------------------------------------------------------------------------------

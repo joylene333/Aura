@@ -38,7 +38,9 @@ person would, using a computer-use agent built on
   asks for a close-up of that part of the screen at full resolution instead of guessing. To help the model aim,
   FlowDesk numbers the controls it can read on the model's copy of each screenshot, and can draw a coordinate grid
   on screens it can't read (games, drawings, remote desktops). The screenshots you see stay unmarked.
-  Temporary provider errors (rate limits, overload, dropped connections) are retried.
+  Temporary provider errors (rate limits, overload, dropped connections) are retried, by FlowDesk alone and
+  never behind its back: a slow local model is waited for (up to 10 minutes a call) rather than sent the same
+  call again.
 * **Quick at forms, and checks what it typed.** FlowDesk fills the fields of a form in one step, reads each value
   back from the field and retypes one that lost characters, checks the task's data for missing values while it
   starts, and skips its final check once every entry read back right and the save was seen. Each result says where
@@ -54,7 +56,7 @@ person would, using a computer-use agent built on
 * **Optional task recordings.** Turn on recordings to keep each task's screenshots and steps on the PC
   for 7 days, for audits and troubleshooting.
 * **You stay in control.** Move the mouse and FlowDesk stops at once. There's also a Stop button, and
-  replying `stop` in the chat stops FlowDesk too.
+  replying `stop` in the chat stops FlowDesk too, within a fraction of a second, even halfway through typing.
 * **You can see when FlowDesk is in charge.** While a task runs, a green (or blue) frame goes around the screen
   with a tab at the top saying "FlowDesk is controlling this computer", much like the border a meeting app
   draws when you share your screen. It turns amber when FlowDesk is waiting for an answer from the chat. The

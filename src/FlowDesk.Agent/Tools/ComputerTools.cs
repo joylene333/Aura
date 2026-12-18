@@ -349,7 +349,7 @@ internal sealed partial class ComputerTools(
             await Task.Delay(50, cancellationToken);
         }
 
-        computer.TypeText(text, options.TypingDelay);
+        computer.TypeText(text, options.TypingDelay, cancellationToken);
         RememberTyping(field, text, clearFirst);
         var replaced = clearFirst || field?.Value is { Length: 0 };
         var check = await ReadBack(field, text, replaced, field?.Key ?? $"typed|{++_unnamedEntries}", cancellationToken);
@@ -418,7 +418,7 @@ internal sealed partial class ComputerTools(
                 Sensitive.Data(after.Value));
             computer.PressKeys(PlatformText.SelectAll(options.Platform));
             await Task.Delay(50, cancellationToken);
-            computer.TypeText(text, options.SlowTypingDelay);
+            computer.TypeText(text, options.SlowTypingDelay, cancellationToken);
             await Task.Delay(ReadBackDelay, cancellationToken);
             var again = ReadTypingField(null, null);
             if (again?.Value is not null && again.Key == before.Key && Holds(again.Value, expected, replaced))
@@ -780,7 +780,7 @@ internal sealed partial class ComputerTools(
             computer.PressKeys(PlatformText.SelectAll(options.Platform));
             await Task.Delay(50, cancellationToken);
             var before = ReadTypingField(null, null);
-            computer.TypeText(value, options.TypingDelay);
+            computer.TypeText(value, options.TypingDelay, cancellationToken);
             check = await ReadBack(before is null ? null : before with { Value = "" }, value, true, EntryKey(target), cancellationToken);
         }
         else if (!result.Success)
@@ -829,7 +829,7 @@ internal sealed partial class ComputerTools(
         if (field is not null && ErasesOthersWork(field) is { } problem) return ($"Not filled at ({x}, {y}): {problem}", false);
         computer.PressKeys(PlatformText.SelectAll(options.Platform));
         await Task.Delay(50, cancellationToken);
-        computer.TypeText(value, options.TypingDelay);
+        computer.TypeText(value, options.TypingDelay, cancellationToken);
         RememberTyping(field, value, clearFirst: true);
         var key = field?.Key ?? $"point|{x},{y}";
         var check = await ReadBack(field, value, replaced: true, key, cancellationToken);
@@ -903,7 +903,7 @@ internal sealed partial class ComputerTools(
             for (var j = 0; j < row.Length; j++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!string.IsNullOrEmpty(row[j])) computer.TypeText(row[j], options.TypingDelay);
+                if (!string.IsNullOrEmpty(row[j])) computer.TypeText(row[j], options.TypingDelay, cancellationToken);
                 computer.PressKeys(j < row.Length - 1 ? [VirtualKey.Tab] : [VirtualKey.Enter]);
                 await Task.Delay(30, cancellationToken);
             }
@@ -1221,7 +1221,7 @@ internal sealed partial class ComputerTools(
             computer.PressKeys(PlatformText.SelectAll(options.Platform));
             await Task.Delay(50, cancellationToken);
             var field = ReadTypingField(null, null);
-            computer.TypeText(text, options.TypingDelay);
+            computer.TypeText(text, options.TypingDelay, cancellationToken);
             var typedCheck = await ReadBack(field is null ? null : field with { Value = "" }, text, true, EntryKey(target), cancellationToken);
             return await End($"Typed \"{Abbreviate(text)}\" into [{control}] {Label(target)} (it does not take values directly)", cancellationToken,
                 note: typedCheck);
@@ -1286,7 +1286,7 @@ internal sealed partial class ComputerTools(
             if (FallbackPoint(target, out var refusal) is not { } point) return Refuse("select_option", refusal!);
             computer.Click(point, MouseButton.Left, 1);
             await Task.Delay(200, cancellationToken);
-            computer.TypeText(option, options.TypingDelay);
+            computer.TypeText(option, options.TypingDelay, cancellationToken);
             computer.PressKeys([VirtualKey.Enter]);
             return await End($"Typed \"{Abbreviate(option)}\" into [{control}] {Label(target)} and pressed Enter (check the result)", cancellationToken);
         }

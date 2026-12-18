@@ -1,3 +1,4 @@
+using FlowDesk.Agent.Tools;
 using SkiaSharp;
 
 namespace FlowDesk.Agent.Tests;
@@ -153,5 +154,103 @@ public class ScreenTextTests
         var line = Assert.Single(lines);
         Assert.Contains("Right", line.Text);
         Assert.InRange(line.Bounds.Left, 795, 810);
+    }
+
+    [Fact]
+    public async Task PowerShell_that_a_policy_blocks_is_not_started_again_for_every_screenshot()
+    {
+        var starts = 0;
+        using var engine = new WindowsOcrEngine
+        {
+            StartProcess = _ => { starts++; throw new System.ComponentModel.Win32Exception(5, "Access is denied"); },
+        };
+        for (var i = 0; i < 5; i++)
+            await Assert.ThrowsAnyAsync<Exception>(() => engine.RecognizeAsync("screen.png", CancellationToken.None));
+
+        Assert.Equal(WindowsOcrEngine.StartsBeforeGivingUp, starts);
+        if (OperatingSystem.IsWindows()) Assert.Contains("could not start", engine.Problem);
+    }
+}
+
+/// <summary>After a small change on the screen, only the changed parts have their text read again.</summary>
+public class ScreenChangeTests
+{
+    private static RawScreenshot Blank(int width = 640, int height = 400)
+    {
+        var bgra = new byte[width * height * 4];
+        Array.Fill(bgra, (byte)255);
+        return new RawScreenshot(new ScreenSize(width, height), bgra);
+    }
+
+    private static RawScreenshot Paint(RawScreenshot shot, ScreenRect r)
+    {
+        var copy = shot with { Bgra = (byte[])shot.Bgra.Clone() };
+        for (var y = r.Top; y < r.Top + r.Height; y++)
+        for (var x = r.Left; x < r.Left + r.Width; x++)
+            copy.Bgra.AsSpan((y * shot.Size.Width + x) * 4, 3).Clear();
+        return copy;
+    }
+
+    private static TextLine Line(string text, int left, int top, int width, int height) =>
+        new(text, new ScreenRect(left, top, width, height), [new TextWord(text, new ScreenRect(left, top, width, height))]);
+
+    [Fact]
+    public void Nothing_changed_means_nothing_to_read() =>
+        Assert.Empty(ScreenChange.Parts(Blank(), Blank(), [])!);
+
+    [Fact]
+    public void A_word_typed_is_one_small_part_with_room_around_it()
+    {
+        var before = Blank();
+        var part = Assert.Single(ScreenChange.Parts(before, Paint(before, new ScreenRect(100, 50, 30, 10)), [])!);
+        Assert.True(part.Left <= 100 - ScreenChange.Margin + 16 && part.Left + part.Width >= 130, part.ToString());
+        Assert.True(part.Width * part.Height < 640 * 400 / 20, part.ToString());
+    }
+
+    [Fact]
+    public void A_line_read_before_that_a_change_touches_is_read_again_whole()
+    {
+        var before = Blank();
+        var line = Line("Name: Jan", 20, 50, 300, 14);
+        var part = Assert.Single(ScreenChange.Parts(before, Paint(before, new ScreenRect(200, 52, 10, 10)), [line])!);
+        Assert.True(part.Left <= 20 && part.Left + part.Width >= 320, part.ToString());
+    }
+
+    [Fact]
+    public void Changes_far_apart_are_read_apart_and_a_changed_screen_is_read_whole()
+    {
+        var before = Blank();
+        var two = Paint(Paint(before, new ScreenRect(10, 10, 20, 10)), new ScreenRect(500, 300, 20, 10));
+        Assert.Equal(2, ScreenChange.Parts(before, two, [])!.Count);
+        Assert.Null(ScreenChange.Parts(before, Paint(before, new ScreenRect(0, 0, 640, 300)), []));
+        Assert.Null(ScreenChange.Parts(before, Blank(800, 600), []));
+    }
+
+    [Fact]
+    public void The_text_outside_the_changed_parts_is_kept_and_the_rest_replaced()
+    {
+        var kept = Line("Title", 10, 10, 100, 14);
+        var old = Line("Name:", 10, 100, 100, 14);
+        var parts = new[] { new ScreenRect(0, 90, 300, 30) };
+        var merged = ScreenChange.Merge([kept, old], parts, [Line("Name: Jan", 10, 100, 140, 14)]);
+        Assert.Equal(["Title", "Name: Jan"], merged.Select(l => l.Text));
+    }
+
+    [Fact]
+    public async Task Only_the_changed_part_of_the_screen_is_read_again()
+    {
+        var areas = new List<(int Width, int Height)>();
+        var engine = new FakeTextEngine((_, width, height) =>
+        {
+            areas.Add((width, height));
+            return [FakeTextEngine.Line("text", 2, 2, 40, 10)];
+        });
+        var tools = new ComputerTools(new FakeComputer(640, 400), new ScreenScaler(new ScreenSize(640, 400), 640, 400), new FakeLauncher(),
+            new ComputerUseOptions(), (_, _) => { }) { Text = new ScreenTextReader(engine) };
+        var first = Blank();
+        Assert.NotNull(tools.TextTargets(first, TimeSpan.FromSeconds(5), CancellationToken.None));
+        Assert.NotNull(tools.TextTargets(Paint(first, new ScreenRect(300, 200, 40, 12)), TimeSpan.FromSeconds(5), CancellationToken.None));
+        Assert.Equal(2, areas.Count);
+        Assert.True(areas[1].Width * areas[1].Height < areas[0].Width * areas[0].Height / 20, $"{areas[0]} then {areas[1]}");
     }
 }

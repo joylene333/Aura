@@ -379,10 +379,16 @@ the application itself, so every change goes through the same screens and valida
   dates, text starting with =, + or -) are typed after an apostrophe. The model never works out a number to
   enter: in a spreadsheet a calculated value goes in as a formula, elsewhere it asks for the value (or fails
   the task). The server's agent card and the shipped Langflow flow ask the calling agent for cell addresses and formulas too.
-* **Retries.** Rate limits, overloaded or failing provider servers (408, 409, 425, 429, 5xx, 529),
-  dropped connections and timeouts are retried up to 3 times, waiting 2, 4, then 8 seconds (with a little
+* **Retries.** Rate limits, overloaded or failing provider servers (408, 409, 425, 429, 5xx, 529) and
+  dropped connections are retried up to 3 times, waiting 2, 4, then 8 seconds (with a little
   jitter); the progress stream shows a short warning. Errors that won't fix themselves, such as a wrong key (401),
-  fail the task at once.
+  fail the task at once. FlowDesk alone retries: the OpenAI and Anthropic clients are built with their own retries
+  off (`AgentFactory`). Left on, the OpenAI client gave up on a call after 100 seconds and sent it again, up to
+  3 times; a local model still working on the first copy then had several to compute, each slower than the last.
+* **A slow model is waited for.** One model call may take up to `AgentFactory.ModelCallTimeout` (10 minutes): a
+  local model reading a long conversation can take minutes. A call that times out is not sent again (the model is
+  most likely still busy with it); the task fails with "The model did not answer within 10 minutes", naming the
+  model server as the cause.
 
 How it stays reliable:
 
@@ -439,7 +445,11 @@ How it stays reliable:
   in the summary. The window limit is the backstop if it is fooled anyway.
 * **The person stays in charge.** If the mouse moves between FlowDesk's own actions, someone has taken over:
   FlowDesk stops at once and reports `InterruptedByUser`. There is also a Stop button in the window and the
-  tray menu, and replying `stop` in the chat (an A2A `CancelTask`) stops FlowDesk too.
+  tray menu, and replying `stop` in the chat (an A2A `CancelTask`) stops FlowDesk too. A stop takes effect within
+  a fraction of a second whatever FlowDesk is doing (waiting for the model, `wait`/`wait_until`, the data or
+  completion check, waiting for a person's answer), and is reported as `Cancelled`, never as a failure. Typing is
+  done in pieces of about 200 ms (`Typing.cs`), so a long text or a form stops between two pieces rather than
+  after the last key (`StopTests`).
 * **No task runs for nobody.** The server checks each connected computer's current task every 10 seconds
   (`watchdog.py`). A task the server has no record of (it restarted, or lost the task) is cancelled after two
   checks in a row, and a new request finds the computer free. A request while FlowDesk waits for an answer is told
@@ -454,12 +464,17 @@ pixels. For those FlowDesk reads the screen the way a person does, on Windows, a
   (`WinRtOcrEngine`, Windows 10 2004 and later, the languages Windows has installed; the Windows build targets
   `net10.0-windows10.0.19041.0` for it), so PowerShell is not needed, and it works where group policy blocks
   PowerShell. Where that call cannot be made at all, FlowDesk falls back to one long-running PowerShell (`FallbackEngine`,
-  for good). Apple's Vision framework through
+  for good); if PowerShell fails to start twice in a row (blocked by policy), screen text is turned off rather than
+  tried again on every step. Apple's Vision framework through
   JXA (macOS), and Tesseract on Linux (`tesseract-ocr`; FlowDesk logs a warning and works without it if it is
   missing). An area is cropped, enlarged for small text and mapped back, so every result is in screenshot pixels.
   `read_text` reads an area or finds a text ("where is Save?"); when a window lists fewer than three controls,
   FlowDesk adds the text it sees to the observation as click targets. Screen text is labelled as data, never
-  instructions. Tesseract skips light text on a solid button; FlowDesk's answer tells the model to read just the
+  instructions. After the first read, only the parts of the screen that changed are read again (`ScreenChange.cs`:
+  16-pixel squares compared with the last read, each part widened to take in any line it touches), and the rest of
+  the text is kept; a screen where much changed is read whole. On a 1280x800 Linux screen this took the time spent
+  reading text from about 1 second a step to about 0.3. When the last screenshot's window listed few controls, the
+  text is read alongside the control list rather than after it. Tesseract skips light text on a solid button; FlowDesk's answer tells the model to read just the
   button's own area then.
 * **Boards.** `set_grid` marks a board (rows x columns) and shows it with its cells numbered; `read_grid` returns it as
   a table: each cell's inside is read by OCR, cells OCR skipped are read again side by side as one line (a lone

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using FlowDesk.Agent.Linux;
+using FlowDesk.Agent.Tools;
 using FlowDesk.Contracts;
 using Xunit.Abstractions;
 
@@ -139,6 +140,57 @@ public class LinuxWebFormTests(ITestOutputHelper output)
 
             var sent = LinuxDesktopTests.WaitFor(() => ui.Snapshot(Timeout)?.WindowTitle ?? "", t => t.Contains("Sent:"), seconds: 10);
             Assert.Contains("Sent: Jan|Example|Test Co|jan@example.com|12345|India|true|", sent);
+        }
+        finally
+        {
+            Close(browser, profile);
+        }
+    }
+
+    /// <summary>Sending a form changes a small part of the screen: that part is read again, and the text agrees with a full read.</summary>
+    [LinuxBrowserAccessibilityFact]
+    public void After_a_small_change_only_the_changed_part_is_read_again_and_the_text_agrees_with_a_full_read()
+    {
+        if (new TesseractEngine().Problem is not null) return;
+        var reader = LinuxFocusReader.Create();
+        reader.Read(Timeout);
+        var ui = new LinuxUiAutomation(reader);
+        var browser = OpenForm(ui, out var profile, out var form);
+        try
+        {
+            var computer = new LinuxComputer();
+            var size = computer.GetScreenSize();
+            ComputerTools Tools() => new(computer, new ScreenScaler(size, size.Width, size.Height), new NoAppsLauncher(), new ComputerUseOptions(), (_, _) => { })
+            {
+                Text = new ScreenTextReader(new TesseractEngine()),
+            };
+            var tools = Tools();
+            var wait = TimeSpan.FromSeconds(30);
+            Assert.NotNull(tools.TextTargets(computer.CaptureScreen(), wait, CancellationToken.None));
+
+            computer.Click(Field(form, "First Name").Bounds.Center, MouseButton.Left, 1);
+            computer.TypeText("Jansen", TimeSpan.FromMilliseconds(5));
+            // Sending names the tab after what was sent: text outside a field, which every OCR engine reads.
+            computer.Click(form.Controls.Single(c => c is { Type: "Button", Name: "Send" }).Bounds.Center, MouseButton.Left, 1);
+            Thread.Sleep(800);
+            var shot = computer.CaptureScreen();
+            var timer = Stopwatch.StartNew();
+            var partly = tools.TextTargets(shot, wait, CancellationToken.None)!;
+            var partTime = timer.Elapsed;
+            timer.Restart();
+            var whole = Tools().TextTargets(shot, wait, CancellationToken.None)!;
+            output.WriteLine($"Read again in part in {partTime.TotalMilliseconds:0} ms, whole in {timer.Elapsed.TotalMilliseconds:0} ms");
+            output.WriteLine(partly);
+            output.WriteLine("---- whole");
+            output.WriteLine(whole);
+
+            Assert.Contains("Sent:", partly); // OCR can misread the name itself; the title changing is what counts
+            static HashSet<string> Words(string text) => text.Split([' ', '\n', '"'], StringSplitOptions.RemoveEmptyEntries)
+                .Where(w => w.Any(char.IsLetter)).ToHashSet();
+            var (a, b) = (Words(partly), Words(whole));
+            var agree = a.Intersect(b).Count() / (double)a.Union(b).Count();
+            Assert.True(agree >= 0.85, $"The words agree {agree:P0}.\nIn part: {partly}\nWhole: {whole}");
+            Assert.True(partTime < timer.Elapsed, "Reading the changed part was not quicker than reading the whole screen.");
         }
         finally
         {

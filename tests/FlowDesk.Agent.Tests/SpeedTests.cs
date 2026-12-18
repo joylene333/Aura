@@ -218,7 +218,8 @@ public class SpeedTests
 
         Assert.Equal("Augusta Ada", form.Values[0]);
         Assert.Contains("Some characters were lost the first time, so FlowDesk typed it again more slowly; it reads back \"Augusta Ada\".", run.Answers[0]);
-        Assert.Equal([TimeSpan.Zero, options.SlowTypingDelay], form.TypingDelays);
+        // Typed quickly, then again slowly (in pieces, so that a stop is not kept waiting).
+        Assert.Equal([TimeSpan.Zero, options.SlowTypingDelay], form.TypingDelays.Distinct());
     }
 
     [Fact]

@@ -207,6 +207,7 @@ internal sealed partial class ComputerTools
 
     /// <summary>The screen's text, read the last time, kept while the screen stays the same.</summary>
     private (ScreenFingerprint Print, IReadOnlyList<TextLine> Lines)? _seenText;
+    private RawScreenshot? _seenShot;
     private Task? _readingScreen;
 
     /// <summary>
@@ -221,23 +222,12 @@ internal sealed partial class ComputerTools
         if (_seenText is { } seen && seen.Print.LooksLike(print)) return Targets(seen.Lines);
         if (_readingScreen is { IsCompleted: false } running)
         {
-            // An earlier read is still going: wait for it, and use it if the screen is still what it read.
+            // An earlier read is still going (perhaps started early, for this very screenshot): wait for it, and use
+            // it if the screen is still what it read.
             running.Wait(wait, cancellationToken);
             return _seenText is { } now && now.Print.LooksLike(print) ? Targets(now.Lines) : null;
         }
-        var read = Task.Run(async () =>
-        {
-            try
-            {
-                var lines = await Text.ReadAsync(raw, null, CancellationToken.None);
-                _seenText = (print, lines);
-            }
-            catch (Exception ex)
-            {
-                _log.LogDebug(ex, "Could not read the screen's text");
-            }
-        }, CancellationToken.None);
-        _readingScreen = read;
+        var read = StartReading(raw, print);
         try
         {
             if (!read.Wait(wait, cancellationToken)) _log.LogDebug("Reading the screen's text took longer than {Ms:0} ms; going on without it", wait.TotalMilliseconds);
@@ -245,6 +235,47 @@ internal sealed partial class ComputerTools
         catch (OperationCanceledException) { throw; }
         catch (AggregateException) { }
         return _seenText is { } done && done.Print.LooksLike(print) ? Targets(done.Lines) : null;
+    }
+
+    /// <summary>
+    /// Starts reading the screen's text without waiting for it, ahead of <see cref="TextTargets"/>: used while the
+    /// control list is still being read, when the window is likely to list few controls again.
+    /// </summary>
+    internal void StartReadingText(RawScreenshot raw)
+    {
+        if (Text is null || _readingScreen is { IsCompleted: false }) return;
+        var print = ScreenFingerprint.Of(raw);
+        if (_seenText is { } seen && seen.Print.LooksLike(print)) return;
+        StartReading(raw, print);
+    }
+
+    private Task StartReading(RawScreenshot raw, ScreenFingerprint print)
+    {
+        var (before, beforeLines) = (_seenShot, _seenText?.Lines);
+        var read = Task.Run(async () =>
+        {
+            try
+            {
+                // Only the parts that changed since the last read are read again, when they are few and small.
+                var parts = before is not null && beforeLines is not null ? ScreenChange.Parts(before, raw, beforeLines) : null;
+                IReadOnlyList<TextLine> lines;
+                if (parts is null) lines = await Text!.ReadAsync(raw, null, CancellationToken.None);
+                else
+                {
+                    var fresh = new List<TextLine>();
+                    foreach (var part in parts) fresh.AddRange(await Text!.ReadAsync(raw, part, CancellationToken.None));
+                    lines = ScreenChange.Merge(beforeLines!, parts, fresh);
+                }
+                _seenText = (print, lines);
+                _seenShot = raw;
+            }
+            catch (Exception ex)
+            {
+                _log.LogDebug(ex, "Could not read the screen's text");
+            }
+        }, CancellationToken.None);
+        _readingScreen = read;
+        return read;
     }
 
     /// <summary>How the screen's text, given with a screenshot, starts: earlier copies are removed from the conversation.</summary>
@@ -734,7 +765,7 @@ internal sealed partial class ComputerTools
             await Task.Delay(80, cancellationToken);
             if (Guard?.CheckForeground() is { } elsewhere)
                 return await End($"Filled {points.IndexOf((cell, point))} of {cells.Count} cells, then stopped", cancellationToken, note: " " + elsewhere);
-            Computer.TypeText(cell.Value!, Options.TypingDelay);
+            Computer.TypeText(cell.Value!, Options.TypingDelay, cancellationToken);
             await Task.Delay(60, cancellationToken);
         }
 
