@@ -35,6 +35,8 @@ from the admin page or the environment; they never appear in A2A messages.
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 import time
 import uuid
@@ -103,6 +105,27 @@ def wait_seconds() -> float:
         return max(1.0, float(env("A2A_WAIT_SECONDS") or 600))
     except ValueError:
         return 600.0
+
+
+def stop_when_caller_leaves() -> bool:
+    """Whether a task stops when the caller hangs up on a message it is waiting on (FLOWDESK_A2A_STOP_WHEN_CALLER_LEAVES,
+    default on): a flow stopped in Langflow or Robility Flow closes its call, and nothing else reaches this server. Keep
+    FLOWDESK_A2A_WAIT_SECONDS below the client's timeout, or a client that gives up first stops its tasks."""
+    return (env("A2A_STOP_WHEN_CALLER_LEAVES") or "true").strip().lower() not in ("0", "false", "no", "off")
+
+
+async def stop_abandoned(broker: Broker, device_id: str, task_id: str | None = None) -> None:
+    """Stops the computer's task when the caller following it hung up, and counts its end as told: the person who
+    stopped the flow knows, so their next message starts a new task."""
+    task_id = task_id or await broker.get_value(_current_key(device_id))
+    if not task_id:
+        return
+    view = TaskView(task_id, await broker.read_events(task_id, 0))
+    if not view.events or view.finished:
+        return
+    logger.info("The caller following task %s hung up (its flow was stopped): stopping the task", task_id)
+    await broker.send_to_device(device_id, {"type": p.CANCEL, "taskId": task_id})
+    await broker.set_value(f"a2a-delivered:{task_id}", "1")
 
 
 def require_approval() -> bool:
@@ -608,8 +631,15 @@ class FlowDeskRequestHandler(RequestHandler):
         if sent.rejected is not None:
             yield sent.rejected
             return
-        async for item in self._stream(broker, device_id, sent.task_id, sent.cursor):
-            yield item
+        done = False
+        try:
+            async for item in self._stream(broker, device_id, sent.task_id, sent.cursor):
+                yield item
+            done = True
+        finally:
+            if not done and stop_when_caller_leaves():
+                # The caller closed the stream before the task ended or asked: its flow was stopped.
+                asyncio.ensure_future(stop_abandoned(broker, device_id, sent.task_id))
 
     async def _stream(self, broker: Broker, device_id: str, task_id: str, cursor: int) -> AsyncGenerator:
         view = await self._view(broker, task_id, device_id)
@@ -713,7 +743,36 @@ async def rpc_route(request: Request) -> Response:
             "code": -32600, "message": "Send this computer's A2A key from the FlowDesk admin page in the x-api-key header "
                                        "(or as a bearer token)."}}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
     request.scope["flowdesk.device_id"] = device.id
-    return await _get_dispatcher().handle_requests(request)
+    # Read first: watching for the caller hanging up reads the same stream, and the dispatcher reuses the body.
+    body = await request.body()
+    if not stop_when_caller_leaves() or not _is_blocking_send(body):
+        return await _get_dispatcher().handle_requests(request)
+    handling = asyncio.ensure_future(_get_dispatcher().handle_requests(request))
+    leaving = asyncio.ensure_future(_caller_left(request))
+    await asyncio.wait({handling, leaving}, return_when=asyncio.FIRST_COMPLETED)
+    if handling.done():
+        leaving.cancel()
+        return handling.result()
+    handling.cancel()
+    await stop_abandoned(get_broker(), device.id)
+    return Response(status_code=499)  # nobody reads it: the caller has gone
+
+
+_SEND_METHODS = {"message/send", "SendMessage"}
+
+
+def _is_blocking_send(body: bytes) -> bool:
+    """A JSON-RPC message/send (not a stream, a read or a cancel): the call that follows the task until it ends or asks."""
+    try:
+        call = json.loads(body)
+    except ValueError:
+        return False
+    return isinstance(call, dict) and call.get("method") in _SEND_METHODS
+
+
+async def _caller_left(request: Request) -> None:
+    while not await request.is_disconnected():
+        await asyncio.sleep(0.5)
 
 
 routes = [
