@@ -743,6 +743,19 @@ output-token limit to the server unless the task sets `maxOutputTokens`, since s
 have small context windows. The model must accept images and tool calls. Use a narrowly scoped key,
 rotate it, and set a spending limit with the provider.
 
+### The FlowDesk menu in another application
+
+Another application, such as RobilityFlow, can show the Computers part of the admin page under a menu of its own
+(`/flowdesk/embed/`, in a frame): pairing keys, A2A keys, Watch, application names and Unpair. Its users never see
+the admin token. The application's backend keeps the token and asks `POST /flowdesk/embed/links` for a link for its
+signed-in user (its id and display name). The link's code is HMAC-signed with `FLOWDESK_SIGNING_KEY`, sits in the
+URL's fragment (so it reaches no log), lasts two minutes and works once (`mark_once` on its nonce). The page swaps it
+for a signed session that lasts eight hours and stays in that tab. A session reaches only the computer routes, and
+only computers whose `owner` is that user (`embed:<id>`), unless `FLOWDESK_EMBED_SHARED` is on. The model, vision
+and tips routes, and making links, still need the admin token. The menu page may be framed only by the
+origins in `FLOWDESK_EMBED_ORIGINS`; every other page keeps `frame-ancestors 'none'`. The step-by-step guide for
+the host application is [ROBILITYFLOW-MENU.md](ROBILITYFLOW-MENU.md).
+
 ## FlowDesk on a Mac and on Linux
 
 The agent loop, the tools and the server are the same on every system. Each system has its own layer behind the

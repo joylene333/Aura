@@ -192,6 +192,14 @@
       .row, .row.tips, #names .cols { grid-template-columns: 1fr; }
       #pcs td:last-child:not(.hint) { justify-content: flex-start; }
     }
+    /* ---- the FlowDesk menu inside another application (embed mode): computers only ---- */
+    body[data-mode="embed"] { background: var(--bg); }
+    body[data-mode="embed"] .app, body[data-mode="embed"].signed-in .app { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+    body[data-mode="embed"] aside, body[data-mode="embed"] #signin { display: none !important; }
+    body[data-mode="embed"] .topbar { position: static; padding: 14px 24px; background: transparent; backdrop-filter: none; }
+    #embedNotice { width: min(460px, 100%); margin: 10vh auto 0; padding: 30px; text-align: center; }
+    #embedNotice .logo { margin: 0 auto 14px; }
+    #embedNotice h2 { margin: 0 0 6px; font-size: 18px; }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
   </style>
 </head>
@@ -248,6 +256,12 @@
           <button id="signinBtn">Sign in</button>
           <span id="signinMsg" class="msg" role="status"></span>
         </div>
+      </section>
+
+      <section id="embedNotice" class="hidden" role="status">
+        <span class="logo"><svg width="19" height="19"><use href="#i-logo"/></svg></span>
+        <h2 id="embedTitle">Opening FlowDesk…</h2>
+        <p class="hint" id="embedText"></p>
       </section>
 
       <section id="model" class="hidden">

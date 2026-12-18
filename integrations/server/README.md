@@ -175,9 +175,18 @@ See `.env.example`.
 | `FLOWDESK_SCREEN_MARKS` | What FlowDesk draws on the screenshots it sends the model, if not chosen on the admin page: `controls` (numbered boxes on the controls it can read; the default), `grid` (also a coordinate grid where there are none) or `off`. People's screenshots are never marked. |
 | `FLOWDESK_MAX_STEPS` | The most steps a task may take, 1 to 500, unless the A2A message's data part says otherwise. Default: FlowDesk's 60. Raise it for long tasks. |
 | `FLOWDESK_SIGNING_KEY` | A long random string that signs screenshot links and live-page links. Required with more than one server process. |
+| `FLOWDESK_EMBED_ORIGINS` | Addresses of applications that show the FlowDesk menu in a frame, such as RobilityFlow (`http://10.100.26.230:8080`), spaces between them. See [the FlowDesk menu guide](../../docs/ROBILITYFLOW-MENU.md). |
+| `FLOWDESK_EMBED_SHARED` | `true` lets every user of the menu see and manage every computer. Default: each user sees only the computers they paired there. |
 | `FLOWDESK_LANGFLOW_URL` | Where people open Langflow, for **Langflow + preview**. Default `http://localhost:7860`; it may include a path, such as the flow's own page. |
 | `FLOWDESK_DEVICE_STORE` | JSON file of paired computers (hashes only). Default `.flowdesk/devices.json`. |
 | `FLOWDESK_REDIS_URL` | A `redis://` URL to share connections, task events and screenshots between processes (`pip install -e ".[redis]"`). Without it everything is kept in memory. |
+
+## A FlowDesk menu in another application
+
+RobilityFlow, or any other Langflow-based application, can show FlowDesk's computers (pairing keys, A2A keys, Watch)
+under a menu of its own, without its users typing the admin token. Its backend keeps the token and asks
+`POST /flowdesk/embed/links` for a one-time link for the signed-in user. The page in the frame swaps that link for a
+session that reaches only that user's computers. Step-by-step guide: [docs/ROBILITYFLOW-MENU.md](../../docs/ROBILITYFLOW-MENU.md).
 
 ## Good to know
 
