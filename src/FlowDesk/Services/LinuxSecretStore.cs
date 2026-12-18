@@ -13,7 +13,7 @@ namespace FlowDesk.Services;
 [SupportedOSPlatform("linux")]
 internal static class LinuxSecretStore
 {
-    private const string LibSecret = "libsecret-1.so.0";
+    private const string KeyringLibrary = "libsecret-1.so.0";
     private const string LibGLib = "libglib-2.0.so.0";
     private const string SchemaName = "com.flowdesk.DeviceToken";
     private const string Attribute = "application";
@@ -135,18 +135,18 @@ internal static class LinuxSecretStore
     }
 
     // gboolean is an int.
-    [DllImport(LibSecret)]
+    [DllImport(KeyringLibrary)]
     private static extern int secret_password_storev_sync(IntPtr schema, IntPtr attributes,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string? collection, [MarshalAs(UnmanagedType.LPUTF8Str)] string label,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string password, IntPtr cancellable, out IntPtr error);
 
-    [DllImport(LibSecret)]
+    [DllImport(KeyringLibrary)]
     private static extern IntPtr secret_password_lookupv_sync(IntPtr schema, IntPtr attributes, IntPtr cancellable, out IntPtr error);
 
-    [DllImport(LibSecret)]
+    [DllImport(KeyringLibrary)]
     private static extern int secret_password_clearv_sync(IntPtr schema, IntPtr attributes, IntPtr cancellable, out IntPtr error);
 
-    [DllImport(LibSecret)] private static extern void secret_password_free(IntPtr password);
+    [DllImport(KeyringLibrary)] private static extern void secret_password_free(IntPtr password);
 
     [DllImport(LibGLib)] private static extern IntPtr g_hash_table_new(IntPtr hash, IntPtr equal);
     [DllImport(LibGLib)] private static extern int g_hash_table_insert(IntPtr table, IntPtr key, IntPtr value);

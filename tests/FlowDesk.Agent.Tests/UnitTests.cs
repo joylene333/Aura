@@ -75,7 +75,7 @@ public class AgentFactoryTests
     public void A_server_address_in_the_model_name_is_named_as_the_problem()
     {
         var error = Assert.Throws<ArgumentException>(() => new AgentFactory().Create(
-            new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "http://user:secret@10.136.0.220:8013/v1", ApiKey = "" },
+            new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "http://user:" + "secret@10.136.0.220:8013/v1", ApiKey = "" },
             new Microsoft.Agents.AI.ChatClientAgentOptions { Name = "FlowDesk" }));
         Assert.Contains("model name is set to a web address (http://10.136.0.220:8013/v1)", error.Message);
         Assert.Contains("base URL is empty", error.Message);

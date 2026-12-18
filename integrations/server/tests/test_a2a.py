@@ -169,7 +169,7 @@ async def test_a_blocking_client_gets_the_question_then_the_result(store, broker
     assert start["instructions"] == "Open the ERP and enter Ada Lovelace, then save."
     assert start["data"] == {"name": "Ada Lovelace"} and start["application"] == "ERP"
     assert start["requireApproval"] is True and start["allowUserInput"] is True
-    assert start["llm"]["apiKey"] == "sk-test"
+    assert start["llm"]["apiKey"] == "test-api-key"
 
     # The question comes back as FlowDesk's message, which such a client shows as text.
     assert first.HasField("message")
@@ -190,7 +190,7 @@ async def test_a_blocking_client_gets_the_question_then_the_result(store, broker
     assert "Saved customer Ada Lovelace." in result
     assert "'Save customer Ada Lovelace?' -> approved" in result
     assert [m.role for m in task.history] == [pb.Role.ROLE_USER, pb.Role.ROLE_AGENT, pb.Role.ROLE_USER]
-    assert "sk-test" not in str(first) + str(second)
+    assert "test-api-key" not in str(first) + str(second)
 
     # The next message starts a new task.
     [third] = await asyncio.wait_for(send(key, "Enter Bob"), 10)

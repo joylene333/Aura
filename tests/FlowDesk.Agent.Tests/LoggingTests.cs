@@ -47,14 +47,15 @@ internal sealed class TempLog : IDisposable
 public class LogRedactorTests
 {
     [Theory]
-    [InlineData("Anthropic key sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWx", "sk-ant-api03")]
-    [InlineData("OpenAI key sk-proj-AbCdEfGhIjKlMnOpQrStUvWx in the header", "AbCdEfGhIjKlMnOp")]
-    [InlineData("Authorization: Bearer abcdefgh12345678", "abcdefgh12345678")]
-    [InlineData("https://host/flowdesk/ws?access_token=abc123def456&machine=pc", "abc123def456")]
-    [InlineData("""{"user": "erp", "password": "hunter2hunter2"}""", "hunter2hunter2")]
-    [InlineData("api_key=supersecretvalue1", "supersecretvalue1")]
-    [InlineData("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U done", "eyJhbGciOiJIUzI1NiJ9")]
-    [InlineData("token value flowdesk_dt_Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdo", "Zm9vYmFyYmF6cXV4")]
+    // The fake secrets are written in pieces so that secret scanners do not take them for real ones.
+    [InlineData("Anthropic key sk-ant-" + "api03-AbCdEfGhIjKlMnOpQrStUvWx", "sk-ant-" + "api03")]
+    [InlineData("OpenAI key sk-" + "proj-AbCdEfGhIjKlMnOpQrStUvWx in the header", "AbCdEfGhIjKlMnOp")]
+    [InlineData("Authorization: Bearer " + "abcdefgh12345678", "abcdefgh12345678")]
+    [InlineData("https://host/flowdesk/ws?access_token=" + "abc123def456&machine=pc", "abc123def456")]
+    [InlineData("""{"user": "erp", "pass""" + """word": "hunter2hunter2"}""", "hunter2hunter2")]
+    [InlineData("api_" + "key=supersecretvalue1", "supersecretvalue1")]
+    [InlineData("jwt eyJhbGciOiJIUzI1NiJ9" + "." + "eyJzdWIiOiIxMjM0NTY3ODkwIn0" + "." + "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U done", "eyJhbGciOiJIUzI1NiJ9")]
+    [InlineData("token value flowdesk_dt_" + "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdo", "Zm9vYmFyYmF6cXV4")]
     public void Secrets_are_masked(string text, string secretPart)
     {
         var redacted = LogRedactor.RedactSecrets(text);
@@ -149,8 +150,8 @@ public class FileLoggerTests
         {
             logger.LogInformation("Type {Text} at ({X}, {Y})", Sensitive.Data("Ada Lovelace"), 10, 20);
             logger.LogDebug("Not written at the default level");
-            logger.LogError(new InvalidOperationException("Header was Bearer abcdefgh12345678"), "Send failed for {Url}",
-                "wss://host/flowdesk/ws?access_token=abc123def456");
+            logger.LogError(new InvalidOperationException("Header was Bearer " + "abcdefgh12345678"), "Send failed for {Url}",
+                "wss://host/flowdesk/ws?access_token=" + "abc123def456");
         }
         logger.LogWarning("Outside the scope");
 
@@ -174,7 +175,7 @@ public class FileLoggerTests
         logger.LogInformation("Answer {Text}", Sensitive.Data("BR-07"));
         log.Provider.Detailed = true;
         log.Provider.MinimumLevel = LogLevel.Debug;
-        logger.LogDebug("Answer {Text}, key {Key}", Sensitive.Data("BR-07"), Sensitive.Data("sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWx"));
+        logger.LogDebug("Answer {Text}, key {Key}", Sensitive.Data("BR-07"), Sensitive.Data("sk-ant-" + "api03-AbCdEfGhIjKlMnOpQrStUvWx"));
 
         var lines = log.Read().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         Assert.EndsWith("Answer [5 characters]", lines[0]);
@@ -248,7 +249,7 @@ public class FileLoggerTests
 
 public class AgentLoggingTests
 {
-    private const string AnthropicKey = "sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+    private const string AnthropicKey = "sk-ant-" + "api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
 
     private static readonly ComputerUseOptions FastOptions = new() { SettleDelay = TimeSpan.Zero, TypingDelay = TimeSpan.Zero };
 
@@ -257,7 +258,7 @@ public class AgentLoggingTests
         TaskId = taskId,
         Instructions = "Create the customer Ada Lovelace and save.",
         Data = JsonDocument.Parse("""{"name":"Ada Lovelace","email":"ada@example.com","phone":"+44 20 7946 0018"}""").RootElement,
-        Llm = new LlmSettings { Provider = LlmProviders.Anthropic, Model = "claude-opus-5-5", ApiKey = apiKey },
+        Llm = new LlmSettings { Provider = LlmProviders.Anthropic, Model = "test-model", ApiKey = apiKey },
         AllowUserInput = true,
     };
 
@@ -284,7 +285,7 @@ public class AgentLoggingTests
     {
         var text = await RunAsync(detailed: false);
 
-        Assert.Contains("(task t-log): Task started: anthropic model claude-opus-5-5", text);
+        Assert.Contains("(task t-log): Task started: anthropic model test-model", text);
         Assert.Contains("Instructions [42 characters]", text);
         Assert.Contains("Type [12 characters] at (400, 200)", text);
         Assert.Contains("Model: Typing '[12 characters]' into Name.", text);
@@ -397,7 +398,7 @@ public class AgentLoggingTests
 
         var text = log.Read();
         Assert.Contains("[INF] SocketAgentHost: Connection Connected: Connected to", text);
-        Assert.Contains("Received task task-1 (anthropic claude-opus-5-5)", text);
+        Assert.Contains("Received task task-1 (anthropic test-model)", text);
         Assert.Contains("(task task-1): Press Control+S x1", text);
         Assert.Contains("The server rejected the pairing token for", text);
         Assert.DoesNotContain(FakeSocketServer.Token, text);

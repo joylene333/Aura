@@ -17,7 +17,7 @@ from flowdesk_server.devices import DeviceStore
 def flowdesk_env(tmp_path, monkeypatch):
     monkeypatch.setenv("FLOWDESK_SIGNING_KEY", "test-signing-key")
     monkeypatch.setenv("FLOWDESK_PUBLIC_URL", "http://lg.test")
-    monkeypatch.setenv("FLOWDESK_LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("FLOWDESK_LLM_API_KEY", "test-api-key")
     monkeypatch.setenv("FLOWDESK_ADMIN_TOKEN", "admin-secret")
     monkeypatch.delenv("REDIS_URI", raising=False)
     config_module.get_config.cache_clear()

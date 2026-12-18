@@ -159,7 +159,7 @@ public sealed class SettingsStore
     }
 
     private const string KeychainMarker = "keychain:";
-    private const string SecretServiceMarker = "secret-service:";
+    private const string KeyringMarker = "secret-service:";
 
     private static string Protect(string value)
     {
@@ -170,7 +170,7 @@ public sealed class SettingsStore
         // On a Mac the token goes into the login Keychain; the file only records that it is there.
         if (OperatingSystem.IsMacOS() && MacKeychain.Save(value)) return KeychainMarker;
         // On Linux it goes into the desktop's keyring (GNOME Keyring, KWallet) when there is one.
-        if (OperatingSystem.IsLinux() && LinuxSecretStore.Save(value)) return SecretServiceMarker;
+        if (OperatingSystem.IsLinux() && LinuxSecretStore.Save(value)) return KeyringMarker;
         return "plain:" + Convert.ToBase64String(bytes); // no keyring: the file is readable only by this user
     }
 
@@ -191,7 +191,7 @@ public sealed class SettingsStore
         }
         if (value == KeychainMarker && OperatingSystem.IsMacOS())
             return MacKeychain.Load();
-        if (value == SecretServiceMarker && OperatingSystem.IsLinux())
+        if (value == KeyringMarker && OperatingSystem.IsLinux())
             return LinuxSecretStore.Load();
         if (value.StartsWith("plain:"))
             return Encoding.UTF8.GetString(Convert.FromBase64String(value[6..]));

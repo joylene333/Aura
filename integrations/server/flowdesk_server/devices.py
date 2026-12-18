@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-TOKEN_PREFIX = "flowdesk_dt_"
+TOKEN_PREFIX = "flowdesk_dt_"  # nosec B105: the public prefix of every pairing token, not a secret
 A2A_KEY_PREFIX = "flowdesk_a2a_"
 PAIRING_PREFIX = "flowdesk1."
 
@@ -118,6 +118,10 @@ class DeviceStore:
         self._lock = threading.Lock()
         self._mtime: float | None = None
         self._devices: list[Device] = []
+
+    @property
+    def path(self) -> Path:
+        return self._path
 
     def _load(self) -> None:
         try:

@@ -6,9 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
+
+_log = logging.getLogger(__name__)
 
 Deliver = Callable[[dict], Awaitable[None]]
 
@@ -237,8 +240,8 @@ class RedisBroker:
             if deliver is not None:
                 try:
                     await deliver(json.loads(item["data"]))
-                except Exception:
-                    pass
+                except Exception:  # one bad message must not stop the listener
+                    _log.debug("Could not deliver a message to %s", device_id, exc_info=True)
 
     async def _beat(self) -> None:
         while True:
