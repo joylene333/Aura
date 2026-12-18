@@ -40,8 +40,11 @@ internal sealed class FakeForm : IComputer, IFocusReader
         _focused = Array.FindIndex(Boxes, b => point.X >= b.Left && point.X < b.Left + b.Width && point.Y >= b.Top && point.Y < b.Top + b.Height);
     }
 
+    public List<IReadOnlyList<VirtualKey>> Keys { get; } = [];
+
     public void PressKeys(IReadOnlyList<VirtualKey> chord)
     {
+        Keys.Add(chord);
         _screen.PressKeys(chord);
         if (chord.Contains(VirtualKey.A) && (chord.Contains(VirtualKey.Control) || chord.Contains(VirtualKey.LeftWindows))) _selected = true;
     }
@@ -57,9 +60,12 @@ internal sealed class FakeForm : IComputer, IFocusReader
         _selected = false;
     }
 
+    /// <summary>A web page around the fields: a click outside them leaves the keyboard focus on the page itself.</summary>
+    public bool OnWebPage { get; set; }
+
     public FocusedControl? Read(TimeSpan timeout) => Readable && _focused >= 0
         ? new FocusedControl(4242, "edit", Names[_focused], Values[_focused], Bounds: Boxes[_focused])
-        : null;
+        : OnWebPage ? new FocusedControl(4242, "document", "Form", "https://forms.example.com/contact", IsWebPage: true) : null;
 }
 
 /// <summary>Takes its time reading the controls and the focused field.</summary>
@@ -244,15 +250,16 @@ public class SpeedTests
     }
 
     [Fact]
-    public async Task A_bad_field_in_the_call_fills_nothing()
+    public async Task A_field_with_no_place_fills_nothing_and_a_value_with_a_line_break_is_skipped()
     {
         var form = new FakeForm();
         var run = await Go(form, Options(), form,
             [Fill(At(0, "Ada"), new() { ["value"] = "Lovelace" }), Fill(At(0, "Ada"), At(1, "Love\nlace")), Stop]);
 
-        Assert.Equal(["", "", ""], form.Values);
-        Assert.Equal("Field 2 needs either its number in the control list or its x and y. Nothing was filled.", run.Answers[0]);
-        Assert.StartsWith("The value of field 2 contains a tab or a line break", run.Answers[1]);
+        Assert.Equal(["Ada", "", ""], form.Values);
+        Assert.Equal("Field 2 needs either its number in the control list or the x and y of a point inside its box. Nothing was filled.", run.Answers[0]);
+        Assert.StartsWith("Filled 1 of 1 field.", run.Answers[1]);
+        Assert.Contains("2. Skipped (120, 215): its value contains a tab or a line break", run.Answers[1]);
     }
 
     [Fact]

@@ -214,6 +214,24 @@ public class SeeAndActTests
     }
 
     [Fact]
+    public async Task Read_text_with_only_a_point_reads_the_area_around_it()
+    {
+        var sizes = new List<(int, int)>();
+        var engine = new FakeTextEngine((_, w, h) =>
+        {
+            sizes.Add((w, h));
+            return [FakeTextEngine.Line("First Name", 20, 10, 100, 40)];
+        });
+        var run = await RunTask(new FakeComputer(), [Call("read_text", new() { ["x"] = 640, ["y"] = 400 })],
+            text: engine, configure: o => o.ReadScreenText = false);
+
+        // 400x100 screenshot pixels around the point (800x200 on this screen, twice the screenshot), enlarged twice for the engine.
+        Assert.Equal((1600, 400), sizes.Single());
+        Assert.Contains("First Name", run.Answers[0]);
+        Assert.DoesNotContain("width", run.Answers[0]);
+    }
+
+    [Fact]
     public async Task Without_OCR_there_is_no_read_text_tool()
     {
         var run = await RunTask(new FakeComputer(), []);

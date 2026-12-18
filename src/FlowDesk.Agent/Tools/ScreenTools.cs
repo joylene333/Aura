@@ -70,7 +70,13 @@ internal sealed partial class ComputerTools
             cancellationToken, countsAsAction: false);
     }
 
-    /// <summary>An area in screenshot coordinates, in screen pixels; null for the whole screen (all four left at 0).</summary>
+    /// <summary>The size of the area read around a point given without one, in screenshot pixels.</summary>
+    internal const int PointAreaWidth = 400, PointAreaHeight = 100;
+
+    /// <summary>
+    /// An area in screenshot coordinates, in screen pixels; null for the whole screen (all four left at 0). A point given
+    /// without a width or height stands for the area around it.
+    /// </summary>
     private bool TryArea(int x, int y, int width, int height, out ScreenRect? area, out string error)
     {
         area = null;
@@ -78,8 +84,17 @@ internal sealed partial class ComputerTools
         if (x == 0 && y == 0 && width <= 0 && height <= 0) return true;
         if (width <= 0 || height <= 0)
         {
-            error = "Give the area's width and height, or leave x, y, width and height all out for the whole screen.";
-            return false;
+            // A point without a size: the area around it, a line or two of text across, rather than a refusal.
+            if (!Scaler.IsInScaledBounds(x, y))
+            {
+                error = $"({x}, {y}) is outside the screenshot ({Scaler.Scaled.Width}x{Scaler.Scaled.Height}).";
+                return false;
+            }
+            var w = width > 0 ? width : Math.Min(PointAreaWidth, Scaler.Scaled.Width);
+            var h = height > 0 ? height : Math.Min(PointAreaHeight, Scaler.Scaled.Height);
+            x = Math.Clamp(x - (width > 0 ? 0 : w / 2), 0, Math.Max(0, Scaler.Scaled.Width - w));
+            y = Math.Clamp(y - (height > 0 ? 0 : h / 2), 0, Math.Max(0, Scaler.Scaled.Height - h));
+            (width, height) = (w, h);
         }
         if (!Scaler.IsInScaledBounds(x, y) || Scaler.ToPhysical(x, y, width, height) is not { } physical)
         {
@@ -105,7 +120,8 @@ internal sealed partial class ComputerTools
                  "or to find where a word is so you can click it when the window lists no controls. Leave the area out to read " +
                  "the whole screen; give find to get only the places where some text is. It does not act on the computer.")]
     private async Task<string> ReadText(
-        [Description("X of the area's top-left corner in screenshot pixels. Leave x, y, width and height out for the whole screen.")] int x = 0,
+        [Description("X of the area's top-left corner in screenshot pixels. Leave x, y, width and height out for the whole screen; " +
+                     "give x and y alone for the area around that point.")] int x = 0,
         [Description("Y of the area's top-left corner in screenshot pixels.")] int y = 0,
         [Description("Width of the area in screenshot pixels.")] int width = 0,
         [Description("Height of the area in screenshot pixels.")] int height = 0,
@@ -745,7 +761,8 @@ internal sealed partial class ComputerTools
                  "on the computer.")]
     private async Task<string> LookCloser(
         [Description("What to find out, for example \"Where is the Next button?\" or \"Which squares are empty?\"")] string question,
-        [Description("X of the area's top-left corner in screenshot pixels. Leave x, y, width and height out for the whole screen.")] int x = 0,
+        [Description("X of the area's top-left corner in screenshot pixels. Leave x, y, width and height out for the whole screen; " +
+                     "give x and y alone for the area around that point.")] int x = 0,
         [Description("Y of the area's top-left corner.")] int y = 0,
         [Description("Width of the area.")] int width = 0,
         [Description("Height of the area.")] int height = 0,

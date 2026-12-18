@@ -737,8 +737,8 @@ public sealed class ComputerUseAgent(
     /// <summary>Added to the check's instructions when FlowDesk can read the keyboard focus.</summary>
     private const string FocusCheckInstructions = """
 
-        FlowDesk may also say which control has the keyboard focus now and its value (from Windows, not the
-        screenshot). That comes from the computer, not from the agent: use it like the screen, for example to read
+        FlowDesk may also say which control has the keyboard focus now and its value
+        (from Windows, not the screenshot). That comes from the computer, not from the agent: use it like the screen, for example to read
         a value or a cell address that is too small to make out.
         """;
 

@@ -276,9 +276,10 @@ these differences:
 * **Shortcuts** use Command: the agent is told it is on a Mac and presses Cmd+N, Cmd+S and Cmd+A. With the window
   limit on, only the system's own shortcuts are refused (Spotlight, Cmd+Tab, Mission Control, log out, force
   quit, screenshots), not Command shortcuts in general.
-* **Screen only, for now.** FlowDesk works from screenshots with the mouse and keyboard. The control list (UI
-  Automation on Windows) and the frame around the screen are not on the Mac yet. It does read which control has the
-  keyboard focus, and its value, through the Accessibility API (with the Accessibility permission below).
+* **Controls.** FlowDesk lists the active window's controls (fields, buttons, check boxes, pop-ups) through the
+  Accessibility API, as on Windows, and reads which control has the keyboard focus, with the Accessibility
+  permission below. Safari, Firefox, Chromium browsers and Electron apps describe their pages too, so a web form's
+  fields are listed with their labels. The frame around the screen is not on the Mac yet.
 * **Permissions.** On first start macOS asks for **Screen Recording** and **Accessibility** for FlowDesk. Turn both
   on in **System Settings → Privacy & Security**, then quit and reopen FlowDesk. Until then tasks fail with a message
   that says which permission is missing.
@@ -331,8 +332,11 @@ like the Windows version, with these differences:
   admin page, a program path for Linux is a program or a `.desktop` file, for example `Billing = /opt/billing/billing`.
 * **Shortcuts** use Ctrl, as on Windows. With the window limit on, the desktop's own shortcuts are refused: the Super
   key, Alt+Tab, Alt+F2, Ctrl+Alt combinations (terminal, log out, lock, workspaces).
-* **Screen only, for now.** FlowDesk works from screenshots with the mouse and keyboard. The control list (UI
-  Automation on Windows) and the frame around the screen are not on Linux yet.
+* **Controls.** FlowDesk lists the active window's controls through AT-SPI, as on Windows, so fields are filled by
+  number. Chromium browsers (Chrome, Edge, Brave) and Electron apps describe their pages on Linux only when started
+  with `--force-renderer-accessibility`, which FlowDesk adds when it starts one; a browser that was already open
+  stays as it was, and FlowDesk works from the screenshot there (close it and let FlowDesk open it, or add the flag
+  to its menu entry). Firefox needs nothing. The frame around the screen is not on Linux yet.
 * **The keyboard focus** is read through AT-SPI, the desktop's accessibility service (`at-spi2-core`, installed with
   every major desktop). FlowDesk turns the desktop's accessibility support on when it starts, as a screen reader does;
   applications that were already open may only describe themselves once restarted. GTK and Qt applications, Firefox,
@@ -357,7 +361,8 @@ normally have; on a minimal system, `sudo apt install libxtst6 libxrandr2 libxre
 `sudo dnf install libXtst libXrandr libXres libsecret` (Fedora). To read text on the screen (games, remote desktops,
 apps that list no controls), install Tesseract: `sudo apt install tesseract-ocr` or `sudo dnf install tesseract`.
 Windows and macOS read screen text with their own built-in engines; on Windows, the OCR language follows the
-languages installed in Windows settings.
+languages installed in Windows settings. Windows' engine is called directly from FlowDesk (Windows 10 version 2004 or
+later), so it works where group policy blocks PowerShell.
 
 ## Upgrading from Aura
 

@@ -108,9 +108,10 @@ the most reliable layer available, observe, and check the result before calling 
 ### Controls first, the screen last
 
 Each observation the model gets has three parts: the screenshot, the list of controls in the active
-window, and its own plan. The control list comes from **Windows UI Automation**, the accessibility tree
-that screen readers use (`WindowsUiAutomation`). Each listed control has a number, type, name, value,
-state and position:
+window, and its own plan. The control list comes from the accessibility tree that screen readers use:
+**Windows UI Automation** (`WindowsUiAutomation`), the Mac's **Accessibility API** (`MacUiAutomation`) and
+**AT-SPI** on Linux (`LinuxUiAutomation`). Each listed control has a number, type, name, value, state and
+position:
 
 ```
 Controls in the active window "Customers - ERP". Use these numbers with set_field, press_control, ...
@@ -152,6 +153,30 @@ told what happened so it can check the result on the next screenshot. Applicatio
 at all (some custom-drawn or Citrix-published ones) get no list, and the model works from the screenshot
 alone, as before.
 
+
+### Web pages and forms
+
+A browser describes the page it shows to the same accessibility tree, so a web form's fields are in the control list
+like a desktop application's, on all three platforms. Browsers need asking: Chromium browsers (Chrome, Edge, Brave,
+Opera, Vivaldi) and Electron apps on a Mac read `AXManualAccessibility` as the request (`MacWebContent`); on Linux
+they describe a page only while a screen reader runs or when started with `--force-renderer-accessibility`, which
+FlowDesk adds when it starts a program built on Chromium (`ChromiumPrograms`, known by the engine files beside it,
+not by name). A browser that was already running keeps its own setting, and FlowDesk then works from the screenshot.
+Windows' Chromium browsers and Firefox everywhere answer when asked.
+
+* **Fields named by their labels.** Many forms tie a label to its field only by where it is (a table of label and
+  field cells). A field with no name of its own is named by the text just left of it on the same line, or just above
+  it (`UiControlLists.LabelFor`), so `[12] Edit "First Name"` and `[13] Edit "Last Name"` in a two-column form are
+  told apart. Fields and focused controls are kept first when a window has more controls than the list holds.
+* **A click on the label, not the field.** When FlowDesk reads the keyboard focus after its click and finds the page
+  itself (a web document, whose value is the address), the click missed the field: nothing is typed and no Ctrl+A is
+  pressed (it would select the whole page), and the model is told to click inside the box or use the field's number.
+  The same `type_text` call again types to the page, for a game or a shortcut.
+* **Loose arguments.** A model's call is fitted to the tool's schema before it runs (`ToolCalls.Coerce`): a number
+  where text is expected becomes text, "yes" or "true" a boolean, and other names models use (`id`, `text`) the
+  right ones.
+* **The same refusal twice.** A second identical refused call in a row ends the step, so the model looks at a new
+  screenshot instead of sending the same call again and again.
 ### The keyboard focus, read back
 
 After every step FlowDesk also asks the system which control has the keyboard focus and what it holds, and adds one
@@ -243,8 +268,8 @@ with marks and others worse:
 | `off` | Nothing. |
 
 The image size, and so its cost in tokens, does not change. A line after the screenshot tells the model the marks
-are FlowDesk's, not part of the screen. The control list comes from Windows UI Automation, so on a Mac and on Linux
-the boxes appear once those platforms have a control list too; the grid works everywhere.
+are FlowDesk's, not part of the screen. The boxes follow the control list on Windows, a Mac and Linux; the grid works
+everywhere.
 
 ### Going round in circles
 
@@ -278,9 +303,11 @@ and less to read per step. FlowDesk also trims its own waits.
 
 * **A whole form in one step.** `fill_form` takes the fields of the form on screen, each by its number in the
   control list (set directly) or by the point to click in it, and fills them in order: click, select all, type,
-  read back. A form of eight fields is one step instead of eight or sixteen. Every field is checked before any is
-  filled, so a mistake in the call changes nothing; values with a tab or line break are refused (they would move on
-  or submit the form). Between fields it checks, as `type_rows` does, that the person has not taken the mouse and
+  read back. A form of eight fields is one step instead of eight or sixteen. Where each field is, is checked before
+  any is filled, so a wrong place in the call changes nothing. A field given without a value, or with a tab or line
+  break in it (which would move on or submit the form), is skipped and reported, and the others are filled. A check
+  box (`checked`) or drop-down (`option`) given by its number is set too; one that cannot be is reported and the form
+  goes on. Between fields it checks, as `type_rows` does, that the person has not taken the mouse and
   that the allowed window is still in front. It stops at the first field that does not read back as given, and the
   result has a line per field.
 * **Every entry read back.** Where the focus reader can read a field (all three platforms, for most applications),
@@ -423,8 +450,11 @@ How it stays reliable:
 Not every application lists its controls: games, remote desktops, canvases, charts and many custom apps are only
 pixels. For those FlowDesk reads the screen the way a person does, on Windows, a Mac and Linux alike.
 
-* **Screen text (OCR).** `ScreenText.cs` reads text with the system's own engine: Windows.Media.Ocr through one
-  long-running PowerShell (Windows 10 and 11, the languages Windows has installed), Apple's Vision framework through
+* **Screen text (OCR).** `ScreenText.cs` reads text with the system's own engine: Windows.Media.Ocr called in-process
+  (`WinRtOcrEngine`, Windows 10 2004 and later, the languages Windows has installed; the Windows build targets
+  `net10.0-windows10.0.19041.0` for it), so PowerShell is not needed, and it works where group policy blocks
+  PowerShell. Where that call cannot be made at all, FlowDesk falls back to one long-running PowerShell (`FallbackEngine`,
+  for good). Apple's Vision framework through
   JXA (macOS), and Tesseract on Linux (`tesseract-ocr`; FlowDesk logs a warning and works without it if it is
   missing). An area is cropped, enlarged for small text and mapped back, so every result is in screenshot pixels.
   `read_text` reads an area or finds a text ("where is Save?"); when a window lists fewer than three controls,
@@ -767,7 +797,7 @@ same interfaces, chosen by `AgentRuntime` at start-up:
 | `IInstalledApplications` | Start menu shortcuts and Store apps | `.app` bundles in the Applications folders; the program each runs comes from its `Info.plist` | The `.desktop` files of the applications menu (XDG folders, Flatpak, Snap); the program is the one its `Exec` line runs, except for launchers such as `flatpak`, which say nothing about whose windows are whose |
 | `IApplicationWindows` | Window enumeration, `SetForegroundWindow` | Window server list; the Accessibility API raises and un-minimises a window, `open` as fallback | The window manager's client list (EWMH); activation requested as a panel does, input focus as fallback |
 | `IWindowGuard` (window limit) | Window under the point, its process and parent processes | The same, with the application identified by its bundle so its helper programs count as part of it. The menu bar belongs to the frontmost application. | The topmost window under the point, through the window manager's frame to the application window; its process from the X server (XRes), which also gives the real process inside a sandbox. Parent processes up to five levels count, so a launcher script's or Flatpak's program belongs to the application it started. |
-| `IUiAutomation` (control list) | UI Automation | Not yet: the Mac works from screenshots | Not yet (AT-SPI would be the counterpart) |
+| `IUiAutomation` (control list) | UI Automation | The Accessibility API (Chromium and Electron apps asked for their page with `AXManualAccessibility`) | AT-SPI, on the focus reader's GLib thread; Chromium-based programs FlowDesk starts get `--force-renderer-accessibility` |
 | `IFocusReader` (keyboard focus) | UI Automation | The Accessibility API | AT-SPI, on a thread with its own GLib main loop |
 | `IScreenOverlay` (frame) | Layered window | Not yet | Not yet |
 | Token storage, start at sign-in | DPAPI, the `Run` registry key | The login Keychain, a launch agent | The desktop's keyring (libsecret), else the owner-only settings file; an XDG autostart entry |

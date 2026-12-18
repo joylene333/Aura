@@ -52,6 +52,7 @@ public sealed class AgentRuntime : IAsyncDisposable
             MacPermissions.RequestMissing();
             _computer = new MacComputer();
             _focusReader = new MacFocusReader(_loggers.CreateLogger<MacFocusReader>());
+            _uiAutomation = new MacUiAutomation(_loggers.CreateLogger<MacUiAutomation>());
         }
         else if (OperatingSystem.IsLinux())
         {
@@ -65,7 +66,9 @@ public sealed class AgentRuntime : IAsyncDisposable
             else
             {
                 _computer = new LinuxComputer();
-                _focusReader = LinuxFocusReader.Create(_loggers.CreateLogger<LinuxFocusReader>());
+                var reader = LinuxFocusReader.Create(_loggers.CreateLogger<LinuxFocusReader>());
+                _focusReader = reader;
+                _uiAutomation = new LinuxUiAutomation(reader);
                 _linuxDesktop = true;
             }
         }

@@ -2,7 +2,9 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- A Windows build (built on Windows, or for a win-* runtime) uses the Windows target, for Windows' own OCR. -->
+    <TargetFramework>$(FlowDeskAppTargetFramework)</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RootNamespace>FlowDesk</RootNamespace>
     <AssemblyName>FlowDesk</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>

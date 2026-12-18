@@ -49,8 +49,21 @@ public sealed class ScreenTextReader(ITextEngine engine, ILogger? logger = null)
     {
         DesktopPlatform.MacOS => new MacVisionEngine(),
         DesktopPlatform.Linux => new TesseractEngine(),
-        _ => new WindowsOcrEngine(logger),
+        _ => WindowsEngine(logger),
     }, logger);
+
+    /// <summary>
+    /// Windows' OCR, called directly in the Windows build. The PowerShell way is kept for builds without the Windows
+    /// target (made on Linux or a Mac), and as a fallback should the direct call not work on some Windows.
+    /// </summary>
+    private static ITextEngine WindowsEngine(ILogger? logger)
+    {
+#if WINDOWS
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
+            return new FallbackEngine(new Windows.WinRtOcrEngine(logger), new WindowsOcrEngine(logger), logger);
+#endif
+        return new WindowsOcrEngine(logger);
+    }
 
     /// <summary>
     /// The text in <paramref name="area"/> of the screenshot (all of it when null), top to bottom. Bounds are in the
@@ -285,6 +298,39 @@ public sealed class MacVisionEngine : ITextEngine
             lines.Add(new TextLine(text, bounds, ScreenTextReader.SplitWords(text, bounds)));
         }
         return lines;
+    }
+}
+
+/// <summary>
+/// One engine, and another for when the first cannot work on this computer at all (not for a single picture it could
+/// not read): after the first fails to start, the second is used from then on.
+/// </summary>
+public sealed class FallbackEngine(ITextEngine first, ITextEngine second, ILogger? logger = null) : ITextEngine
+{
+    private readonly ILogger _log = logger ?? NullLogger.Instance;
+    private volatile bool _useSecond;
+
+    public string? Problem => _useSecond ? second.Problem : first.Problem;
+
+    public int MaxSide => _useSecond ? second.MaxSide : first.MaxSide;
+
+    public async Task<IReadOnlyList<TextLine>> RecognizeAsync(string pngPath, CancellationToken cancellationToken)
+    {
+        if (!_useSecond)
+        {
+            try
+            {
+                return await first.RecognizeAsync(pngPath, cancellationToken);
+            }
+            catch (Exception ex) when (ex is TypeLoadException or DllNotFoundException or EntryPointNotFoundException or
+                                           System.Runtime.InteropServices.COMException or TypeInitializationException or
+                                           PlatformNotSupportedException)
+            {
+                _log.LogInformation(ex, "This computer's OCR cannot be called directly; reading text the other way from now on");
+                _useSecond = true;
+            }
+        }
+        return await second.RecognizeAsync(pngPath, cancellationToken);
     }
 }
 

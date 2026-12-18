@@ -15,6 +15,8 @@ namespace FlowDesk.Agent;
 /// <param name="Row">For a table or grid cell, its row, counted from 0.</param>
 /// <param name="Column">For a table or grid cell, its column, counted from 0.</param>
 /// <param name="Bounds">Where it is on the screen, in physical pixels relative to the primary monitor (like screenshots).</param>
+/// <param name="IsWebPage">The focus is a web page itself, not a field in it: a click on a label, text or the background
+/// leaves it there. Typing goes to no field, and Ctrl+A would select the whole page.</param>
 public sealed record FocusedControl(
     int ProcessId,
     string Role,
@@ -23,13 +25,26 @@ public sealed record FocusedControl(
     bool IsPassword = false,
     int? Row = null,
     int? Column = null,
-    ScreenRect? Bounds = null);
+    ScreenRect? Bounds = null,
+    bool IsWebPage = false);
 
 /// <summary>Reads which control has the keyboard focus, on whatever kind of computer FlowDesk runs.</summary>
 public interface IFocusReader
 {
     /// <summary>The focused control, or null when nothing has the focus or it could not be read within the timeout.</summary>
     FocusedControl? Read(TimeSpan timeout);
+}
+
+/// <summary>Telling a web page itself from a field in it, the same way on every platform.</summary>
+internal static class WebPage
+{
+    /// <summary>A page's address, which browsers give as the value of the page itself.</summary>
+    public static bool IsAddress(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && value.IndexOfAny([' ', '\n']) < 0 &&
+        Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri) &&
+        // Written with its scheme: .NET also reads a path such as C:\Users as a file address.
+        value.TrimStart().StartsWith(uri.Scheme + ":", StringComparison.OrdinalIgnoreCase) &&
+        uri.Scheme is "http" or "https" or "file" or "about" or "chrome" or "edge" or "brave" or "opera" or "vivaldi" or "data" or "blob";
 }
 
 /// <summary>The line the model reads with each screenshot about the keyboard focus.</summary>

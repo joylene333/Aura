@@ -102,7 +102,8 @@ public class FocusAndZoomTests
         // The model is told what the line is and how to use it, in this platform's words.
         var prompt = factory.Options!.ChatOptions!.Instructions!;
         Assert.Contains("FlowDesk also reports the control that has the keyboard focus", prompt);
-        Assert.Contains(PlatformText.For(platform, "(from Windows,\n  not the screenshot)"), prompt);
+        Assert.Contains(PlatformText.For(platform, "(from Windows, not the screenshot)"), prompt);
+        Assert.Contains(platform switch { DesktopPlatform.MacOS => "(from macOS,", DesktopPlatform.Linux => "(from the desktop,", _ => "(from Windows," }, prompt);
         Assert.Contains("The keyboard focus line names the current cell", prompt);
     }
 
@@ -158,7 +159,8 @@ public class FocusAndZoomTests
         Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
         var instructions = factory.CheckerOptions!.ChatOptions!.Instructions!;
         Assert.Contains("FlowDesk may also say which control has the keyboard focus now", instructions);
-        Assert.Contains(PlatformText.For(platform, "(from Windows, not the\nscreenshot)"), instructions);
+        Assert.Contains(PlatformText.For(platform, "(from Windows, not the screenshot)"), instructions);
+        if (platform != DesktopPlatform.Windows) Assert.DoesNotContain("from Windows", instructions);
         var sent = checker.Requests[0].SelectMany(m => m.Contents).ToList();
         var focusText = sent.FindIndex(c => c is TextContent t && t.Text.Contains(FocusDescription.Prefix) && t.Text.Contains("value \"00123\""));
         var report = sent.FindIndex(c => c is TextContent t && t.Text.Contains("The agent reports:"));
