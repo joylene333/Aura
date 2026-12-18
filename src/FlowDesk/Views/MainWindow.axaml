@@ -125,6 +125,14 @@
                        Text="For audits and troubleshooting. Recordings show whatever was on screen, including customer data, and never leave this PC. API keys are never recorded." />
             <Button Content="Open recordings folder" Command="{Binding OpenRecordingsFolderCommand}" Padding="10,4" Margin="28,6,0,0" />
 
+            <TextBlock Text="Folder for web routine downloads" Margin="0,12,0,2" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBox Text="{Binding RoutineFolder}" PlaceholderText="{Binding RoutineFolderPlaceholder}" Width="380" />
+              <Button Content="Open" Command="{Binding OpenRoutineFolderCommand}" Padding="10,4" />
+            </StackPanel>
+            <TextBlock TextWrapping="Wrap" FontSize="12" Opacity="0.7"
+                       Text="Web routines save the files they download here, each run in a folder of its own. The server cannot choose a place outside it." />
+
             <CheckBox Content="Detailed logging (for troubleshooting)" IsChecked="{Binding DetailedLogging}" Margin="0,8,0,0" />
             <TextBlock Margin="28,0,0,0" TextWrapping="Wrap" FontSize="12" Opacity="0.7"
                        Text="Normally the log leaves out what FlowDesk types, chat answers and the task's data. Detailed logging writes them in full, so turn it off again when you're done. API keys and tokens are never written." />

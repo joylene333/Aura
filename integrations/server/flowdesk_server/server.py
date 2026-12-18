@@ -20,10 +20,14 @@ Routes
 - POST /flowdesk/a2a                       A2A (JSON-RPC), with a computer's A2A key: see a2a.py
 - GET  /flowdesk/a2a/search/.well-known/agent-card.json  The web search agent's card
 - POST /flowdesk/a2a/search                A web search on that computer (A2A, same key): see search.py
+- GET  /flowdesk/a2a/routines/.well-known/agent-card.json  The web routines agent's card
+- POST /flowdesk/a2a/routines              Run a saved web routine on that computer (A2A, same key): see routines.py
 - PUT /flowdesk/devices/{id}/applications  Names people use for its applications, or program paths (same)
 - GET/PUT/DELETE /flowdesk/llm             The model FlowDesk uses, never the key (admin token)
 - GET/PUT/DELETE /flowdesk/llm/vision      The optional vision model, for hard looks, never the key (admin token)
 - GET/POST /flowdesk/notes, PUT/DELETE /flowdesk/notes/{id}  Tips about using applications (admin token): see notes.py
+- GET/POST /flowdesk/routines, PUT/DELETE /flowdesk/routines/{id}, POST /flowdesk/routines/{id}/run,
+  POST /flowdesk/routines/learn, GET /flowdesk/routines/runs/{id}  Web routines (admin token): see routines.py
 - WS /aura/ws, GET /aura/                  The addresses from before the rename to FlowDesk, still served
 """
 
@@ -50,6 +54,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from . import protocol as p
 from .a2a import routes as a2a_routes
 from .search import handle_search_result, routes as search_routes
+from .routines import handle_routine_result, reset_routine_store, routes as routine_routes
 from .taskpage import routes as task_page_routes
 from .broker import get_broker
 from .config import get_config
@@ -77,6 +82,7 @@ def set_device_store(store: DeviceStore | None) -> None:
     global _store, _notes
     _store = store
     _notes = None
+    reset_routine_store()
 
 
 _notes: AppNoteStore | None = None
@@ -154,6 +160,10 @@ async def handle_device_message(device: Device, machine: str, message: dict) -> 
 
     if kind == p.SEARCH_RESULT:
         await handle_search_result(device, message)
+        return
+
+    if kind == p.ROUTINE_RESULT:
+        await handle_routine_result(device, message)
         return
 
     payload_key = {p.PROGRESS: "progress", p.INPUT_REQUEST: "request", p.RESULT: "result"}.get(kind)
@@ -531,6 +541,7 @@ routes = [
     Route("/flowdesk/devices/{device_id:str}/a2a-key", delete_a2a_key, methods=["DELETE"]),
     *a2a_routes,
     *search_routes,
+    *routine_routes,
     *task_page_routes,
     # The addresses from before the product was renamed FlowDesk: computers not yet updated still
     # connect to /aura/ws, and old bookmarks of the admin page are sent on.

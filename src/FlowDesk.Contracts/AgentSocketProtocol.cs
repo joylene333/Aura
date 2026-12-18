@@ -32,12 +32,14 @@ public static class AgentSocketProtocol
         public const string InputRequest = "task.input_request";
         public const string Result = "task.result";
         public const string SearchResult = "search.result";
+        public const string RoutineResult = "routine.result";
 
         // server -> FlowDesk
         public const string Start = "task.start";
         public const string Cancel = "task.cancel";
         public const string Reply = "task.reply";
         public const string SearchStart = "search.start";
+        public const string RoutineStart = "routine.start";
     }
 
     /// <summary>What a FlowDesk can do besides running tasks, listed in <see cref="AgentStatus.Features"/>.</summary>
@@ -45,6 +47,9 @@ public static class AgentSocketProtocol
     {
         /// <summary>It answers <see cref="MessageTypes.SearchStart"/>.</summary>
         public const string WebSearch = "webSearch";
+
+        /// <summary>It answers <see cref="MessageTypes.RoutineStart"/>: replays and learns web routines.</summary>
+        public const string WebRoutines = "webRoutines";
     }
 
     public static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
@@ -85,4 +90,10 @@ public sealed class SocketMessage
 
     /// <summary>For search.result.</summary>
     public WebSearchResult? SearchResult { get; init; }
+
+    /// <summary>For routine.start.</summary>
+    public WebRoutineRequest? Routine { get; init; }
+
+    /// <summary>For routine.result.</summary>
+    public WebRoutineResult? RoutineResult { get; init; }
 }

@@ -28,6 +28,9 @@ public sealed class FlowDeskSettings
     /// <summary>Keep each task's screenshots and steps on this PC for 7 days, for audits and debugging.</summary>
     public bool RecordSessions { get; set; }
 
+    /// <summary>Where web routines save files (each run in a folder inside it); empty for Downloads/FlowDesk.</summary>
+    public string RoutineFolder { get; set; } = "";
+
     public bool IsPaired => !string.IsNullOrWhiteSpace(ServerUrl) && !string.IsNullOrWhiteSpace(DeviceToken);
 }
 
@@ -93,6 +96,7 @@ public sealed class SettingsStore
                 OverlayColor = Enum.TryParse<OverlayColor>(stored.OverlayColor, ignoreCase: true, out var color) ? color : OverlayColor.Green,
                 DetailedLogging = stored.DetailedLogging,
                 RecordSessions = stored.RecordSessions,
+                RoutineFolder = stored.RoutineFolder ?? "",
             };
             if (settings.DeviceToken.Length == 0 && stored.ProtectedDeviceToken.Length > 0)
                 _logger.LogWarning("The saved pairing token could not be decrypted (it was saved by another Windows user or computer); pair again");
@@ -125,6 +129,7 @@ public sealed class SettingsStore
             OverlayColor = settings.OverlayColor.ToString().ToLowerInvariant(),
             DetailedLogging = settings.DetailedLogging,
             RecordSessions = settings.RecordSessions,
+            RoutineFolder = settings.RoutineFolder.Trim(),
         };
         WritePrivately(FilePath, JsonSerializer.Serialize(stored, Json));
         _logger.LogInformation("Saved settings to {Path}: server {Server}, {Paired}, {AppCount} allowed applications ({Apps}), " +
@@ -209,5 +214,6 @@ public sealed class SettingsStore
         public string OverlayColor { get; set; } = "green";
         public bool DetailedLogging { get; set; }
         public bool RecordSessions { get; set; }
+        public string? RoutineFolder { get; set; }
     }
 }

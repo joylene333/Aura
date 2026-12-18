@@ -638,7 +638,7 @@ computer's desktop tasks. In Langflow it is a second A2A Agent tool (`search_the
   (Chromium, Brave) where neither is installed, driven with Playwright for .NET. Nothing is downloaded. It runs
   hidden, with FlowDesk's own profile (`<local app data>/FlowDesk/browser`), never the person's, so their sign-ins and
   history are untouched. It reports an ordinary Chrome user agent rather than "HeadlessChrome", skips pictures,
-  videos and fonts, and takes no downloads. Playwright's driver (Node.js, about 110 MB) is shipped for the platform
+  videos and fonts, and takes downloads only for web routines (below). Playwright's driver (Node.js, about 110 MB) is shipped for the platform
   FlowDesk is built for only.
 * **Started early, kept open.** FlowDesk starts the browser as soon as it connects to the server (in the
   background), so the first search does not wait for it, and closes it after 30 minutes without a search. The
@@ -694,6 +694,68 @@ sequenceDiagram
     A->>A: best passages, the model writes the answer
     A->>G: search.result (answer, sources)
     G-->>L: Message: answer [1] [2] + sources
+```
+
+### Web routines
+
+Many web tasks are the same few steps every time: open a page, choose a category, click Search, and download every
+PDF in the list, across all its pages. A model is slow and unsteady at that, and needs none of its judgement once the
+steps are known. A **web routine** is those steps written down, so FlowDesk repeats them **without a model**, on any
+website. It is a third A2A agent at `/flowdesk/a2a/routines` (`flowdesk_server/routines.py`), opened by the computer's
+A2A key, with its own card that lists the approved routines and their inputs.
+
+* **Data, never code.** A routine (`FlowDesk.Contracts.WebRoutine`) is a name, inputs (such as `category`, with a
+  default) and at most 60 steps from a fixed set: `open` (a web address), `fill` and `choose` (a field, and a value
+  that may be `{category}`), `click`, `waitFor`, `collect` (the rows of a list, the file types to keep, the text a
+  row must have, every page or this one), `download` (what `collect` found) and `clickDownload` (a button that starts
+  a download). The server and FlowDesk check the same rules (`WebRoutineRules`, `validate_routine`); anything else
+  in a routine is dropped. There is no script, no expression, nothing the page or a model could slip code into.
+* **Replay** (`WebRoutinePlayer`, `WebPage`) uses the same hidden Edge or Chrome as web search, in a tab of its own.
+  Each step finds its element by the CSS selector it recorded, and when the page has changed, by its kind and label
+  ("the dropdown labelled Category"), so a redesigned page still works if its words stay. Choosing an option takes
+  the exact text, or the one option that contains it; a missing option fails with the options the page has.
+  After each action FlowDesk waits until the page is settled: no request of the site's own in flight and no change
+  to the page for 600 ms (or 40 seconds at most). `collect` waits for the list's rows, takes the links of the wanted
+  file types (by the link's address, its file name, or the row's text), then moves to the next page by its number
+  (or Next) and stops when the list stops changing or the last page is reached.
+* **Downloads** go only into the folder set in FlowDesk on that computer (**Folder for web routine downloads**;
+  default `Downloads/FlowDesk`), in a folder named after the routine or the folder the run asked for, which can
+  never lead outside it (`..`, drive letters and Windows' reserved names are taken out). A file is fetched by the
+  page itself (`fetch` with the site's cookies), so a site that needs its own session works; it must be what its
+  type says (a PDF must start with `%PDF`; a web page instead of a file is a failure, usually a sign-in or error
+  page). At most 500 files of 50 MB each. A file already in the folder is not fetched again, so a run repeated
+  later only adds what is new.
+* **Learning** (`WebRoutineLearner`) is the one time a model is used. The person says in words what to do and on
+  which address; the model works the page through a few tools (`look`, `open`, `choose`, `type_text`, `click`,
+  `collect`, `download`, `finish`, `give_up`) on a short text view of the page (its fields with their options, its
+  lists with their row counts, links by file type and pages, and its headings), one tool call per turn. Every tool
+  it uses is recorded as a step, with stable selectors chosen by FlowDesk's own script, and each value it chose
+  becomes an input with that value as its default. A learning run usually makes 6 to 15 model calls, and stops after 30
+  actions or 20 minutes.
+* **Approval.** A learned routine is saved on the server as **pending**: its steps came from web pages, which are
+  data, not instructions, so a person reads them on the admin page (steps in words) and approves it. Only approved
+  routines run from A2A; the admin page can try a pending one first. Routines never type into password fields, and
+  local or private addresses (localhost, 10.x, 192.168.x) are refused on the computer.
+* **Its own lane**, like web search: the server sends `routine.start` and waits for `routine.result` (FlowDesk lists
+  `webRoutines` in its `features`). It runs beside desktop tasks without touching them; at most 2 routines run at
+  once on a computer, each for at most 30 minutes. The result has the folder, each file (saved, already there or
+  failed, with why), the links found, a line per step, and how many model calls it made (0 for a run).
+
+```mermaid
+sequenceDiagram
+    participant L as Langflow agent (web routine tool)
+    participant G as FlowDesk server (/flowdesk/a2a/routines)
+    participant A as FlowDesk (PC)
+    participant B as Edge/Chrome (hidden)
+    L->>G: Run "Tax legislation" with category = Excise Tax (x-api-key)
+    G->>G: the approved routine, its inputs
+    G->>A: routine.start (steps, inputs)
+    A->>B: open, choose, click Search
+    A->>B: collect: rows on page 1, 2, 3
+    A->>B: fetch each PDF (the site's cookies)
+    A->>A: saved in Downloads/FlowDesk/Tax legislation
+    A->>G: routine.result (files, log, 0 model calls)
+    G-->>L: Message: 21 files saved in ... + data
 ```
 
 ## Logging

@@ -1,5 +1,6 @@
 using FlowDesk.Agent;
 using FlowDesk.Agent.Hosting;
+using FlowDesk.Agent.Routines;
 using FlowDesk.Agent.Search;
 using FlowDesk.Agent.Linux;
 using FlowDesk.Agent.MacOS;
@@ -29,6 +30,7 @@ public sealed class AgentRuntime : IAsyncDisposable
     // recent answers and its open browser survive a change of settings.
     private PlaywrightBrowser? _browser;
     private WebSearcher? _searcher;
+    private WebRoutineRunner? _routines;
 
     /// <summary>Where task recordings go when "Record each task" is on.</summary>
     public static string RecordingsDirectory { get; } =
@@ -147,7 +149,7 @@ public sealed class AgentRuntime : IAsyncDisposable
         {
             ServerUrl = serverUrl,
             DeviceToken = settings.DeviceToken,
-        }, agent, launcher, _loggers.CreateLogger<SocketAgentHost>(), Searcher());
+        }, agent, launcher, _loggers.CreateLogger<SocketAgentHost>(), Searcher(), Routines(settings));
         socketHost.WaitingForUser += r => WaitingForUser?.Invoke(r);
         _host = socketHost;
 
@@ -195,6 +197,17 @@ public sealed class AgentRuntime : IAsyncDisposable
             Memory = new EngineMemory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FlowDesk",
                 "search-engines.json")),
         }, _loggers.CreateLogger<WebSearcher>());
+    }
+
+    /// <summary>Web routines, in the same hidden browser as web search, saving into the folder set on this PC.</summary>
+    private WebRoutineRunner Routines(FlowDeskSettings settings)
+    {
+        _browser ??= new PlaywrightBrowser(logger: _loggers.CreateLogger<PlaywrightBrowser>());
+        var folder = string.IsNullOrWhiteSpace(settings.RoutineFolder) ? WebRoutineOptions.DefaultDownloadFolder() : settings.RoutineFolder.Trim();
+        if (_routines is null || _routines.Options.DownloadFolder != folder)
+            _routines = new WebRoutineRunner(_browser, new AgentFactory(), new WebRoutineOptions { DownloadFolder = folder },
+                _loggers.CreateLogger<WebRoutineRunner>());
+        return _routines;
     }
 
     public async ValueTask DisposeAsync()
