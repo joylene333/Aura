@@ -45,16 +45,49 @@ public sealed class MacComputer : IComputer
         return points > 0 ? DisplayPixels().Width / points : 1;
     }
 
-    public RawScreenshot CaptureScreen()
+    // -x: no shutter sound, -m: the main display only, -t png: lossless. The cursor is left out, as on Windows.
+    public RawScreenshot CaptureScreen() => Shoot(["-x", "-m"], GetScreenSize());
+
+    /// <summary>
+    /// Another display: its part of the desktop (-R, in points), made the size it has in FlowDesk's coordinates (points times
+    /// the main display's scale), so every display is measured alike.
+    /// </summary>
+    public RawScreenshot CaptureDisplay(DisplayInfo display)
+    {
+        if (display.Primary) return CaptureScreen();
+        var scale = DisplayScale();
+        var region = string.Join(",", new[] { display.Bounds.Left, display.Bounds.Top, display.Bounds.Width, display.Bounds.Height }
+            .Select(v => Math.Round(v / scale).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        return Shoot(["-x", "-R", region], new ScreenSize(display.Bounds.Width, display.Bounds.Height));
+    }
+
+    /// <summary>Every active display, in global points times the main display's scale, as every other coordinate.</summary>
+    public IReadOnlyList<DisplayInfo> GetDisplays()
+    {
+        var ids = new uint[16];
+        if (CGGetActiveDisplayList((uint)ids.Length, ids, out var count) != 0 || count == 0)
+        {
+            var size = GetScreenSize();
+            return [new DisplayInfo(1, new ScreenRect(0, 0, size.Width, size.Height), true)];
+        }
+        var scale = DisplayScale();
+        var main = CGMainDisplayID();
+        int Px(double points) => (int)Math.Round(points * scale);
+        return DisplayList.Number(ids.Take((int)count).Select(id =>
+        {
+            var b = CGDisplayBounds(id);
+            return (new ScreenRect(Px(b.Origin.X), Px(b.Origin.Y), Px(b.Size.Width), Px(b.Size.Height)), id == main);
+        }));
+    }
+
+    private static RawScreenshot Shoot(string[] options, ScreenSize size)
     {
         MacPermissions.EnsureScreenRecording();
-        var size = GetScreenSize();
         var file = Path.Combine(Path.GetTempPath(), $"flowdesk-screen-{Guid.NewGuid():N}.png");
         try
         {
-            // -x: no shutter sound, -m: the main display only, -t png: lossless. The cursor is left out, as on Windows.
             var start = new ProcessStartInfo(ScreenCaptureTool) { UseShellExecute = false, RedirectStandardError = true };
-            foreach (var arg in new[] { "-x", "-m", "-t", "png", file }) start.ArgumentList.Add(arg);
+            foreach (var arg in options.Concat(["-t", "png", file])) start.ArgumentList.Add(arg);
             using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the screen capture.");
             if (!process.WaitForExit(CaptureTimeout))
             {

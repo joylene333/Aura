@@ -130,13 +130,16 @@ public sealed class AgentRuntime : IAsyncDisposable
             guard is null ? "off" : guard.AllowedNames.Count > 0 ? $"{string.Join(", ", guard.AllowedNames)} and what each task opens" : "what each task opens",
             recorder is null ? "off" : "on");
         var overlay = CreateOverlay(settings);
+        // Text on the screen is read on this computer: Windows' own OCR, Apple's Vision framework, or Tesseract on Linux.
+        var screenText = ScreenTextReader.For(CurrentPlatform, _loggers.CreateLogger<ScreenTextReader>());
+        if (screenText.Problem is { } noText) _log.LogWarning("Reading text from the screen is off: {Problem}", noText);
 
         // The server passes the run on to whoever asked for it, so send it what the screen looks like at each step.
         var serverUrl = PairingKey.ToWebSocketUrl(settings.ServerUrl);
         _log.LogInformation("Connecting to {Server}", serverUrl);
         var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher,
             new ComputerUseOptions { ReportScreenshots = true, Platform = CurrentPlatform }, agentLogger, overlay, _uiAutomation, guard, recorder, appWindows,
-            _focusReader);
+            _focusReader, screenText, (search, token) => Searcher().SearchAsync(search, token));
         var socketHost = new SocketAgentHost(new SocketAgentHostOptions
         {
             ServerUrl = serverUrl,

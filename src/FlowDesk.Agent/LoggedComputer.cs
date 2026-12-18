@@ -20,6 +20,8 @@ internal sealed class LoggedComputer(IComputer inner, ILogger logger) : ICompute
     public void Scroll(ScreenPoint point, int verticalClicks, int horizontalClicks) => Run("Scroll", () => inner.Scroll(point, verticalClicks, horizontalClicks));
     public void PressKeys(IReadOnlyList<VirtualKey> chord) => Run("Key press", () => inner.PressKeys(chord));
     public void TypeText(string text, TimeSpan delayBetweenKeys) => Run("Typing", () => inner.TypeText(text, delayBetweenKeys));
+    public IReadOnlyList<DisplayInfo> GetDisplays() => Run("Listing the displays", inner.GetDisplays);
+    public RawScreenshot CaptureDisplay(DisplayInfo display) => Run("Screen capture", () => inner.CaptureDisplay(display));
 
     private void Run(string operation, Action action) => Run(operation, () => { action(); return 0; });
 

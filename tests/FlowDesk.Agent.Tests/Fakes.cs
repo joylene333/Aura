@@ -105,8 +105,19 @@ internal sealed class FakeAgentFactory(IChatClient client, IChatClient? checker 
     /// <summary>The options the data check was created with, if it ran.</summary>
     public ChatClientAgentOptions? DataCheckOptions { get; private set; }
 
+    /// <summary>Answers the vision model's looks (look_closer, read_grid); by default, it cannot read anything.</summary>
+    public IChatClient Vision { get; init; } = new RepeatingChatClient("I cannot tell.");
+
+    /// <summary>The model settings the vision model was created with, if it was.</summary>
+    public LlmSettings? VisionLlm { get; private set; }
+
     public AIAgent Create(LlmSettings llm, ChatClientAgentOptions options)
     {
+        if (options.Name == "FlowDeskVision")
+        {
+            VisionLlm = llm;
+            return new ChatClientAgent(Vision, options);
+        }
         Llm = llm;
         if (options.Name == "FlowDeskDataCheck")
         {

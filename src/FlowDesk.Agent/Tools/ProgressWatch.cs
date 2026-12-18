@@ -101,6 +101,12 @@ internal sealed class ProgressWatch(ComputerUseOptions options)
 
     public bool IsStuck => options.StuckAfterUnchangedSteps > 0 && UnchangedSteps >= options.StuckAfterUnchangedSteps;
 
+    /// <summary>The action of the latest step, when it changed nothing on the screen (else null): the model is told at once.</summary>
+    public ActionKey? NoEffect { get; private set; }
+
+    /// <summary>How <see cref="NoEffect"/> was described ("Pressed up").</summary>
+    public string? NoEffectDescription { get; private set; }
+
     /// <summary>
     /// Why this action should not be done, or null to do it: the same action was just done and changed nothing.
     /// </summary>
@@ -143,17 +149,26 @@ internal sealed class ProgressWatch(ComputerUseOptions options)
             {
                 _last = performed;
                 _lastChangedNothing = !changed;
+                NoEffect = changed ? null : performed;
+                NoEffectDescription = changed ? null : _lastDescription;
             }
-            else if (changed)
+            else
             {
-                _lastChangedNothing = false;
+                NoEffect = null;
+                NoEffectDescription = null;
+                if (changed) _lastChangedNothing = false;
             }
         }
-        else if (changed)
+        else
         {
-            UnchangedSteps = 0;
-            _unchanged.Clear();
-            _lastChangedNothing = false;
+            NoEffect = null;
+            NoEffectDescription = null;
+            if (changed)
+            {
+                UnchangedSteps = 0;
+                _unchanged.Clear();
+                _lastChangedNothing = false;
+            }
         }
         _attempts.Clear();
         _performed = null;
