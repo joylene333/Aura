@@ -1,6 +1,7 @@
 using Microsoft.Extensions.AI;
 using System.Text.Json;
 using FlowDesk.Agent.Hosting;
+using FlowDesk.Agent.Routines;
 using FlowDesk.Agent.Search;
 using FlowDesk.Contracts;
 
@@ -218,6 +219,56 @@ public class LiveSearchHarness
         await host.StartAsync();
         await Task.Delay(TimeSpan.FromSeconds(seconds));
         try { Directory.Delete(profile, recursive: true); } catch (IOException) { }
+    }
+
+    private sealed class EachTimeAgentFactory(Func<IChatClient> newModel) : IAgentFactory
+    {
+        public Microsoft.Agents.AI.AIAgent Create(LlmSettings llm, Microsoft.Agents.AI.ChatClientAgentOptions options) =>
+            new Microsoft.Agents.AI.ChatClientAgent(newModel(), options);
+    }
+}
+
+/// <summary>
+/// Keeps a real FlowDesk host with real web routines (Edge, Chrome, or FLOWDESK_BROWSER_PATH) connected to a live FlowDesk
+/// server for FLOWDESK_LIVE_SECONDS, so an A2A client can run routines through /flowdesk/a2a/routines. It serves a local
+/// legislation page (FakeLegislationSite) and writes its address to FLOWDESK_LIVE_SITE_FILE, for routines to open; local
+/// pages are allowed here only. Files go to FLOWDESK_LIVE_DOWNLOADS (or a temporary folder). A learning run uses a
+/// scripted model that learns the legislation page's routine.
+/// </summary>
+public class LiveRoutineHarness
+{
+    [LiveFact]
+    public async Task Runs_web_routines_from_a_live_server()
+    {
+        var seconds = int.TryParse(Environment.GetEnvironmentVariable("FLOWDESK_LIVE_SECONDS"), out var s) ? s : 0;
+        if (seconds <= 0 || Environment.GetEnvironmentVariable("FLOWDESK_BROWSER_TESTS") != "1") return; // only when asked for
+
+        await using var site = new FakeLegislationSite();
+        await site.StartAsync();
+        if (Environment.GetEnvironmentVariable("FLOWDESK_LIVE_SITE_FILE") is { Length: > 0 } siteFile)
+            await File.WriteAllTextAsync(siteFile, site.Page);
+        var root = Path.Combine(Path.GetTempPath(), $"flowdesk-routines-{Guid.NewGuid():N}");
+        var downloads = Environment.GetEnvironmentVariable("FLOWDESK_LIVE_DOWNLOADS") is { Length: > 0 } d ? d : Path.Combine(root, "downloads");
+        await using var browser = RealBrowserSearchTests.Browser(Path.Combine(root, "profile"));
+        var learner = new EachTimeAgentFactory(() => new ScriptedChatClient(
+            ScriptedChatClient.Call("open", new() { ["address"] = site.Page }),
+            ScriptedChatClient.Call("choose", new() { ["field"] = 1, ["option"] = "Excise Tax" }),
+            ScriptedChatClient.Call("click", new() { ["field"] = 3 }),
+            ScriptedChatClient.Call("collect", new() { ["list"] = "L1", ["only_rows_with"] = "Excise Tax", ["file_types"] = "pdf" }),
+            ScriptedChatClient.Call("download", new()),
+            ScriptedChatClient.Call("finish", new() { ["summary"] = "Downloads the PDFs of one category." })));
+        var routines = new WebRoutineRunner(browser, learner, new WebRoutineOptions { DownloadFolder = downloads, AllowLocalPages = true });
+
+        await using var host = new SocketAgentHost(new SocketAgentHostOptions
+        {
+            ServerUrl = Environment.GetEnvironmentVariable("FLOWDESK_LIVE_URL")!,
+            DeviceToken = Environment.GetEnvironmentVariable("FLOWDESK_LIVE_TOKEN")!,
+            MachineName = "LIVE-TEST",
+        }, new ComputerUseAgent(new FakeComputer(), new FakeAgentFactory(new ScriptedChatClient()), new NoAppsLauncher()),
+            new NoAppsLauncher(), routines: routines);
+        await host.StartAsync();
+        await Task.Delay(TimeSpan.FromSeconds(seconds));
+        try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
     private sealed class EachTimeAgentFactory(Func<IChatClient> newModel) : IAgentFactory

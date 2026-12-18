@@ -267,6 +267,33 @@ read, with numbered sources and their links.
 Any A2A client can use it: `http://<server>:2024/flowdesk/a2a/search`, with the computer's A2A key. See
 [integrations/server](integrations/server/README.md#web-search).
 
+### 7. Web routines: repeat a website task without a model
+
+Some web tasks are the same few steps every time: open a page, choose a category, click Search, download every PDF
+in the list from all its pages. FlowDesk can learn such a task once and then repeat it **without any model call**,
+on any website, in its own hidden Edge or Chrome on the paired computer.
+
+1. On the admin page, in **Web routines**, choose the computer, write what to do and on which address, for example
+   *"Open https://tax.gov.ae/en/Legislation.aspx, choose Corporate Tax as the category, click Search and download
+   every PDF in the list"*, and press **Learn the routine**. FlowDesk does it once with the model and saves the steps.
+   The category it chose becomes an input, so the same routine works for every category.
+2. Read the steps (shown in words), press **Try** to run it with another category, then **Approve** it. A learned
+   routine cannot run before a person approves it.
+3. In Langflow or Robility Flow, add an **A2A Agent** component in **Tool mode** with **Agent URL**
+   `http://<server>:2024/flowdesk/a2a/routines`, the computer's A2A key, and a **Timeout** of 600 or more. Then ask
+   the agent: *Run "UAE tax legislation" with category = Excise Tax*. The agent's one model call picks the routine and
+   its inputs; FlowDesk does the rest without the model and answers with the folder and every file saved.
+
+* The files go into **Folder for web routine downloads** in FlowDesk's window on that computer (default
+  `Downloads/FlowDesk`), in a folder named after the routine. A file already there is not downloaded again.
+* A routine is a list of steps from a fixed set (open, fill, choose, click, wait, collect links, download), never
+  code. You can also write one as JSON on the admin page.
+* Routines never type passwords, and do not open addresses on the computer's own network. Pages behind a sign-in or a
+  captcha are not for routines: use a desktop task.
+
+See [integrations/server](integrations/server/README.md#web-routines) and
+[How FlowDesk works](docs/ARCHITECTURE.md#web-routines).
+
 ## FlowDesk on a Mac
 
 FlowDesk also runs on macOS 12 or later, in the menu bar. This is a preview: it is built and unit-tested, but
@@ -451,6 +478,9 @@ Web search's browser tests use a real Edge, Chrome or Chromium against local pag
 FLOWDESK_BROWSER_TESTS=1 dotnet test                                                   # the installed Edge or Chrome
 FLOWDESK_BROWSER_TESTS=1 FLOWDESK_BROWSER_PATH=/usr/bin/chromium dotnet test           # or a Chromium program
 ```
+
+The same variables run the web routine tests against a local legislation page (categories, pages, a broken file).
+`FLOWDESK_LIVE_SITE_TESTS=1` also learns and replays a routine on the real tax.gov.ae legislation page.
 
 `WindowsTextUnchangedTests` compares everything the model reads on Windows with a saved reference, so Mac
 and Linux support cannot change it unnoticed. The server has its own tests, including one that checks the shipped

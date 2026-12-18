@@ -74,6 +74,10 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private bool _overlayBlue;
     [ObservableProperty] private bool _detailedLogging;
     [ObservableProperty] private bool _recordSessions;
+    [ObservableProperty] private string _routineFolder = "";
+
+    /// <summary>Shown when no folder is set: where routines save files by default.</summary>
+    public string RoutineFolderPlaceholder { get; } = FlowDesk.Agent.Routines.WebRoutineOptions.DefaultDownloadFolder();
     [ObservableProperty] private bool _onlyListedApplications;
     [ObservableProperty] private string? _settingsMessage;
 
@@ -150,6 +154,7 @@ public partial class MainWindowViewModel : ViewModelBase
             OverlayColor = OverlayBlue ? OverlayColor.Blue : OverlayColor.Green,
             DetailedLogging = DetailedLogging,
             RecordSessions = RecordSessions,
+            RoutineFolder = RoutineFolder.Trim(),
             OnlyListedApplications = OnlyListedApplications,
         };
 
@@ -203,6 +208,22 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     [RelayCommand]
+    private void OpenRoutineFolder()
+    {
+        var folder = string.IsNullOrWhiteSpace(RoutineFolder) ? RoutineFolderPlaceholder : RoutineFolder.Trim();
+        try
+        {
+            Directory.CreateDirectory(folder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Could not open the folder for web routine downloads");
+            SettingsMessage = $"Could not open {folder}: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
     private void OpenRecordingsFolder()
     {
         try
@@ -233,6 +254,7 @@ public partial class MainWindowViewModel : ViewModelBase
         OverlayBlue = settings.OverlayColor == OverlayColor.Blue;
         DetailedLogging = settings.DetailedLogging;
         RecordSessions = settings.RecordSessions;
+        RoutineFolder = settings.RoutineFolder;
         OnlyListedApplications = settings.OnlyListedApplications;
         ApplicationsText = string.Join(Environment.NewLine, settings.Applications.Select(a =>
             string.IsNullOrWhiteSpace(a.Arguments) ? $"{a.Name} = {a.Path}" : $"{a.Name} = {a.Path} | {a.Arguments}"));

@@ -54,7 +54,7 @@ public sealed class PlaywrightBrowserOptions
 /// The installed Edge or Chrome, driven with Playwright, hidden and with FlowDesk's own profile. Pictures, videos and
 /// fonts are not loaded: only the text matters, and pages load faster without them.
 /// </summary>
-public sealed class PlaywrightBrowser(PlaywrightBrowserOptions? options = null, ILogger? logger = null) : IWebBrowser
+public sealed class PlaywrightBrowser(PlaywrightBrowserOptions? options = null, ILogger? logger = null) : IWebBrowser, Routines.IRoutineBrowser
 {
     private readonly PlaywrightBrowserOptions _options = options ?? new PlaywrightBrowserOptions();
     private readonly ILogger _log = logger ?? NullLogger.Instance;
@@ -110,6 +110,27 @@ public sealed class PlaywrightBrowser(PlaywrightBrowserOptions? options = null, 
                 try { await page.CloseAsync(); } catch (PlaywrightException) { /* closed already */ }
             if (Interlocked.Decrement(ref _open) == 0) CloseLater();
         }
+    }
+
+    public async Task<IPage> OpenTabAsync(CancellationToken cancellationToken)
+    {
+        var context = await ContextAsync(cancellationToken);
+        Interlocked.Increment(ref _open);
+        try
+        {
+            return await context.NewPageAsync();
+        }
+        catch
+        {
+            if (Interlocked.Decrement(ref _open) == 0) CloseLater();
+            throw;
+        }
+    }
+
+    public async Task CloseTabAsync(IPage page)
+    {
+        try { await page.CloseAsync(); } catch (PlaywrightException) { /* closed already */ }
+        if (Interlocked.Decrement(ref _open) == 0) CloseLater();
     }
 
     private async Task<IBrowserContext> ContextAsync(CancellationToken cancellationToken)
@@ -204,7 +225,8 @@ public sealed class PlaywrightBrowser(PlaywrightBrowserOptions? options = null, 
             ExecutablePath = _options.ExecutablePath,
             UserAgent = userAgent,
             ViewportSize = new ViewportSize { Width = 1366, Height = 900 },
-            AcceptDownloads = false,
+            // Web routines save files that a button starts downloading; web search never clicks.
+            AcceptDownloads = true,
             Args = ["--disable-blink-features=AutomationControlled", "--no-first-run", "--no-default-browser-check"],
         };
         if (_options.ExecutablePath is not null)
@@ -243,7 +265,7 @@ public sealed class PlaywrightBrowser(PlaywrightBrowserOptions? options = null, 
             }
         }
         throw new InvalidOperationException(
-            "Web search needs Microsoft Edge, Google Chrome or Chromium installed on this computer, and none could be started.", last);
+            "FlowDesk's web search and web routines need Microsoft Edge, Google Chrome or Chromium installed on this computer, and none could be started.", last);
     }
 
     private void CloseLater()

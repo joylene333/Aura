@@ -264,6 +264,6 @@ public sealed class RealBrowserSearchTests : IAsyncLifetime
         });
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             none.ReadAsync(_site.Base + "/facts", SearchEngines.PageText, TimeSpan.FromSeconds(15), CancellationToken.None));
-        Assert.Contains("needs Microsoft Edge, Google Chrome or Chromium", error.Message);
+        Assert.Contains("need Microsoft Edge, Google Chrome or Chromium", error.Message);
     }
 }

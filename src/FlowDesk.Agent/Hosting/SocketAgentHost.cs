@@ -4,6 +4,7 @@ using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading.Channels;
 using FlowDesk.Agent.Logging;
+using FlowDesk.Agent.Routines;
 using FlowDesk.Agent.Search;
 using FlowDesk.Contracts;
 using Microsoft.Extensions.Logging;
@@ -60,12 +61,15 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
     private readonly IDisposable _tokenSecret;
 
     private readonly WebSearcher? _searcher;
+    private readonly WebRoutineRunner? _routines;
 
     /// <param name="searcher">Answers web searches the server sends, beside any task; null when this FlowDesk does not search.</param>
+    /// <param name="routines">Runs and learns web routines the server sends, beside any task; null when this FlowDesk does not.</param>
     public SocketAgentHost(SocketAgentHostOptions options, ComputerUseAgent agent, IApplicationLauncher launcher, ILogger<SocketAgentHost>? logger = null,
-        WebSearcher? searcher = null)
+        WebSearcher? searcher = null, WebRoutineRunner? routines = null)
     {
         _searcher = searcher;
+        _routines = routines;
         _options = options;
         _agent = agent;
         _launcher = launcher;
@@ -282,6 +286,10 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
                 // Its own lane: a search uses FlowDesk's hidden browser, not the screen, so it runs beside a task.
                 _ = Task.Run(() => RunSearchAsync(frame.Search));
                 break;
+            case AgentSocketProtocol.MessageTypes.RoutineStart when frame.Routine is not null:
+                // Its own lane too: a routine uses FlowDesk's hidden browser, not the screen.
+                _ = Task.Run(() => RunRoutineAsync(frame.Routine));
+                break;
             case AgentSocketProtocol.MessageTypes.Reply when frame.Reply is not null:
                 if (_pending.TryGetValue(frame.Reply.RequestId, out var pending) && pending.Request.TaskId == frame.Reply.TaskId)
                 {
@@ -460,6 +468,35 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
         Enqueue(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.SearchResult, SearchResult = result });
     }
 
+    private async Task RunRoutineAsync(WebRoutineRequest request)
+    {
+        WebRoutineResult result;
+        if (_routines is null)
+        {
+            result = new WebRoutineResult
+            {
+                RunId = request.RunId, Outcome = WebRoutineOutcome.Failed, Message = "Web routines are not available in FlowDesk on this computer.",
+            };
+        }
+        else
+        {
+            try
+            {
+                result = await _routines.RunAsync(request, _lifetime.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return; // FlowDesk is closing
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Web routine {RunId} failed", request.RunId);
+                result = new WebRoutineResult { RunId = request.RunId, Outcome = WebRoutineOutcome.Failed, Message = $"The routine failed: {ex.Message}" };
+            }
+        }
+        Enqueue(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.RoutineResult, RoutineResult = result });
+    }
+
     private void SendStatus() => Enqueue(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.Status, Status = BuildStatus() });
 
     private AgentStatus BuildStatus()
@@ -476,7 +513,8 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
             InstalledApplications = _launcher.Installed().Select(a => a.Name).Take(1000).ToList(),
             OnlyListedApplications = _launcher.OnlyListed,
             Platform = OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : "other",
-            Features = _searcher is null ? [] : [AgentSocketProtocol.Features.WebSearch],
+            Features = [.. _searcher is null ? Array.Empty<string>() : [AgentSocketProtocol.Features.WebSearch],
+                        .. _routines is null ? Array.Empty<string>() : [AgentSocketProtocol.Features.WebRoutines]],
         };
     }
 
