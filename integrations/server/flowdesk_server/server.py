@@ -8,15 +8,19 @@ Routes
 - GET  /flowdesk/tasks/{id}                A task's live page (signed link in FlowDesk's answers): see taskpage.py
 - GET  /flowdesk/computers/{id}/watch      A computer's live page (signed link behind the admin page's Watch)
 - GET  /flowdesk/computers/{id}/preview    Langflow beside that live page (the admin page's "Langflow + preview")
-- GET  /flowdesk/devices                   Paired computers and who is online (admin token)
-- POST /flowdesk/devices {name}            Pair a computer, returns its key (admin token)
-- DELETE /flowdesk/devices/{id}            Unpair a computer (admin token)
-- POST/DELETE /flowdesk/devices/{id}/a2a-key  Create (or replace) / delete the key A2A clients use for it (admin token)
+- GET  /flowdesk/devices                   Paired computers and who is online (admin token, or a menu session)
+- POST /flowdesk/devices {name}            Pair a computer, returns its key (admin token, or a menu session)
+- DELETE /flowdesk/devices/{id}            Unpair a computer (admin token, or a menu session for its own)
+- POST/DELETE /flowdesk/devices/{id}/a2a-key  Create (or replace) / delete the key A2A clients use for it (same)
+- POST /flowdesk/embed/links {user, name}  A one-time link to the FlowDesk menu for a user of another application
+                                           such as RobilityFlow (admin token, from that application's backend)
+- POST /flowdesk/embed/session {code}      Swaps that link's code for a menu session: see embed.py
+- GET  /flowdesk/embed/                    The FlowDesk menu page: computers, pairing and A2A keys only
 - GET  /flowdesk/a2a/.well-known/agent-card.json  The A2A agent card
 - POST /flowdesk/a2a                       A2A (JSON-RPC), with a computer's A2A key: see a2a.py
 - GET  /flowdesk/a2a/search/.well-known/agent-card.json  The web search agent's card
 - POST /flowdesk/a2a/search                A web search on that computer (A2A, same key): see search.py
-- PUT /flowdesk/devices/{id}/applications  Names people use for its applications, or program paths (admin token)
+- PUT /flowdesk/devices/{id}/applications  Names people use for its applications, or program paths (same)
 - GET/PUT/DELETE /flowdesk/llm             The model FlowDesk uses, never the key (admin token)
 - GET/PUT/DELETE /flowdesk/llm/vision      The optional vision model, for hard looks, never the key (admin token)
 - GET/POST /flowdesk/notes, PUT/DELETE /flowdesk/notes/{id}  Tips about using applications (admin token): see notes.py
@@ -50,6 +54,7 @@ from .taskpage import routes as task_page_routes
 from .broker import get_broker
 from .config import get_config
 from .devices import Device, DeviceStore, pairing_key, validate_app_names
+from . import embed
 from .notes import AppNoteStore, validate_note
 from . import settings as llm_settings
 from .screenshots import preview_page_url, watch_page_url
@@ -215,21 +220,47 @@ def _admin(request: Request) -> Response | None:
     return None
 
 
-async def list_devices(request: Request) -> Response:
+def _principal(request: Request) -> tuple[embed.Principal | None, Response | None]:
+    """Who may use the computer APIs: the admin token (every computer), or a session from the FlowDesk menu in
+    another application such as RobilityFlow (the computers its user paired there): see embed.py."""
+    bearer = _bearer(request.headers) or ""
+    if embed.is_session_token(bearer):
+        principal = embed.session_principal(bearer)
+        if principal is None:
+            return None, JSONResponse({"error": embed.SESSION_ENDED}, 401)
+        return principal, None
     if (denied := _admin(request)) is not None:
+        return None, denied
+    return embed.Principal(), None
+
+
+def _owned(principal: embed.Principal, device_id: str) -> bool:
+    device = get_device_store().get(device_id)
+    return device is not None and principal.may_manage(device.owner)
+
+
+async def list_devices(request: Request) -> Response:
+    principal, denied = _principal(request)
+    if denied is not None:
         return denied
     statuses = await get_broker().list_statuses()
-    return JSONResponse([
-        {"id": d.id, "name": d.name, "createdAt": d.created_at,
-         "online": d.id in statuses, "status": statuses.get(d.id), "appNames": d.app_names,
-         "hasA2aKey": bool(d.a2a_key_hash), "a2aKeyCreatedAt": d.a2a_key_created_at or None,
-         "watchUrl": watch_page_url(get_config(), d.id), "previewUrl": preview_page_url(get_config(), d.id)}
-        for d in get_device_store().list()
-    ])
+    config = get_config()
+    devices = []
+    for d in get_device_store().list(principal.owner_filter):
+        item = {"id": d.id, "name": d.name, "createdAt": d.created_at,
+                "online": d.id in statuses, "status": statuses.get(d.id), "appNames": d.app_names,
+                "hasA2aKey": bool(d.a2a_key_hash), "a2aKeyCreatedAt": d.a2a_key_created_at or None,
+                "watchUrl": watch_page_url(config, d.id)}
+        if principal.is_admin:
+            item["previewUrl"] = preview_page_url(config, d.id)
+            item["owner"] = d.owner
+        devices.append(item)
+    return JSONResponse(devices)
 
 
 async def pair_device(request: Request) -> Response:
-    if (denied := _admin(request)) is not None:
+    principal, denied = _principal(request)
+    if denied is not None:
         return denied
     try:
         body = await request.json()
@@ -238,7 +269,7 @@ async def pair_device(request: Request) -> Response:
     name = str(body.get("name") or "").strip()
     if not name:
         return JSONResponse({"error": "name is required"}, 400)
-    device, token = get_device_store().pair(name)
+    device, token = get_device_store().pair(name, owner=principal.owner_for_new())
     return JSONResponse({"id": device.id, "name": device.name,
                          "pairingKey": pairing_key(get_config().socket_url(), token)}, 201)
 
@@ -248,8 +279,11 @@ async def put_app_names(request: Request) -> Response:
     or to the full path of a program on that computer. FlowDesk checks a path again before opening it (it must
     exist there, and command shells and system tools are refused), and ignores paths when it may open only
     its listed applications."""
-    if (denied := _admin(request)) is not None:
+    principal, denied = _principal(request)
+    if denied is not None:
         return denied
+    if not principal.is_admin and not _owned(principal, request.path_params["device_id"]):
+        return JSONResponse({"error": "not found"}, 404)
     try:
         body = await request.json()
     except json.JSONDecodeError:
@@ -265,8 +299,11 @@ async def put_app_names(request: Request) -> Response:
 
 
 async def revoke_device(request: Request) -> Response:
-    if (denied := _admin(request)) is not None:
+    principal, denied = _principal(request)
+    if denied is not None:
         return denied
+    if not principal.is_admin and not _owned(principal, request.path_params["device_id"]):
+        return JSONResponse({"error": "not found"}, 404)
     device_id = request.path_params["device_id"]
     if not get_device_store().revoke(device_id):
         return JSONResponse({"error": "not found"}, 404)
@@ -277,8 +314,11 @@ async def revoke_device(request: Request) -> Response:
 
 async def create_a2a_key(request: Request) -> Response:
     """Creates (or replaces) the key A2A clients use to send this computer tasks. Shown once."""
-    if (denied := _admin(request)) is not None:
+    principal, denied = _principal(request)
+    if denied is not None:
         return denied
+    if not principal.is_admin and not _owned(principal, request.path_params["device_id"]):
+        return JSONResponse({"error": "not found"}, 404)
     created = get_device_store().create_a2a_key(request.path_params["device_id"])
     if created is None:
         return JSONResponse({"error": "not found"}, 404)
@@ -289,8 +329,11 @@ async def create_a2a_key(request: Request) -> Response:
 
 
 async def delete_a2a_key(request: Request) -> Response:
-    if (denied := _admin(request)) is not None:
+    principal, denied = _principal(request)
+    if denied is not None:
         return denied
+    if not principal.is_admin and not _owned(principal, request.path_params["device_id"]):
+        return JSONResponse({"error": "not found"}, 404)
     if not get_device_store().revoke_a2a_key(request.path_params["device_id"]):
         return JSONResponse({"error": "not found"}, 404)
     return Response(status_code=204)
@@ -464,6 +507,10 @@ routes = [
     Route("/flowdesk", admin_page, methods=["GET"]),
     Route("/flowdesk/", admin_page, methods=["GET"]),
     Route("/flowdesk/admin.js", admin_script, methods=["GET"]),
+    Route("/flowdesk/embed", embed.menu_page, methods=["GET"]),
+    Route("/flowdesk/embed/", embed.menu_page, methods=["GET"]),
+    Route("/flowdesk/embed/links", embed.create_link, methods=["POST"]),
+    Route("/flowdesk/embed/session", embed.open_session, methods=["POST"]),
     Route("/flowdesk/llm", get_llm, methods=["GET"]),
     Route("/flowdesk/llm", put_llm, methods=["PUT"]),
     Route("/flowdesk/llm", delete_llm, methods=["DELETE"]),

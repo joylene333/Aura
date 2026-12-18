@@ -1,11 +1,16 @@
 // FlowDesk admin page. The admin token stays in this tab (sessionStorage) and goes only to this server.
+// The same page is the FlowDesk menu inside another application such as RobilityFlow (/flowdesk/embed/, embed mode):
+// there it shows only the computers, with a session from that application's one-time link instead of the admin token.
 const $ = id => document.getElementById(id);
 const label = p => p === 'openai-compatible' ? 'OpenAI-compatible' : p;
-let token = sessionStorage.getItem('flowdeskAdminToken') || '';
+const embed = document.body.dataset.mode === 'embed';
+const base = embed ? '../' : '';
+const tokenKey = embed ? 'flowdeskEmbedSession' : 'flowdeskAdminToken';
+let token = sessionStorage.getItem(tokenKey) || '';
 let refreshTimer = null;
 
 async function api(method, path, body) {
-  const res = await fetch(path, {
+  const res = await fetch(base + path, {
     method,
     headers: { 'Authorization': `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
@@ -18,6 +23,7 @@ async function api(method, path, body) {
 function message(id, text, ok) { $(id).textContent = text; $(id).className = 'msg ' + (ok ? 'ok' : 'bad'); }
 
 function show(signedIn) {
+  if (embed) { showMenu(signedIn); return; }
   document.body.classList.toggle('signed-in', signedIn);
   $('signin').classList.toggle('hidden', signedIn);
   for (const id of ['model', 'vision', 'computers', 'notes', 'signout']) $(id).classList.toggle('hidden', !signedIn);
@@ -197,7 +203,10 @@ $('noteAdd').onclick = async () => {
 
 async function loadComputers() {
   const r = await api('GET', 'devices');
-  if (r.status === 401) { show(false); return; }
+  if (r.status === 401) {
+    if (embed) { sessionStorage.removeItem(tokenKey); token = ''; notice('Your FlowDesk session has ended', (r.data && r.data.error) || reopen); }
+    show(false); return;
+  }
   if (!r.ok) return;
   const rows = r.data.map(d => {
     const tr = document.createElement('tr');
@@ -228,12 +237,14 @@ async function loadComputers() {
       + 'the questions and answers. Its link works for 24 hours without signing in.';
     watchBtn.onclick = () => window.open(d.watchUrl, '_blank', 'noopener');
     td.appendChild(watchBtn);
-    const previewBtn = document.createElement('button');
-    previewBtn.className = 'secondary'; previewBtn.textContent = 'Langflow + preview';
-    previewBtn.title = 'Open Langflow with a live preview of this computer beside it. Use the same host name for '
-      + 'Langflow and this server (both localhost, say), or Langflow cannot keep you signed in there.';
-    previewBtn.onclick = () => window.open(d.previewUrl, '_blank', 'noopener');
-    td.appendChild(previewBtn);
+    if (d.previewUrl) {
+      const previewBtn = document.createElement('button');
+      previewBtn.className = 'secondary'; previewBtn.textContent = 'Langflow + preview';
+      previewBtn.title = 'Open Langflow with a live preview of this computer beside it. Use the same host name for '
+        + 'Langflow and this server (both localhost, say), or Langflow cannot keep you signed in there.';
+      previewBtn.onclick = () => window.open(d.previewUrl, '_blank', 'noopener');
+      td.appendChild(previewBtn);
+    }
     const namesBtn = document.createElement('button');
     namesBtn.className = 'secondary'; namesBtn.textContent = 'Names';
     namesBtn.onclick = () => openNames(d);
@@ -277,7 +288,7 @@ async function createA2aKey(d) {
   const r = await api('POST', `devices/${encodeURIComponent(d.id)}/a2a-key`);
   if (!r.ok) { message('pairMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
   showKey('A2A key', d.name, r.data.a2aKey,
-    `A2A clients send it in the x-api-key header (or as a bearer token). Agent URL: ${new URL('a2a', location.href)}`);
+    `A2A clients send it in the x-api-key header (or as a bearer token). Agent URL: ${new URL(base + 'a2a', location.href)}`);
   loadComputers();
 }
 
@@ -371,7 +382,44 @@ $('copyKey').onclick = async () => {
   setTimeout(() => { $('copyKey').textContent = 'Copy'; }, 2000);
 };
 
-if (token) signIn(); else api('GET', 'llm').then(r => {
+// ---- the FlowDesk menu in another application (embed mode) ----
+
+const reopen = 'Open FlowDesk again from the FlowDesk menu.';
+
+function notice(title, text) {
+  $('embedTitle').textContent = title;
+  $('embedText').textContent = text;
+}
+
+function showMenu(signedIn) {
+  document.body.classList.toggle('signed-in', signedIn);
+  for (const id of ['signin', 'model', 'vision', 'notes', 'signout']) $(id).classList.add('hidden');
+  $('computers').classList.toggle('hidden', !signedIn);
+  $('embedNotice').classList.toggle('hidden', signedIn);
+  clearInterval(refreshTimer);
+  if (signedIn) { loadComputers(); refreshTimer = setInterval(loadComputers, 5000); }
+}
+
+async function openMenu() {
+  document.title = 'FlowDesk';
+  document.querySelector('.topbar h1').textContent = 'FlowDesk';
+  document.querySelector('.topbar p').textContent = 'Pair your computers, then give your flows their A2A keys.';
+  // A new link from the menu: swap its one-time code for a session, and take it out of the address.
+  const code = new URLSearchParams(location.hash.slice(1)).get('code');
+  if (code) {
+    history.replaceState(null, '', location.pathname + location.search);
+    const r = await api('POST', 'embed/session', { code });
+    if (!r.ok) { notice('This link cannot be used', (r.data && r.data.error) || reopen); showMenu(false); return; }
+    token = r.data.token;
+    sessionStorage.setItem(tokenKey, token);
+    if (r.data.name) document.querySelector('.topbar p').textContent = `Signed in as ${r.data.name}. Pair your computers, then give your flows their A2A keys.`;
+  }
+  if (!token) { notice('Open FlowDesk from its menu', 'This page opens from the FlowDesk menu of the application you use with FlowDesk. ' + reopen); showMenu(false); return; }
+  showMenu(true);
+}
+
+if (embed) openMenu();
+else if (token) signIn(); else api('GET', 'llm').then(r => {
   if (r.status === 404 && r.data && r.data.error) { $('signinHint').textContent = r.data.error; $('signinBtn').disabled = true; }
 });
 
@@ -384,4 +432,4 @@ function markSection() {
   if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 4) current = sections[sections.length - 1];
   for (const a of links) a.classList.toggle('on', a.getAttribute('href') === '#' + current);
 }
-window.addEventListener('scroll', markSection, { passive: true });
+if (!embed) window.addEventListener('scroll', markSection, { passive: true });
