@@ -1,65 +1,90 @@
 # A FlowDesk menu in RobilityFlow
 
-This guide adds a **FlowDesk** menu to RobilityFlow, or to any other Langflow-based application. Clicking it opens
-FlowDesk inside RobilityFlow. There, each signed-in user can:
+**In short:** RobilityFlow's backend gets one new endpoint, which uses the FlowDesk admin token (kept only on the
+server) to ask FlowDesk for a one-time link for the signed-in user. The frontend gets a **FlowDesk** menu item that
+opens that link, inside RobilityFlow or in a new tab, where the user pairs computers and gets A2A keys.
 
-- **add a computer**: type its name and get, in one step, its **pairing key** (for FlowDesk on that PC) and its
-  **A2A key** (for the A2A component in their flows), with the agent URLs to use;
-- make a **New A2A key** when one is lost, **Watch** what FlowDesk does on a computer, and **Remove** it.
+This works for RobilityFlow or any other Langflow-based application, without sharing its code: you add a few small
+files to your own copy, following the steps below. The file names and code are those of **Langflow 1.12**, which
+RobilityFlow is based on (checked against Langflow 1.12.10). If your copy differs, each step says how to find the
+right place.
 
-Then they go straight to the Playground and send tasks. Users do not type the FlowDesk admin token. There is no
-"Langflow + preview" button. FlowDesk's model is set in the FlowDesk server's environment (`FLOWDESK_LLM_*` in its
-`.env`), not on any page. With `FLOWDESK_ADMIN_ADVANCED=true` on the FlowDesk server, the menu also offers
-application **Names**; tips and web routines stay on FlowDesk's own admin page. How RobilityFlow is to provide the
-model later is described [at the end](#later-robilityflow-provides-the-model-and-the-traces).
+## What users get
+
+Clicking **FlowDesk** opens FlowDesk's Computers page, signed in as the RobilityFlow user. There they can:
+
+- **Add a computer**: type its name and get its **pairing key** (for FlowDesk on that PC) and its **A2A key** (for the
+  A2A component in their flows), with the agent URLs to use;
+- **Watch** what FlowDesk does on a computer, make a **New A2A key** when one is lost, and **Remove** a computer.
+
+They never see or type the FlowDesk admin token. FlowDesk's model is set in the FlowDesk server's `.env`
+(`FLOWDESK_LLM_*`), not on this page. With `FLOWDESK_ADMIN_ADVANCED=true` on the FlowDesk server, the page also offers
+application **Names**.
+
+## What you will change
+
+| Where | What | Step |
+|---|---|---|
+| FlowDesk server `.env` | 3 settings: public address, signing key, RobilityFlow's address | 1 |
+| RobilityFlow backend environment | 2 settings: FlowDesk's address and admin token | 2 |
+| RobilityFlow backend code | 1 new file (`flowdesk.py`) and 2 lines in `router.py` | 3 |
+| RobilityFlow frontend code | **Way A** (inside RobilityFlow): 1 new page, 1 route, 1 menu item. **Way B** (new tab): 1 menu item only | 4 |
+| IIS | Only if RobilityFlow uses https | 5 |
+
+Choose the frontend way in Step 4:
+
+| | Way A: inside RobilityFlow (recommended) | Way B: in a new tab |
+|---|---|---|
+| Looks like | A RobilityFlow page, with RobilityFlow's header and menu around it | A separate browser tab |
+| Frontend changes | New page, route and menu item | One menu item |
+| `FLOWDESK_EMBED_ORIGINS` | Needed | Not needed |
+| https RobilityFlow with http FlowDesk | Needs Step 5 | Works, but the tab is http |
 
 ## How it works, and why the admin token stays on the server
 
-Whoever has the admin token can pair computers and create A2A keys, and so can control those desktops. It must
-therefore never reach a browser, and the menu does not simply switch the token off. Instead, RobilityFlow's
-**backend** keeps the token and asks FlowDesk for a short-lived link for the user who is signed in:
+Whoever has the admin token can pair computers and create A2A keys, and so can control those desktops. It must never
+reach a browser. So RobilityFlow's **backend** keeps the token and asks FlowDesk for a short-lived link for the user
+who is signed in:
 
 ```
-RobilityFlow page (FlowDesk menu)            RobilityFlow backend                 FlowDesk server
-─────────────────────────────────            ────────────────────                 ───────────────
+Browser (FlowDesk menu)                      RobilityFlow backend                 FlowDesk server
+───────────────────────                      ────────────────────                 ───────────────
 1. POST /api/v1/flowdesk/link  ───────────►  user already signed in
                                              2. POST /flowdesk/embed/links ─────►  admin token checked
                                                 {user: <id>, name: <username>}     link good for 2 min, once
    ◄──────────────── {url} ──────────────────  ◄────────────────────────────────
-3. <iframe src=url>  ──────────────────────────────────────────────────────────►  4. page swaps the code
+3. open url (frame or new tab)  ───────────────────────────────────────────────►  4. page swaps the link's code
                                                                                      for an 8-hour session
 5. add, A2A keys, watch, remove  ─────────────────────────────────────────────►  only this user's computers
 ```
 
-- The link's code is in the URL's `#fragment`. Browsers never send a fragment to a server, so the code does not
-  appear in IIS, proxy or FlowDesk logs. The page removes it from the address as soon as it has used it.
 - A link works **once**, within **2 minutes**. Each click on the menu asks for a new one.
-- The session lives only in that browser tab (sessionStorage). It ends after 8 hours, and then the page says
-  "Open the FlowDesk menu again".
-- Each RobilityFlow user sees only the computers they paired from the menu. A team that shares its computers can
-  turn on `FLOWDESK_EMBED_SHARED=true`, and then every user sees every computer, including those paired on the
-  admin page.
-- FlowDesk lets the page be framed only by the origins you list in `FLOWDESK_EMBED_ORIGINS`.
+- The link's code is in the URL's `#fragment`, which browsers never send to a server, so it does not appear in IIS,
+  proxy or FlowDesk logs. The page removes it from the address as soon as it has used it.
+- The session lives only in that browser tab and ends after 8 hours; the page then says "Open the FlowDesk menu again".
+- Each RobilityFlow user sees only the computers they paired from the menu. A team that shares its computers can set
+  `FLOWDESK_EMBED_SHARED=true`, and then every user sees every computer, including those paired on the admin page.
 
 ---
 
 ## Step 1: Set up the FlowDesk server
 
-Add these lines to FlowDesk's `.env`, then restart `flowdesk-server`:
+Add these lines to the FlowDesk server's `.env`, then restart `flowdesk-server`. Replace the example addresses with
+yours.
 
 ```ini
 # Already set if you use the admin page: a long random string.
 FLOWDESK_ADMIN_TOKEN=<long random string>
 
 # The address browsers use to reach FlowDesk. Not localhost if people open RobilityFlow from other PCs.
-FLOWDESK_PUBLIC_URL=http://10.100.26.230:2024
+FLOWDESK_PUBLIC_URL=http://192.168.1.20:2024
 
-# Required whenever there is more than one FlowDesk process, and so that links and sessions survive a restart.
+# So links and sessions survive a restart (and needed with more than one FlowDesk process).
 FLOWDESK_SIGNING_KEY=<another long random string>
 
-# RobilityFlow's address exactly as in the browser's address bar: scheme, host and port, with no path.
+# Way A only: RobilityFlow's address exactly as in the browser's address bar: scheme, host and port, no path.
 # List several with spaces between them (for example, both the IP address and a host name).
-FLOWDESK_EMBED_ORIGINS=http://10.100.26.230:8080
+FLOWDESK_EMBED_ORIGINS=http://192.168.1.20:8080
 
 # Optional: every RobilityFlow user sees and manages every computer.
 # FLOWDESK_EMBED_SHARED=true
@@ -71,27 +96,28 @@ To make a random string in Command Prompt:
 python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-**Check:** open `http://10.100.26.230:2024/flowdesk/embed/` in a browser. It should say "Open FlowDesk from its
-menu". That means the page is served, and it correctly refuses to open without a link.
+**Check:** open `http://192.168.1.20:2024/flowdesk/embed/` in a browser. It should say "Open FlowDesk from its menu":
+the page is served, and it correctly refuses to open without a link.
 
-## Step 2: Give RobilityFlow's backend the address and the token
+## Step 2: Give RobilityFlow's backend FlowDesk's address and token
 
-Add these lines to the environment RobilityFlow's backend runs with: its `.env` file, or the IIS application's
-environment variables.
+Add these to the environment RobilityFlow's backend runs with: its `.env` file, or the IIS application's
+environment variables. Then restart the backend.
 
 ```ini
-FLOWDESK_SERVER_URL=http://10.100.26.230:2024
+FLOWDESK_SERVER_URL=http://192.168.1.20:2024
 FLOWDESK_ADMIN_TOKEN=<the same token as in Step 1>
 ```
 
-`FLOWDESK_SERVER_URL` is how the **backend** reaches FlowDesk; it may be `http://localhost:2024` if both run on the
-same machine. The link it gets back uses `FLOWDESK_PUBLIC_URL`, the address the **browser** uses.
-
-Never put the token in frontend code, in a `VITE_...` variable, or in a flow.
+- `FLOWDESK_SERVER_URL` is how the **backend** reaches FlowDesk. It may be `http://localhost:2024` if both run on the
+  same machine. The link it gets back uses `FLOWDESK_PUBLIC_URL`, the address the **browser** uses.
+- Never put the token in frontend code, in a `VITE_...` variable, or in a flow.
 
 ## Step 3: Add the backend endpoint
 
-Create `src/backend/base/langflow/api/v1/flowdesk.py`:
+### 3a. Create the file
+
+Create `src/backend/base/langflow/api/v1/flowdesk.py` (next to `api_key.py`) with exactly this:
 
 ```python
 """The FlowDesk menu: a one-time link to FlowDesk for the signed-in user. The admin token stays here."""
@@ -126,28 +152,64 @@ async def flowdesk_link(current_user: CurrentActiveUser) -> dict:
     return {"url": response.json()["url"]}
 ```
 
-- `CurrentActiveUser` is the dependency Langflow's own routers use (see `api_key.py` next to this file). It means
-  only a signed-in RobilityFlow user can get a link, and the link is made for that user.
-- If your fork has a role or permission check, such as "only admins see FlowDesk", add it here, before the call.
-- `httpx` is already a Langflow dependency.
+- `CurrentActiveUser` is what Langflow's own endpoints use (open `api_key.py` next to this file: it imports the same
+  line). Only a signed-in user gets a link, and the link is made for that user.
+- To show FlowDesk only to some users (for example admins), add your fork's role check at the start of the function.
+- `httpx` is already installed with Langflow.
 
-Then register the router in `src/backend/base/langflow/api/router.py`, next to the other `router_v1.include_router(...)`
-lines:
+### 3b. Register it
 
-```python
-from langflow.api.v1.flowdesk import router as flowdesk_router
+Open `src/backend/base/langflow/api/router.py`. Make two additions:
 
-router_v1.include_router(flowdesk_router)
+1. With the other imports at the top of the file, add:
+
+   ```python
+   from langflow.api.v1.flowdesk import router as flowdesk_router
+   ```
+
+2. Find this line (in Langflow 1.12 it is about line 78):
+
+   ```python
+   router_v1.include_router(api_key_router)
+   ```
+
+   and add this line right below it:
+
+   ```python
+   router_v1.include_router(flowdesk_router)
+   ```
+
+To find the line from Command Prompt, in the root of your RobilityFlow folder:
+
+```bat
+findstr /s /n /c:"include_router(api_key_router)" src\backend\*.py
 ```
 
-The endpoint is now `POST /api/v1/flowdesk/link`.
+(If your copy's line starts with `router.` instead of `router_v1.`, an older Langflow, use the same word for yours.)
 
-**Check:** restart the backend. Open `/docs` and find **FlowDesk → POST /api/v1/flowdesk/link**. Called while signed
-in, it returns `{"url": "http://…/flowdesk/embed/#code=fdc1…"}`. Called without signing in, it returns 401 or 403.
+**Check:** restart the backend and open `http://<robilityflow address>/docs`. You should see
+**FlowDesk → POST /api/v1/flowdesk/link**. Signed in, "Try it out" returns
+`{"url": "http://…/flowdesk/embed/#code=fdc1…"}`; signed out, it returns 401 or 403.
 
-## Step 4: Add the FlowDesk page in the frontend
+## Step 4: Add the menu in the frontend
 
-Create `src/frontend/src/pages/FlowDeskPage/index.tsx`:
+Three files in Langflow 1.12's frontend are involved:
+
+| File | What is there |
+|---|---|
+| `src/frontend/src/controllers/API/api.tsx` | `api`, the helper every frontend call uses. It sends the user's sign-in for you. Import it with `import { api } from "@/controllers/API/api";`. Nothing to change in this file. |
+| `src/frontend/src/components/core/appHeaderComponent/components/AccountMenu/index.tsx` | The account menu (the profile icon at the top right): **Settings**, **Docs**, **Logout**. The FlowDesk item goes here, below Settings. |
+| `src/frontend/src/routes.tsx` | The pages and their addresses. Way A adds one line here. |
+
+To find the menu from Command Prompt if your copy has moved it:
+
+```bat
+findstr /s /n /c:"menu_settings_button" src\frontend\src\*.tsx
+```
+
+### Way A: FlowDesk inside RobilityFlow (recommended)
+
+**A1. The page.** Create the folder `src/frontend/src/pages/FlowDeskPage` and in it the file `index.tsx`:
 
 ```tsx
 import { useEffect, useState } from "react";
@@ -159,7 +221,7 @@ export default function FlowDeskPage() {
 
   useEffect(() => {
     let cancelled = false;
-    // A new one-time link each time the menu opens: a link works once, for two minutes.
+    // A new one-time link each time the page opens: a link works once, for two minutes.
     api
       .post("/api/v1/flowdesk/link")
       .then((res) => !cancelled && setUrl(res.data.url))
@@ -184,52 +246,113 @@ export default function FlowDeskPage() {
 }
 ```
 
-Notes:
+- Do **not** add a `sandbox` attribute: Watch opens a new tab, and Copy needs `allow="clipboard-write"`.
+- Change `48px` to the height of RobilityFlow's header if it differs.
 
-- `api` is the axios instance RobilityFlow already uses for its own calls. It sends the user's sign-in for you. If
-  your fork's file has another name, search the frontend for `axios.create(` and use that instance.
-- Do **not** add a `sandbox` attribute. Watch opens a new tab, and Copy needs the clipboard; the
-  `allow="clipboard-write"` above is what lets Copy work.
-- Adjust `48px` to the height of RobilityFlow's header.
+**A2. The route.** Open `src/frontend/src/routes.tsx`.
 
-## Step 5: Add the route
+- With the other page imports at the top, add:
 
-In `src/frontend/src/routes.tsx`, find an existing page that requires sign-in, such as the settings page, and copy
-its `<Route …>` for FlowDesk, keeping the same protection wrapper:
+  ```tsx
+  import FlowDeskPage from "./pages/FlowDeskPage";
+  ```
 
-```tsx
-import FlowDeskPage from "./pages/FlowDeskPage";
+- Find the Settings route:
 
-// next to the settings route, inside the same signed-in (protected) layout:
-<Route path="flowdesk-menu" element={<FlowDeskPage />} />
-```
+  ```tsx
+  <Route path="settings" element={<SettingsPage />}>
+  ```
 
-The route is `flowdesk-menu` rather than `flowdesk`, so it can never clash with FlowDesk's own `/flowdesk/...`
-addresses if you later serve both from one site (Step 7).
+  and add this line **right above it** (same indentation, so it is inside the same signed-in section):
 
-## Step 6: Add the "FlowDesk" menu item
+  ```tsx
+  <Route path="flowdesk-menu" element={<FlowDeskPage />} />
+  ```
 
-Find where the existing menu items are defined. Search the frontend for the visible text of a neighbour, such as
-`"Settings"` or `"Admin Page"`. In Langflow 1.x this is usually the account dropdown in
-`src/frontend/src/components/core/appHeaderComponent/`, or the side bar. Copy one item, then change its label to
-**FlowDesk** and its target to the new route:
+The address is `/flowdesk-menu`, not `/flowdesk`, so it never clashes with FlowDesk's own `/flowdesk/...` addresses if
+you serve both from one site (Step 5).
+
+**A3. The menu item.** Open `AccountMenu/index.tsx`. Find the Settings item:
 
 ```tsx
-<DropdownMenuItem onClick={() => navigate("/flowdesk-menu")}>
-  FlowDesk
-</DropdownMenuItem>
+<HeaderMenuItemButton
+  onClick={() => {
+    navigate("/settings");
+  }}
+>
+  <span
+    data-testid="menu_settings_button"
+    id="menu_settings_button"
+  >
+    {t("account.settings")}
+  </span>
+</HeaderMenuItemButton>
 ```
 
-Use whatever component the neighbouring items use: `DropdownMenuItem`, a sidebar link, or `<Link to="/flowdesk-menu">`.
-Copy the neighbour's icon style if you want an icon.
+and add this right below it:
 
-Rebuild the frontend in the same way you normally build RobilityFlow for IIS.
+```tsx
+<HeaderMenuItemButton
+  onClick={() => {
+    navigate("/flowdesk-menu");
+  }}
+>
+  <span data-testid="menu_flowdesk_button" id="menu_flowdesk_button">
+    FlowDesk
+  </span>
+</HeaderMenuItemButton>
+```
 
-## Step 7 (only if RobilityFlow uses https): serve FlowDesk under the same site
+`HeaderMenuItemButton` and `navigate` are already in this file, so nothing else needs importing.
 
-A browser will not show an `http://` frame inside an `https://` page. If RobilityFlow is served over https, either
-give FlowDesk its own https address (a certificate on its host) or let IIS serve FlowDesk under RobilityFlow's own
-site:
+### Way B: FlowDesk in a new tab (fewest changes)
+
+Only the menu file changes. Open `AccountMenu/index.tsx`.
+
+1. With the other imports at the top, add:
+
+   ```tsx
+   import { api } from "@/controllers/API/api";
+   ```
+
+2. Inside the component, below the line `const navigate = useCustomNavigate();`, add:
+
+   ```tsx
+   const openFlowDesk = async () => {
+     // Open the tab straight away, while the click is fresh, so the browser does not block it as a pop-up.
+     const tab = window.open("", "_blank");
+     if (tab) tab.opener = null;
+     try {
+       const res = await api.post("/api/v1/flowdesk/link");
+       if (tab) tab.location.href = res.data.url;
+       else window.location.href = res.data.url;
+     } catch (err: any) {
+       tab?.close();
+       alert(err?.response?.data?.detail ?? "FlowDesk cannot be opened.");
+     }
+   };
+   ```
+
+3. Below the Settings item (shown in A3 above), add:
+
+   ```tsx
+   <HeaderMenuItemButton onClick={openFlowDesk}>
+     <span data-testid="menu_flowdesk_button" id="menu_flowdesk_button">
+       FlowDesk
+     </span>
+   </HeaderMenuItemButton>
+   ```
+
+Way B does not need `FLOWDESK_EMBED_ORIGINS`.
+
+### Build
+
+Rebuild the frontend the way you normally build RobilityFlow for IIS.
+
+## Step 5 (Way A, only if RobilityFlow uses https): serve FlowDesk under the same site
+
+A browser will not show an `http://` frame inside an `https://` page. Either give FlowDesk its own https address
+(a certificate on its host), or let IIS serve FlowDesk under RobilityFlow's own site:
 
 1. Install the **URL Rewrite** and **Application Request Routing** modules. In ARR, turn on **Enable proxy**, and add
    **WebSocket Protocol** in Windows Features, because computers connect to FlowDesk through a WebSocket.
@@ -245,31 +368,32 @@ site:
 3. Set `FLOWDESK_PUBLIC_URL=https://<robilityflow address>` (without `/flowdesk`). `FLOWDESK_EMBED_ORIGINS` can then
    stay empty, because the page is framed by its own site.
 
-## Step 8: Try it
+## Step 6: Try it
 
-1. Sign in to RobilityFlow and click **FlowDesk**. You should see the Computers page, titled with your user name.
+1. Sign in to RobilityFlow and click **FlowDesk**. You should see the Computers page with "Signed in as" your user name.
 2. Type a computer name and click **Add computer**. The page shows two keys. On that PC, paste the **pairing key**
    into FlowDesk (tray icon → Settings → Pairing key). Within a few seconds the row shows **online**.
 3. Copy the **A2A key**. In your flow's **A2A** component, set the Agent URL shown with it (`…/flowdesk/a2a` for
    desktop tasks, `…/flowdesk/a2a/search` for web search, `…/flowdesk/a2a/routines` for web routines) and paste the
    key. The A2A key is shown only once: if it is lost, click **New A2A key** (the old one stops working).
 4. Sign in as another RobilityFlow user. They should **not** see your computer, unless `FLOWDESK_EMBED_SHARED=true`.
-5. Copy the frame's address from the browser's developer tools and open it in a new tab. It should say "This link
-   cannot be used", because the link was already used.
+5. Way A: copy the frame's address (its `src`, in the browser's developer tools) and open it in a new tab. It should
+   say "This link cannot be used", because the link was already used.
 
 ## If something goes wrong
 
 | What you see | Why, and what to do |
 |---|---|
-| The frame is blank, or the browser console says "Refused to frame … frame-ancestors" | RobilityFlow's address is not in `FLOWDESK_EMBED_ORIGINS`. Copy it exactly from the address bar (`http://10.100.26.230:8080`, with no path or trailing slash), then restart FlowDesk. |
-| The console says "Mixed Content" | RobilityFlow uses https and FlowDesk uses http: see Step 7. |
+| Way B: nothing opens, or the browser says a pop-up was blocked | Allow pop-ups for RobilityFlow's address once, or use Way A. |
+| The frame is blank, or the browser console says "Refused to frame … frame-ancestors" | RobilityFlow's address is not in `FLOWDESK_EMBED_ORIGINS`. Copy it exactly from the address bar (`http://192.168.1.20:8080`, with no path or trailing slash), then restart FlowDesk. |
+| The console says "Mixed Content" | RobilityFlow uses https and FlowDesk uses http: see Step 5. |
 | "FlowDesk is not set up" | `FLOWDESK_SERVER_URL` or `FLOWDESK_ADMIN_TOKEN` is missing on RobilityFlow's backend (Step 2). |
 | "FlowDesk refused the link (401)" | The token on RobilityFlow's backend differs from FlowDesk's `FLOWDESK_ADMIN_TOKEN`. |
 | "FlowDesk refused the link (404)" | FlowDesk has no `FLOWDESK_ADMIN_TOKEN` set, or it is an older version without the menu. |
 | "This FlowDesk link has expired" or "already used" | More than 2 minutes passed between the click and the page loading, or the page was reloaded with an old link. Click the menu again: each click makes a new link. |
 | "Your FlowDesk session has ended" after a while | The 8-hour session ended, or FlowDesk restarted without `FLOWDESK_SIGNING_KEY`. Click the menu again. |
 | Computers paired earlier on the admin page are missing | Each user sees only the computers they paired from the menu. Pair them again from the menu, or set `FLOWDESK_EMBED_SHARED=true`. |
-| Copy does nothing | The iframe needs `allow="clipboard-write"` (Step 4). The key is selected instead, so Ctrl+C works. |
+| Copy does nothing | The iframe needs `allow="clipboard-write"` (Step 4, Way A). The key is selected instead, so Ctrl+C works. |
 
 ## The FlowDesk API this uses
 

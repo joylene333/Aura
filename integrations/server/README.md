@@ -284,7 +284,7 @@ See `.env.example`.
 | `FLOWDESK_WEB_PAGES` | How FlowDesk works on web pages: `controls` (the page's control list, like any other window; the default) or `pixels` (the screenshot and the page's text read by OCR, without the control list). Try `pixels` when pages list their fields badly for your model. |
 | `FLOWDESK_MAX_STEPS` | The most steps a task may take, 1 to 500, unless the A2A message's data part says otherwise. Default: FlowDesk's 60. Raise it for long tasks. |
 | `FLOWDESK_SIGNING_KEY` | A long random string that signs screenshot links and live-page links. Required with more than one server process. |
-| `FLOWDESK_EMBED_ORIGINS` | Addresses of applications that show the FlowDesk menu in a frame, such as RobilityFlow (`http://10.100.26.230:8080`), spaces between them. See [the FlowDesk menu guide](../../docs/ROBILITYFLOW-MENU.md). |
+| `FLOWDESK_EMBED_ORIGINS` | Addresses of applications that show the FlowDesk menu in a frame, such as RobilityFlow (`http://192.168.1.20:8080`), spaces between them. See [the FlowDesk menu guide](../../docs/ROBILITYFLOW-MENU.md). |
 | `FLOWDESK_EMBED_SHARED` | `true` lets every user of the menu see and manage every computer. Default: each user sees only the computers they paired there. |
 | `FLOWDESK_LANGFLOW_URL` | Where people open Langflow, for **Langflow + preview**. Default `http://localhost:7860`; it may include a path, such as the flow's own page. |
 | `FLOWDESK_DEVICE_STORE` | JSON file of paired computers (hashes only). Default `.flowdesk/devices.json`. |
