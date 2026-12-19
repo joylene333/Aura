@@ -147,6 +147,76 @@ public class LinuxWebFormTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// Fields under a bar that stays on top of the page, under a notice, and mostly below the window's edge are filled
+    /// without a click: a click at their centre would follow the bar's link, hit the notice, or be refused.
+    /// </summary>
+    [LinuxBrowserAccessibilityFact]
+    public async Task Fills_fields_that_something_covers_or_the_window_edge_cuts_without_clicking_them()
+    {
+        var reader = LinuxFocusReader.Create();
+        reader.Read(Timeout);
+        var ui = new LinuxUiAutomation(reader);
+        var profile = Path.Combine(Path.GetTempPath(), $"flowdesk-covered-{Guid.NewGuid():N}");
+        var browser = LinuxDesktopTests.Start(Environment.GetEnvironmentVariable("FLOWDESK_BROWSER_PATH")!,
+            "--no-sandbox", "--no-first-run", "--disable-gpu", "--force-device-scale-factor=1", "--password-store=basic",
+            "--disable-features=Translate", "--disable-background-networking", "--disable-component-update",
+            ChromiumPrograms.AccessibilityFlag, $"--user-data-dir={profile}", "--window-position=0,0", "--window-size=1200,760",
+            Page("covered-form.html"));
+        try
+        {
+            static bool AllFields(UiSnapshot? s) =>
+                s?.Controls.Count(c => c.Type == "Edit" && c.Name is "Full name" or "Pass code" or "Town" or "Last field") == 4;
+            var form = LinuxDesktopTests.WaitFor(() => ui.Snapshot(Timeout), AllFields, seconds: 40)!;
+            Assert.NotNull(form);
+            Thread.Sleep(500);
+            // The page has scrolled by now; take a fresh list that still holds every field.
+            form = LinuxDesktopTests.WaitFor(() => ui.Snapshot(Timeout), AllFields, seconds: 20)!;
+            Assert.NotNull(form);
+            int Id(string name) => Field(form, name).Id;
+            foreach (var c in form.Controls) output.WriteLine($"[{c.Id}] {c.Type} \"{c.Name}\" at {c.Bounds}");
+
+            var model = new ScriptedChatClient(
+                ScriptedChatClient.Call("fill_form", new()
+                {
+                    ["fields"] = new Dictionary<string, object?>[]
+                    {
+                        new Dictionary<string, object?> { ["control"] = Id("Full name"), ["value"] = "Ada Example" },
+                        new Dictionary<string, object?> { ["control"] = Id("Pass code"), ["value"] = "test-code-1" },
+                        new Dictionary<string, object?> { ["control"] = Id("Town"), ["value"] = "Springfield" },
+                        new Dictionary<string, object?> { ["control"] = Id("Last field"), ["value"] = "Done" },
+                    },
+                }),
+                ScriptedChatClient.Call("task_failed", new() { ["reason"] = "stop" }));
+            var options = new ComputerUseOptions
+            {
+                Platform = DesktopPlatform.Linux, SettleDelay = TimeSpan.FromMilliseconds(400),
+                TypingDelay = TimeSpan.FromMilliseconds(5), FocusReadTimeout = Timeout,
+            };
+            var agent = new ComputerUseAgent(new LinuxComputer(), new FakeAgentFactory(model), new NoAppsLauncher(), options,
+                uiAutomation: ui, focusReader: reader);
+            await agent.RunAsync(new ComputerUseTaskRequest
+            {
+                TaskId = "linux-covered", Instructions = "Fill the form with test data.",
+                Llm = new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "test-model", ApiKey = "" },
+            });
+
+            var answers = model.Requests.SelectMany(r => r).SelectMany(m => m.Contents.OfType<Microsoft.Extensions.AI.FunctionResultContent>())
+                .DistinctBy(c => c.CallId).Select(c => c.Result?.ToString() ?? "").ToList();
+            foreach (var a in answers) output.WriteLine(a);
+            Assert.StartsWith("Filled 4 of 4 fields", answers[0]);
+            Assert.Contains("It reads back \"Ada Example\"", answers[0]);
+            Assert.Contains("It reads back \"Done\"", answers[0]);
+            // Nothing followed the bar's links, and every field holds what was typed (the pass code by its length).
+            var title = LinuxDesktopTests.WaitFor(() => ui.Snapshot(Timeout)?.WindowTitle ?? "", t => t.Contains("Done") || t.Contains("Left"), seconds: 10);
+            Assert.Contains("Form: Ada Example|11|Springfield|Done", title);
+        }
+        finally
+        {
+            Close(browser, profile);
+        }
+    }
+
     /// <summary>Sending a form changes a small part of the screen: that part is read again, and the text agrees with a full read.</summary>
     [LinuxBrowserAccessibilityFact]
     public void After_a_small_change_only_the_changed_part_is_read_again_and_the_text_agrees_with_a_full_read()

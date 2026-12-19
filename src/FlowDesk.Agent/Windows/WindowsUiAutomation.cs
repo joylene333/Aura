@@ -222,6 +222,18 @@ public sealed class WindowsUiAutomation : IUiAutomation
             : $"Set [{controlId}] {Describe(control)}; it now shows \"{Shorten(now)}\"", now);
     });
 
+    public UiActionResult Focus(int controlId) => Act(controlId, (element, control) =>
+    {
+        element.SetFocus();
+        // Applications report the focus a moment after taking it.
+        for (var i = 0; i < 10; i++)
+        {
+            if (element.CurrentHasKeyboardFocus != 0) return UiActionResult.Done($"Focused [{controlId}] {Describe(control)}");
+            Thread.Sleep(30);
+        }
+        return UiActionResult.NotSupported($"[{controlId}] did not take the focus.");
+    });
+
     public UiActionResult Press(int controlId) => Act(controlId, (element, control) =>
     {
         if (element.GetCurrentPattern(InvokePattern) is IUIAutomationInvokePattern invoke)

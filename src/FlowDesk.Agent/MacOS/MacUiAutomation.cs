@@ -37,6 +37,8 @@ public sealed class MacUiAutomation(ILogger<MacUiAutomation>? logger = null) : I
 
     public UiActionResult Press(int controlId) => Act(controlId, PressNow);
 
+    public UiActionResult Focus(int controlId) => Act(controlId, FocusNow);
+
     public UiActionResult SetChecked(int controlId, bool isChecked) => Act(controlId, (e, c) => Check(e, c, isChecked));
 
     public UiActionResult SelectOption(int controlId, string option) => Act(controlId, (e, c) => Choose(e, c, option));
@@ -288,6 +290,23 @@ public sealed class MacUiAutomation(ILogger<MacUiAutomation>? logger = null) : I
         return UiActionResult.Done(now == text
             ? $"Set [{control.Id}] {Describe(control)}"
             : $"Set [{control.Id}] {Describe(control)}; it now shows \"{Shorten(now)}\"", now);
+    }
+
+    private static UiActionResult FocusNow(IntPtr element, UiControl control)
+    {
+        if (!Settable(element, "AXFocused")) return UiActionResult.NotSupported($"[{control.Id}] cannot be given the focus directly.");
+        int result;
+        using (var name = new CfString("AXFocused"))
+            result = AXUIElementSetAttributeValue(element, name.Handle, CFBoolean(true));
+        if (result != AXSuccess) return UiActionResult.NotSupported($"[{control.Id}] did not take the focus.");
+        // Applications report the focus a moment after taking it.
+        for (var i = 0; i < 10; i++)
+        {
+            using (var focused = MacFocusReader.Copy(element, "AXFocused"))
+                if (ReadBool(focused.Handle) == true) return UiActionResult.Done($"Focused [{control.Id}] {Describe(control)}");
+            Thread.Sleep(30);
+        }
+        return UiActionResult.NotSupported($"[{control.Id}] did not take the focus.");
     }
 
     private static UiActionResult PressNow(IntPtr element, UiControl control) =>

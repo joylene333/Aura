@@ -78,6 +78,13 @@ public interface IUiAutomation
     UiActionResult SelectOption(int controlId, string option);
 
     /// <summary>
+    /// Puts the keyboard focus in a control without the mouse, and succeeds only when the control then reports that it
+    /// has the focus. Typing then reaches that control whatever covers it on screen (a bar that stays on top of a
+    /// scrolled page, a banner) or wherever it is in the window, which a click cannot promise.
+    /// </summary>
+    UiActionResult Focus(int controlId) => UiActionResult.NotSupported($"[{controlId}] cannot be given the focus directly.");
+
+    /// <summary>
     /// Whether the foreground window shows a web page: a browser's or web view's page fills most of it. A quick look
     /// for the page only, not a control list. Null when it cannot be told.
     /// </summary>
