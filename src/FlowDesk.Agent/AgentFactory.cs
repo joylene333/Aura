@@ -82,9 +82,9 @@ public sealed class AgentFactory : IAgentFactory
             : "a web address";
         return string.IsNullOrWhiteSpace(llm.Endpoint)
             ? $"The model name is set to a web address ({shown}) and the base URL is empty. On the server, put the address in " +
-              "Base URL on the admin page (or FLOWDESK_LLM_ENDPOINT) and the model's name, as the server's /v1/models lists it, in Model (or FLOWDESK_LLM_MODEL)."
+              "FLOWDESK_LLM_ENDPOINT and the model's name, as the server's /v1/models lists it, in FLOWDESK_LLM_MODEL."
             : $"The model name is set to a web address ({shown}). On the server, enter the model's name instead, as the server's " +
-              "/v1/models lists it, in Model on the admin page (or FLOWDESK_LLM_MODEL).";
+              "/v1/models lists it, in FLOWDESK_LLM_MODEL.";
     }
 
     /// <summary>Sent when an OpenAI-compatible server needs no key; the client library requires one.</summary>

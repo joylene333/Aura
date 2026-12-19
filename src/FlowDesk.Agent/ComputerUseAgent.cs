@@ -502,6 +502,12 @@ public sealed class ComputerUseAgent(
             return Result(TaskOutcome.Failed, $"The model did not answer within {within}. " +
                 "Check that the model server is running and not busy with other work.");
         }
+        catch (Exception ex) when (ModelErrors.RefusesImages(ex))
+        {
+            // The task works from screenshots: a model that cannot see cannot do it, so say that instead of the provider's words.
+            _logger.LogWarning(ex, "The model {Model} does not accept images", request.Llm.Model);
+            return Result(TaskOutcome.Failed, ModelErrors.NoImagesMessage(request.Llm.Model));
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Task {TaskId} failed", request.TaskId);

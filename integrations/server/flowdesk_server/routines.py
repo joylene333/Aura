@@ -706,7 +706,7 @@ def _keep_learned(learned: dict, result: dict, info: dict, device) -> None:
                 f' The steps are saved as the routine "{item.name}": next time FlowDesk runs them without the model.')
     else:
         note = (f' The steps are saved as the routine "{item.name}". It waits for approval on the FlowDesk server\'s '
-                "admin page before it is reused.")
+                "admin page (Web routines, shown with FLOWDESK_ADMIN_ADVANCED=true) before it is reused.")
     result["message"] = (str(result.get("message") or "") + note).strip()
     logger.info("FlowDesk on %s learned the web routine %r (%s)", device.name, item.name,
                 "saved" if item.approved else "waiting for approval")
@@ -1006,8 +1006,8 @@ class RoutineRequestHandler(RequestHandler):
                 if routine is None:
                     return reply(f'There is no web routine named "{asked["asked"]}".\n\n' + routines_text(routines))
                 if not routine.approved:
-                    return reply(f'The routine "{routine.name}" waits for approval on the FlowDesk server\'s admin page, '
-                                 "so it cannot run yet.")
+                    return reply(f'The routine "{routine.name}" waits for approval on the FlowDesk server\'s admin page '
+                                 "(Web routines, shown with FLOWDESK_ADMIN_ADVANCED=true), so it cannot run yet.")
                 run_id = await start_run(device_id, routine=routine, inputs=asked.get("inputs"),
                                          folder=asked.get("folder"))
         except RunRefused as refused:

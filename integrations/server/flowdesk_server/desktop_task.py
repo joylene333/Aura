@@ -83,7 +83,7 @@ async def start_task(broker: Broker, config: FlowDeskConfig, device_id: str, sta
                      dispatched: dict) -> None:
     """Records the task (the `dispatched` event, with `dispatched`'s fields) and sends it to the computer. A task
     that cannot be sent gets an `error` event instead. `request` is the task in FlowDesk's wire format; its
-    `llm` defaults to the model set on the admin page or in the environment."""
+    `llm` defaults to the model set in the environment (FLOWDESK_LLM_*)."""
     task_id = request["taskId"]
     await broker.set_task_device(task_id, device_id)
     await broker.append_event(task_id, {"type": "dispatched", "computer": status.get("name") or device_id,
@@ -108,8 +108,9 @@ def model_problem(llm_settings: dict) -> str | None:
     if problem := llm_settings_problem(llm_settings):
         return problem
     if not llm_settings.get("apiKey") and not key_optional:
-        return ("No model is set up for FlowDesk. Enter one on this server's admin page (/flowdesk/), "
-                "or set FLOWDESK_LLM_API_KEY.")
+        return ("No model is set up for FlowDesk. Set FLOWDESK_LLM_PROVIDER, FLOWDESK_LLM_MODEL and FLOWDESK_LLM_API_KEY "
+                "(and FLOWDESK_LLM_ENDPOINT for an OpenAI-compatible server) in the FlowDesk server's environment, then "
+                "restart it.")
     return None
 
 

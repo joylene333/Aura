@@ -100,7 +100,7 @@ class FlowDeskConfig:
                 "" if endpoint else " and FLOWDESK_LLM_ENDPOINT is empty")
         elif provider == "openai-compatible" and not endpoint:
             logger.warning("FLOWDESK_LLM_PROVIDER is openai-compatible but FLOWDESK_LLM_ENDPOINT is empty: set the server's "
-                           "base URL there, or enter FlowDesk's model on the admin page.")
+                           "base URL there.")
         return FlowDeskConfig(
             public_url=(env("PUBLIC_URL") or "http://localhost:2024").rstrip("/"),
             device_url=env("DEVICE_URL").rstrip("/"),
@@ -133,6 +133,17 @@ class FlowDeskConfig:
         if self.web_pages:
             settings["webPages"] = self.web_pages
         return settings
+
+
+def admin_advanced() -> bool:
+    """FLOWDESK_ADMIN_ADVANCED (default off): the admin page also shows the tips about applications, the web routines
+    and each computer's application names. Off, it shows only the computers: pair one, get its keys, watch, remove."""
+    return (env("ADMIN_ADVANCED") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def mark_page(page: str) -> str:
+    """The admin page as served: marked for the advanced sections when FLOWDESK_ADMIN_ADVANCED is on."""
+    return page.replace("<body>", '<body data-advanced="true">', 1) if admin_advanced() else page
 
 
 SCREEN_MARKS = ("controls", "grid", "off")

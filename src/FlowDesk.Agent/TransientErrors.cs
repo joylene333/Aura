@@ -18,6 +18,8 @@ internal static class TransientErrors
     public static bool IsTransient(Exception exception, CancellationToken token)
     {
         if (token.IsCancellationRequested) return false;
+        // Some servers answer "this model does not take images" with a server error: asking again changes nothing.
+        if (ModelErrors.RefusesImages(exception)) return false;
 
         for (var ex = exception; ex is not null; ex = ex.InnerException)
         {
