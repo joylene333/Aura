@@ -37,7 +37,10 @@ public class RealTaskTests
     private static string Page(string name, [CallerFilePath] string here = "") =>
         new Uri(Path.Combine(Path.GetDirectoryName(here)!, "RealTasks", name)).AbsoluteUri;
 
-    /// <summary>Opens the page in a browser window that fills the screen, and waits until it shows.</summary>
+    /// <summary>
+    /// Opens the page in a browser window that fills the screen, and waits until it shows. The board is given in
+    /// screenshot pixels, as the model would read it from the screenshot.
+    /// </summary>
     private static Process OpenPage(string name, LinuxComputer computer, out ScreenRect board, out string profile)
     {
         profile = Path.Combine(Path.GetTempPath(), $"flowdesk-realtask-{Guid.NewGuid():N}");
@@ -52,7 +55,7 @@ public class RealTaskTests
             if (Blue(computer.CaptureScreen()) is { } found)
             {
                 Thread.Sleep(500); // the window settles where the window manager puts it
-                board = Blue(computer.CaptureScreen()) ?? found;
+                board = ScreenshotPixels.Area(size, Blue(computer.CaptureScreen()) ?? found);
                 return browser;
             }
             if (timer.Elapsed > TimeSpan.FromSeconds(30)) throw new TimeoutException("The page did not show.");
@@ -197,7 +200,9 @@ public class RealTaskTests
             Func<ChatResponse> TypeBelow(string text) => () =>
             {
                 var (x, y) = Found();
-                return ScriptedChatClient.Call("type_text", new() { ["text"] = text, ["x"] = x, ["y"] = y + 45 })();
+                // The field is about 45 screen pixels below the middle of its label.
+                var below = ScreenshotPixels.Length(computer.GetScreenSize(), 45);
+                return ScriptedChatClient.Call("type_text", new() { ["text"] = text, ["x"] = x, ["y"] = y + below })();
             };
             Func<ChatResponse> ClickFound() => () =>
             {

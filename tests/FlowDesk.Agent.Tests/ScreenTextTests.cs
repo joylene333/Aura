@@ -228,6 +228,30 @@ public class ScreenTextTests
     }
 
     [Fact]
+    public async Task Tesseract_is_started_on_one_processor_core()
+    {
+        if (OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("OMP_THREAD_LIMIT") is { Length: > 0 }) return;
+        var seen = await Programs.RunAsync("/bin/sh", ["-c", "echo $OMP_THREAD_LIMIT"], CancellationToken.None, TesseractEngine.OneThread);
+        Assert.Equal("1", seen.Trim());
+        var other = await Programs.RunAsync("/bin/sh", ["-c", "echo \"[$OMP_THREAD_LIMIT]\""], CancellationToken.None);
+        Assert.Equal("[]", other.Trim()); // other programs are started as before
+    }
+
+    [Fact]
+    public void A_second_look_line_is_kept_where_the_first_look_read_only_stray_marks()
+    {
+        static TextLine At(string text, int left, int top, int width, int height) =>
+            new(text, new ScreenRect(left, top, width, height), []);
+        var first = new[] { At("Name", 40, 100, 60, 14), At("ep =D", 49, 669, 158, 58), At("Options", 128, 690, 76, 20) };
+        var second = new[] { At("Got it", 48, 690, 68, 24), At("OPTIONS", 130, 690, 72, 20), At("Help", 300, 690, 40, 20) };
+
+        var merged = ScreenTextReader.Merge(first, second);
+
+        Assert.Equal(["Name", "ep =D", "Got it", "Options", "Help"], merged.Select(l => l.Text));
+        // "Got it" is kept although the stray marks are at its place; "OPTIONS" is not, as a first line there holds it.
+    }
+
+    [Fact]
     public async Task The_second_look_is_taken_only_when_the_first_misses()
     {
         var engine = new CountingEngine();

@@ -116,9 +116,13 @@ public sealed class ScreenTextReader(ITextEngine engine, ILogger? logger = null)
 
     private static string Squeeze(string text) => new(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
 
-    /// <summary>The first lines, and those of the second look that are not where a first line already is, top to bottom.</summary>
+    /// <summary>
+    /// The first lines, and those of the second look that no first line at the same place already holds, top to
+    /// bottom. A first line there with other text does not hide a second-look line: the first look often reads a
+    /// light label on a dark button as a few stray marks, and the second look's reading is the one that counts.
+    /// </summary>
     internal static IReadOnlyList<TextLine> Merge(IReadOnlyList<TextLine> first, IReadOnlyList<TextLine> second) =>
-        first.Concat(second.Where(l => !first.Any(f => Overlap(f.Bounds, l.Bounds))))
+        first.Concat(second.Where(l => !first.Any(f => Overlap(f.Bounds, l.Bounds) && Holds([f], l.Text))))
             .OrderBy(l => l.Bounds.Top / 8).ThenBy(l => l.Bounds.Left)
             .ToList();
 
@@ -139,9 +143,10 @@ public sealed class ScreenTextReader(ITextEngine engine, ILogger? logger = null)
         if (inverted) part = ImageEncoder.Invert(part);
         var (dx, dy) = area is { } b ? (b.Left, b.Top) : (0, 0);
 
-        // Screen text is small: engines read it best at about twice its size. Large pictures are made smaller instead.
+        // Screen text is small: engines read it best at about twice its size, up to a full-HD screen. Larger screens
+        // mostly show larger text (high-density displays), and pictures too large for the engine are made smaller.
         var longest = Math.Max(part.Size.Width, part.Size.Height);
-        var factor = longest <= 1600 ? 2.0 : 1.0;
+        var factor = longest <= 1920 ? 2.0 : 1.0;
         if (longest * factor > engine.MaxSide) factor = engine.MaxSide / (double)longest;
         var size = new ScreenSize(Math.Max(1, (int)Math.Round(part.Size.Width * factor)), Math.Max(1, (int)Math.Round(part.Size.Height * factor)));
 
@@ -218,7 +223,8 @@ public sealed class ScreenTextReader(ITextEngine engine, ILogger? logger = null)
 /// <summary>Runs a program and returns what it wrote, or throws with what it said went wrong.</summary>
 internal static class Programs
 {
-    public static async Task<string> RunAsync(string program, IEnumerable<string> arguments, CancellationToken cancellationToken)
+    public static async Task<string> RunAsync(string program, IEnumerable<string> arguments, CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         var start = new ProcessStartInfo(program)
         {
@@ -229,6 +235,8 @@ internal static class Programs
             StandardOutputEncoding = Encoding.UTF8,
         };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        foreach (var (name, value) in environment ?? new Dictionary<string, string>())
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name))) start.Environment[name] = value; // the user's own setting wins
         using var process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {program}.");
         var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var error = process.StandardError.ReadToEndAsync(cancellationToken);
@@ -266,6 +274,12 @@ internal static class Programs
 /// </summary>
 public sealed class TesseractEngine(string program = "tesseract", string languages = "eng") : ITextEngine
 {
+    /// <summary>
+    /// Tesseract runs on one processor core. On all of them (its default) it can stall for minutes when the computer is
+    /// busy or two reads overlap; on one, a read takes about the same time either way.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> OneThread = new Dictionary<string, string> { ["OMP_THREAD_LIMIT"] = "1" };
+
     private readonly string? _path = Programs.Find(program);
 
     public string? Problem => _path is null
@@ -276,7 +290,8 @@ public sealed class TesseractEngine(string program = "tesseract", string languag
     public async Task<IReadOnlyList<TextLine>> RecognizeAsync(string pngPath, CancellationToken cancellationToken)
     {
         // Page segmentation 11: sparse text, in no particular order, which is what a screen is (labels, buttons, cells).
-        var tsv = await Programs.RunAsync(_path ?? program, [pngPath, "stdout", "-l", languages, "--psm", "11", "tsv"], cancellationToken);
+        var tsv = await Programs.RunAsync(_path ?? program, [pngPath, "stdout", "-l", languages, "--psm", "11", "tsv"], cancellationToken,
+            OneThread);
         return ParseTsv(tsv);
     }
 
