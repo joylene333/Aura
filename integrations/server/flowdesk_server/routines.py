@@ -6,7 +6,7 @@ download, clickDownload), with named inputs such as {category}. FlowDesk replays
 on the computer, with Playwright, and saves the files in the download folder set in FlowDesk on that computer. A run
 makes no model call.
 
-How agents use it, as they use desktop tasks: a request in plain words ("Open https://…, choose Corporate Tax as the
+How agents use it, as they use desktop tasks: a request in plain words ("Open https://…, choose Reports as the
 category, click Search and download the PDF files"). The server sends it with the approved routines of that site; on
 the computer, one model call picks the routine that does the job and its inputs, and FlowDesk replays it. When none
 does (or the one it picked no longer works), FlowDesk does the request with the model, downloads the files in that
@@ -26,7 +26,7 @@ Routes (see server.py for the others):
 - GET  /flowdesk/routines/runs/{runId}                     How that run goes, with its steps so far (admin token)
 
 The same A2A key as the computer's desktop tasks chooses the computer. Besides a request in plain words (text, or a
-data part {"prompt": ...}), `Run "Tax legislation" with category = Excise Tax` (or a data part {"routine": name,
+data part {"prompt": ...}), `Run "Document library" with category = Manuals` (or a data part {"routine": name,
 "inputs": {...}, "folder": ...}) runs a saved routine by name, and `Learn: <what to do on which site>` only learns.
 `stop` stops the running routine. A blocking SendMessage is answered with one Message (text: what happened, the files
 and the steps; data: outcome, message, folder, files, links, log, failedStep, modelCalls, durationSeconds,
@@ -806,7 +806,7 @@ def parse_request(text: str, data: dict, routines: list[WebRoutine]) -> dict:
         rest = m.group(5) or ""
         routine = by_name.get(asked.lower())
         if routine is None and not quoted:
-            # "Run Tax legislation category = Excise" with no "with": the longest routine name the text starts with.
+            # "Run Document library category = Manuals" with no "with": the longest routine name the text starts with.
             for r in sorted(routines, key=lambda r: len(r.name), reverse=True):
                 if asked.lower().startswith(r.name.lower()):
                     routine, rest = r, asked[len(r.name):] + " " + rest
@@ -888,7 +888,7 @@ def agent_card(url: str):
             "Does work on websites on one paired computer, in its own browser: open a web address, choose values, "
             "search, collect the links of a list across all its pages and download the files, saved in the download "
             "folder set in FlowDesk there. Say what to do in plain words, with the web address, for example: Open "
-            "https://…, choose Corporate Tax as the category, click Search and download the PDF files. FlowDesk runs "
+            "https://…, choose Reports as the category, click Search and download the PDF files. FlowDesk runs "
             "the saved routine that does it, without the model; when none does, it does the work with its model once "
             "and keeps the steps for next time. The answer says what was saved, where, and what failed. A saved "
             "routine can also be run by name: Run \"<routine name>\" with <input> = <value>.\n\n" + routines_text(routines)
@@ -991,7 +991,7 @@ class RoutineRequestHandler(RequestHandler):
         asked = parse_request(text, data, routines)
         if not asked:
             return reply("Say what FlowDesk should do on which web address, for example: Open https://…, choose "
-                         "Corporate Tax as the category, click Search and download the PDF files.\n\n"
+                         "Reports as the category, click Search and download the PDF files.\n\n"
                          + routines_text(routines))
         status = (await get_broker().list_statuses()).get(device_id)
         try:

@@ -733,7 +733,7 @@ A2A key, with its own card that lists the approved routines and their inputs.
   becomes an input with that value as its default. A learning run usually makes 6 to 15 model calls, and stops after 30
   actions or 20 minutes.
 * **A request in plain words** (`routine.start` with `prompt`) is how agents use routines, as they use desktop tasks:
-  *"Open https://…, choose Excise Tax, click Search and download the PDFs"*. The server sends the approved routines
+  *"Open https://…, choose Manuals, click Search and download the PDFs"*. The server sends the approved routines
   whose first address is on the site the request names (all of them when it names none; at most 15) as candidates.
   FlowDesk asks the model once (`WebRoutineRunner.MatchInstructions`, JSON only) which candidate does the job and with
   which inputs, checks the answer against the candidates, and replays it. With no match it learns: the model does the
@@ -763,15 +763,15 @@ sequenceDiagram
     participant G as FlowDesk server (/flowdesk/a2a/routines)
     participant A as FlowDesk (PC)
     participant B as Edge/Chrome (hidden)
-    L->>G: Open https://…, choose Excise Tax, Search, download the PDFs (x-api-key)
+    L->>G: Open https://…, choose Manuals, Search, download the PDFs (x-api-key)
     G->>G: the approved routines of that site
     G->>A: routine.start (prompt, candidates)
-    A->>A: one model call: "Tax legislation", category = Excise Tax
+    A->>A: one model call: "Document library", category = Manuals
     A->>B: open, choose, click Search
     A-->>G: routine.progress (each step)
     A->>B: collect: rows on page 1, 2, 3
     A->>B: fetch each PDF (the site's cookies)
-    A->>A: saved in Downloads/FlowDesk/Tax legislation
+    A->>A: saved in Downloads/FlowDesk/Document library
     A->>G: routine.result (files, log, 1 model call)
     G-->>L: Message: 21 files saved in ... + data
 ```

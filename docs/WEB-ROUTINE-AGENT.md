@@ -12,12 +12,12 @@ the files into a folder on that computer.
 
 - **First time for a job on a site:** FlowDesk works the site out with the model, step by step, and downloads the
   files. The steps that worked are kept as a routine. This takes a few minutes, and usually 6 to 10 model calls.
-- **Every time after:** one model call picks the saved routine and its values (for example category = Excise Tax).
+- **Every time after:** one model call picks the saved routine and its values (for example category = Manuals).
   The steps then run without the model, usually in about a minute.
 - **If the site changed:** FlowDesk does the job again with the model, and the routine gets the new steps.
 
-**Good fits:** repeatable jobs on public websites where only a value changes. For example: legislation, regulations,
-reports, statistics, tender documents or manuals, by category, year or keyword.
+**Good fits:** repeatable jobs on public websites where only a value changes. For example: published documents,
+reports, statistics, notices or manuals, by category, year or keyword.
 
 **Not a fit:** sites that need a login, internal or company sites, captchas, forms that change data, reading pages to
 answer questions, and work that needs judgment each time. Use the desktop agent (`run_on_flowdesk`) or web search
@@ -64,13 +64,13 @@ person's computer.
 How to call run_web_routine:
 - Send one request in plain words that says everything: the full web address (https://...), each value to choose or
   type exactly as the person said it, what to click, and which files to download. For example: "Open
-  https://tax.gov.ae/en/Legislation.aspx, select the category as Corporate Tax, click Search and download the PDF
+  https://example.org/documents, select the category as Reports, click Search and download the PDF
   files."
 - If the person did not give the web address or a value the job needs (which category, which year), ask them first.
   Never guess a web address or a value.
 - Send one request per job. For two categories, call the tool twice, one category each time.
 - If the person names a saved routine, send: Run "<routine name>" with <input> = <value>. For example: Run "Download
-  pdf files from Federal Tax Authority - Legislation (tax.gov.ae)" with category = VAT.
+  pdf files from Document library (example.org)" with category = Policies.
 - Never put passwords, keys or personal data in a request. Web routines do not log in to sites.
 
 How to handle the reply:
@@ -97,18 +97,18 @@ Give the web address, the values and what to download, in one message:
 
 | Good request | Why it works |
 |---|---|
-| Open https://tax.gov.ae/en/Legislation.aspx, select the category as Corporate Tax, click Search and download the PDF files. | Address, value, button and file type are all there. |
-| Go to https://tax.gov.ae/en/Legislation.aspx, choose Excise Tax as the category, search and get me all the PDFs. | Worded differently, but the same job: the saved routine is reused. |
-| Run "Download pdf files from Federal Tax Authority - Legislation (tax.gov.ae)" with category = VAT | By name: no model call at all. |
+| Open https://example.org/documents, select the category as Reports, click Search and download the PDF files. | Address, value, button and file type are all there. |
+| Go to https://example.org/documents, choose Manuals as the category, search and get me all the PDFs. | Worded differently, but the same job: the saved routine is reused. |
+| Run "Download pdf files from Document library (example.org)" with category = Policies | By name: no model call at all. |
 
 Requests that work badly:
 
 | Request | Problem |
 |---|---|
-| Download the tax laws. | No web address, and no category. |
-| Get Corporate Tax and VAT PDFs. | Two jobs in one request: send two requests. |
+| Download the documents. | No web address, and no category. |
+| Get the Reports and Policies PDFs. | Two jobs in one request: send two requests. |
 | Log in to the supplier portal and download my invoices. | Needs a login: use `run_on_flowdesk`. |
-| What does the new VAT decision say? | A question to answer: use `search_the_web`. |
+| What does the latest policy say? | A question to answer: use `search_the_web`. |
 
 ---
 
@@ -133,6 +133,6 @@ Requests that work badly:
 
 - Learned routines are saved and reused automatically. With `FLOWDESK_ROUTINE_AUTO_SAVE=false` on the server, they
   wait for approval on the FlowDesk admin page instead.
-- A routine is named after what it gets and where, for example *Download pdf files from Federal Tax Authority -
-  Legislation (tax.gov.ae)*. You can rename, edit, try or delete it on the admin page.
+- A routine is named after what it gets and where, for example *Download pdf files from Document library
+  (example.org)*. You can rename, edit, try or delete it on the admin page.
 - Only runs that actually got files are kept.

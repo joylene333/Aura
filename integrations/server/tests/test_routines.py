@@ -26,11 +26,11 @@ URL = BASE + "/flowdesk/a2a/routines"
 ADMIN = {"Authorization": "Bearer admin-secret"}
 
 ROUTINE = {
-    "name": "Legislation PDFs",
-    "description": "Downloads the PDFs of one category from the example legislation page.",
-    "inputs": [{"name": "category", "default": "Corporate Tax", "label": "Category"}],
+    "name": "Document PDFs",
+    "description": "Downloads the PDFs of one category from the example document library page.",
+    "inputs": [{"name": "category", "default": "Reports", "label": "Category"}],
     "steps": [
-        {"action": "open", "url": "https://example.org/legislation"},
+        {"action": "open", "url": "https://example.org/documents"},
         {"action": "choose", "target": "#category", "label": "Category", "value": "{category}"},
         {"action": "click", "target": "#search", "label": "Search"},
         {"action": "collect", "target": "div.results > div.row", "where": "{category}", "fileTypes": ["pdf"]},
@@ -39,11 +39,11 @@ ROUTINE = {
 }
 
 LEARNED = {
-    "name": "Excise list",
-    "description": "Choose Excise Tax, search, download the PDFs.",
-    "inputs": [{"name": "category", "default": "Excise Tax", "label": "Category"}],
+    "name": "Manuals list",
+    "description": "Choose Manuals, search, download the PDFs.",
+    "inputs": [{"name": "category", "default": "Manuals", "label": "Category"}],
     "steps": [
-        {"action": "open", "url": "https://example.org/legislation"},
+        {"action": "open", "url": "https://example.org/documents"},
         {"action": "choose", "target": "#category", "value": "{category}"},
         {"action": "click", "label": "Search"},
         {"action": "collect", "target": "div.results > div.row", "fileTypes": ["pdf"]},
@@ -95,17 +95,17 @@ class RoutineFlowDesk(FakeFlowDesk):
         elif run.get("learn"):
             result = {"runId": run["runId"], "outcome": "succeeded", "message": "Learned the routine.",
                       "learned": self.learned or LEARNED, "modelCalls": 7, "duration": "00:01:05.0000000",
-                      "log": ["open https://example.org/legislation", "choose Category: Excise Tax"]}
+                      "log": ["open https://example.org/documents", "choose Category: Manuals"]}
         else:
             category = run["inputs"].get("category", "")
             result = {"runId": run["runId"], "outcome": "succeeded",
                       "message": f"Saved 2 files to C:\\Users\\me\\Downloads\\FlowDesk\\{category} (1 already there).",
                       "folder": f"C:\\Users\\me\\Downloads\\FlowDesk\\{category}", "modelCalls": 0,
                       "duration": "00:00:03.5000000", "log": ["1. open", "2. choose", "3. click", "4. collect: 3 links"],
-                      "files": [{"name": "Law-1.pdf", "url": "https://example.org/files/Law-1.pdf", "status": "saved", "bytes": 1200},
-                                {"name": "Law-2.pdf", "url": "https://example.org/files/Law-2.pdf", "status": "saved", "bytes": 900},
-                                {"name": "Law-3.pdf", "url": "https://example.org/files/Law-3.pdf", "status": "alreadyThere", "bytes": 800}],
-                      "links": [{"url": "https://example.org/files/Law-1.pdf", "title": "Law 1"}]}
+                      "files": [{"name": "Report-1.pdf", "url": "https://example.org/files/Report-1.pdf", "status": "saved", "bytes": 1200},
+                                {"name": "Report-2.pdf", "url": "https://example.org/files/Report-2.pdf", "status": "saved", "bytes": 900},
+                                {"name": "Report-3.pdf", "url": "https://example.org/files/Report-3.pdf", "status": "alreadyThere", "bytes": 800}],
+                      "links": [{"url": "https://example.org/files/Report-1.pdf", "title": "Report 1"}]}
         await self.send({"type": p.ROUTINE_RESULT, "routineResult": result})
 
 
@@ -168,7 +168,7 @@ def test_a_routine_is_data_from_a_fixed_set_of_steps():
     assert error is None and cleaned["steps"][3]["fileTypes"] == ["pdf"]
     # Unknown keys are dropped, so nothing else reaches FlowDesk.
     cleaned, _ = validate_routine({**ROUTINE, "script": "alert(1)", "steps": [{**ROUTINE["steps"][0], "run": "rm -rf /"}]})
-    assert "script" not in cleaned and cleaned["steps"] == [{"action": "open", "url": "https://example.org/legislation"}]
+    assert "script" not in cleaned and cleaned["steps"] == [{"action": "open", "url": "https://example.org/documents"}]
 
     def problem(**changes):
         return validate_routine({**ROUTINE, **changes})[1]
@@ -191,8 +191,8 @@ def test_a_routine_is_data_from_a_fixed_set_of_steps():
 
 def test_run_values_use_the_defaults_and_refuse_unknown_inputs():
     routine = validate_routine(ROUTINE)[0]
-    assert run_values(routine, None) == ({"category": "Corporate Tax"}, None)
-    assert run_values(routine, {"CATEGORY": " Excise Tax "}) == ({"category": "Excise Tax"}, None)
+    assert run_values(routine, None) == ({"category": "Reports"}, None)
+    assert run_values(routine, {"CATEGORY": " Manuals "}) == ({"category": "Manuals"}, None)
     assert "no input named month" in run_values(routine, {"month": "May"})[1]
     assert "one line" in run_values(routine, {"category": "a\nb"})[1]
     assert "Give a value for category" in run_values(routine, {"category": " "})[1]
@@ -206,10 +206,10 @@ def test_messages_name_the_routine_and_its_inputs(store):
                               {"action": "fill", "label": "Year", "value": "{year}"}]})
     routines = [item, other]
 
-    asked = parse_request('Run "Legislation PDFs" with category = Excise Tax', {}, routines)
-    assert asked["routine"] is item and asked["inputs"] == {"category": "Excise Tax"}
-    asked = parse_request("run the routine legislation pdfs with category: \"Value Added Tax\", folder = vat/2026", {}, routines)
-    assert asked["routine"] is item and asked["inputs"] == {"category": "Value Added Tax"} and asked["folder"] == "vat/2026"
+    asked = parse_request('Run "Document PDFs" with category = Manuals', {}, routines)
+    assert asked["routine"] is item and asked["inputs"] == {"category": "Manuals"}
+    asked = parse_request("run the routine document pdfs with category: \"Annual Reports\", folder = policies/2026", {}, routines)
+    assert asked["routine"] is item and asked["inputs"] == {"category": "Annual Reports"} and asked["folder"] == "policies/2026"
     asked = parse_request("Run Monthly report with month = March and year = 2025.", {}, routines)
     assert asked["routine"] is other and asked["inputs"] == {"month": "March", "year": "2025"}
     asked = parse_request("Please download with the Monthly report routine, month=May", {}, routines)
@@ -218,17 +218,17 @@ def test_messages_name_the_routine_and_its_inputs(store):
     assert asked["routine"] is None and asked["asked"] == "Nothing like it"
     # Anything else is a request in plain words; a routine it names rides along for an older FlowDesk.
     assert parse_request("hello there", {}, routines)["prompt"] == "hello there"
-    asked = parse_request("Open https://example.org/legislation and use Legislation PDFs for category = VAT", {}, routines)
-    assert asked["prompt"].startswith("Open https://") and asked["routine"] is item and asked["inputs"] == {"category": "VAT"}
+    asked = parse_request("Open https://example.org/documents and use Document PDFs for category = Policies", {}, routines)
+    assert asked["prompt"].startswith("Open https://") and asked["routine"] is item and asked["inputs"] == {"category": "Policies"}
     assert parse_request("", {}, routines) == {}
     assert parse_request("", {"prompt": " Get the PDFs "}, routines) == {"prompt": "Get the PDFs", "folder": None, "name": None}
-    asked = parse_request("", {"routine": "legislation pdfs", "inputs": {"category": "VAT"}, "folder": "x"}, routines)
-    assert asked == {"routine": item, "asked": "legislation pdfs", "inputs": {"category": "VAT"}, "folder": "x"}
+    asked = parse_request("", {"routine": "document pdfs", "inputs": {"category": "Policies"}, "folder": "x"}, routines)
+    assert asked == {"routine": item, "asked": "document pdfs", "inputs": {"category": "Policies"}, "folder": "x"}
     assert parse_request("Learn: open https://example.org and download the PDFs", {}, routines) == {
         "learn": "open https://example.org and download the PDFs", "name": None}
     assert parse_request("x", {"learn": "do it", "name": "Mine"}, routines) == {"learn": "do it", "name": "Mine"}
     # Only the routine's own inputs are read; a URL's colon is not one.
-    assert parse_inputs("open https://example.org; category = Excise", ["category"]) == {"category": "Excise"}
+    assert parse_inputs("open https://example.org; category = Manuals", ["category"]) == {"category": "Manuals"}
 
 
 # ---- the admin API -------------------------------------------------------------------------
@@ -256,7 +256,7 @@ def test_routines_need_the_admin_token_and_are_added_edited_approved_and_deleted
 
     # Kept in a file beside the paired computers.
     with open(tmp_path / "web-routines.json", encoding="utf-8") as f:
-        assert json.load(f)[0]["name"] == "Legislation PDFs"
+        assert json.load(f)[0]["name"] == "Document PDFs"
     assert client.delete(f"/flowdesk/routines/{item['id']}", headers=ADMIN).status_code == 204
     assert client.get("/flowdesk/routines", headers=ADMIN).json() == []
 
@@ -266,7 +266,7 @@ async def test_the_admin_page_tries_a_routine_on_a_computer_and_reads_how_it_wen
     item = saved()
     async with http(Authorization="Bearer admin-secret") as client:
         started = await client.post(f"/flowdesk/routines/{item.id}/run",
-                                    json={"deviceId": device.id, "inputs": {"category": "Excise Tax"}, "folder": "excise"})
+                                    json={"deviceId": device.id, "inputs": {"category": "Manuals"}, "folder": "manuals"})
         assert started.status_code == 202, started.text
         run_id = started.json()["runId"]
         for _ in range(50):
@@ -281,8 +281,8 @@ async def test_the_admin_page_tries_a_routine_on_a_computer_and_reads_how_it_wen
         assert (await client.post(f"/flowdesk/routines/{item.id}/run", json={"deviceId": "nope"})).status_code == 400
 
     [run] = flowdesk.runs
-    assert run["routine"]["name"] == "Legislation PDFs" and run["inputs"] == {"category": "Excise Tax"}
-    assert run["folder"] == "excise" and "llm" not in run  # a run needs no model
+    assert run["routine"]["name"] == "Document PDFs" and run["inputs"] == {"category": "Manuals"}
+    assert run["folder"] == "manuals" and "llm" not in run  # a run needs no model
     last = routines_module.get_routine_store().get(item.id).last_run
     assert last["outcome"] == "succeeded" and last["files"] == 3 and last["computer"] == "Front desk"
 
@@ -292,7 +292,7 @@ async def test_a_learned_routine_waits_for_approval_when_auto_save_is_off(store,
     device, key, flowdesk = await computer(store, broker)
     async with http(Authorization="Bearer admin-secret") as client:
         started = await client.post("/flowdesk/routines/learn", json={
-            "deviceId": device.id, "name": "Excise list", "instructions": "Open https://example.org/legislation, choose Excise Tax, search and download the PDFs"})
+            "deviceId": device.id, "name": "Manuals list", "instructions": "Open https://example.org/documents, choose Manuals, search and download the PDFs"})
         assert started.status_code == 202, started.text
         run_id = started.json()["runId"]
         for _ in range(50):
@@ -303,7 +303,7 @@ async def test_a_learned_routine_waits_for_approval_when_auto_save_is_off(store,
     result = state["result"]
     assert result["outcome"] == "succeeded" and result["modelCalls"] == 7
     [run] = flowdesk.runs
-    assert run["learn"].startswith("Open https://example.org") and run["name"] == "Excise list"
+    assert run["learn"].startswith("Open https://example.org") and run["name"] == "Manuals list"
     assert run["llm"]["apiKey"] == "test-api-key"  # learning uses the model set on the server, on the computer
 
     learned = routines_module.get_routine_store().get(result["learnedRoutineId"])
@@ -311,7 +311,7 @@ async def test_a_learned_routine_waits_for_approval_when_auto_save_is_off(store,
     assert learned.instructions.startswith("Open https://example.org")
 
     # Pending routines do not run from A2A.
-    text, data = await ask(key, 'Run "Excise list"')
+    text, data = await ask(key, 'Run "Manuals list"')
     assert "waits for approval" in text and data["outcome"] == "failed"
     assert len(flowdesk.runs) == 1
 
@@ -319,7 +319,7 @@ async def test_a_learned_routine_waits_for_approval_when_auto_save_is_off(store,
     async with http(Authorization="Bearer admin-secret") as client:
         run_id = (await client.post("/flowdesk/routines/learn", json={"deviceId": device.id, "instructions": "again"})).json()["runId"]
     result = await routines_module.wait_run(run_id)
-    assert result["learnedRoutineName"] == "Excise list (2)"
+    assert result["learnedRoutineName"] == "Manuals list (2)"
 
 
 async def test_learned_steps_that_break_the_rules_are_not_kept(store, broker):
@@ -366,7 +366,7 @@ def test_the_routines_card_lists_the_approved_routines(store):
     assert card == client.get("/flowdesk/a2a/routines/.well-known/agent.json").json()
     assert card["name"] == "FlowDesk web routines"
     assert [s["id"] for s in card["skills"]] == ["web-routine"] and card["skills"][0]["name"] == "Run a web routine"
-    assert '"Legislation PDFs"' in card["description"] and 'category (default "Corporate Tax")' in card["description"]
+    assert '"Document PDFs"' in card["description"] and 'category (default "Reports")' in card["description"]
     assert "Not yet" not in card["description"]
     assert [i["url"] for i in card["supportedInterfaces"]] == ["https://agents.example.com/flowdesk/a2a/routines"] * 2
     # The other agents' cards are unchanged.
@@ -377,37 +377,37 @@ def test_the_routines_card_lists_the_approved_routines(store):
 async def test_a2a_runs_an_approved_routine_on_the_keys_computer(store, broker):
     _, key, flowdesk = await computer(store, broker)
     saved()
-    text, data = await ask(key, 'Run "Legislation PDFs" with category = Excise Tax')
-    assert text.startswith("Saved 2 files to C:\\Users\\me\\Downloads\\FlowDesk\\Excise Tax")
-    assert "- Law-3.pdf: already there" in text
-    assert data["outcome"] == "succeeded" and data["folder"].endswith("Excise Tax")
+    text, data = await ask(key, 'Run "Document PDFs" with category = Manuals')
+    assert text.startswith("Saved 2 files to C:\\Users\\me\\Downloads\\FlowDesk\\Manuals")
+    assert "- Report-3.pdf: already there" in text
+    assert data["outcome"] == "succeeded" and data["folder"].endswith("Manuals")
     assert [f["status"] for f in data["files"]] == ["saved", "saved", "alreadyThere"]
     assert data["modelCalls"] == 0 and data["durationSeconds"] == 3.5 and data["runId"]
     [run] = flowdesk.runs
-    assert run["inputs"] == {"category": "Excise Tax"} and "llm" not in run
+    assert run["inputs"] == {"category": "Manuals"} and "llm" not in run
 
     # Streaming, and a data part instead of text.
-    text, data = await ask(key, "", streaming=True, routine="legislation pdfs", inputs={"category": "VAT"}, folder="vat")
-    assert data["outcome"] == "succeeded" and flowdesk.runs[-1]["folder"] == "vat"
-    assert flowdesk.runs[-1]["inputs"] == {"category": "VAT"}
+    text, data = await ask(key, "", streaming=True, routine="document pdfs", inputs={"category": "Policies"}, folder="policies")
+    assert data["outcome"] == "succeeded" and flowdesk.runs[-1]["folder"] == "policies"
+    assert flowdesk.runs[-1]["inputs"] == {"category": "Policies"}
 
 
 async def test_a2a_says_what_it_can_run_when_the_message_names_nothing_it_knows(store, broker):
     _, key, flowdesk = await computer(store, broker)
     saved()
     text, data = await ask(key, "", nothing=True)
-    assert "Say what FlowDesk should do" in text and '"Legislation PDFs"' in text
+    assert "Say what FlowDesk should do" in text and '"Document PDFs"' in text
     text, data = await ask(key, 'Run "Payroll export"')
     assert 'no web routine named "Payroll export"' in text and data["outcome"] == "failed"
-    text, data = await ask(key, 'Run "Legislation PDFs" with category = ""')
+    text, data = await ask(key, 'Run "Document PDFs" with category = ""')
     assert "Give a value for category" in text
     assert flowdesk.runs == []
 
 
 async def test_a2a_learns_a_routine_and_saves_it(store, broker):
     _, key, flowdesk = await computer(store, broker)
-    text, data = await ask(key, "Learn: open https://example.org/legislation, choose Excise Tax, search and download the PDFs")
-    assert 'saved as the routine "Excise list": next time FlowDesk runs them without the model' in text
+    text, data = await ask(key, "Learn: open https://example.org/documents, choose Manuals, search and download the PDFs")
+    assert 'saved as the routine "Manuals list": next time FlowDesk runs them without the model' in text
     assert data["learnedRoutineId"] and data["modelCalls"] == 7 and data["learnedRoutineApproved"] is True
     assert routines_module.get_routine_store().get(data["learnedRoutineId"]).approved
     assert flowdesk.runs[0]["learn"].startswith("open https://example.org")
@@ -420,7 +420,7 @@ async def test_a2a_needs_the_key_and_a_flowdesk_that_runs_routines(store, broker
 
     _, key, flowdesk = await computer(store, broker, features=(p.FEATURE_WEB_SEARCH,))
     saved()
-    text, data = await ask(key, 'Run "Legislation PDFs"')
+    text, data = await ask(key, 'Run "Document PDFs"')
     assert "cannot run web routines" in text and data["outcome"] == "failed"
     assert flowdesk.runs == []
 
@@ -429,7 +429,7 @@ async def test_an_offline_computer_is_reported(store, broker):
     device, _ = store.pair("Back office")
     _, key = store.create_a2a_key(device.id)
     saved()
-    text, data = await ask(key, 'Run "Legislation PDFs"')
+    text, data = await ask(key, 'Run "Document PDFs"')
     assert "not connected" in text and data["outcome"] == "failed"
 
 
@@ -458,43 +458,43 @@ def test_candidates_are_the_approved_routines_of_the_sites_a_request_names(store
     other = saved({**ROUTINE, "name": "Other site", "steps": [{"action": "open", "url": "https://www.other.example/x"}]})
     saved({**ROUTINE, "name": "Pending"}, approved=False)
     routines = routines_module.get_routine_store().list()
-    assert routines_module.candidates_for("Open https://example.org/legislation and get the PDFs", routines) == [item]
+    assert routines_module.candidates_for("Open https://example.org/documents and get the PDFs", routines) == [item]
     assert routines_module.candidates_for("go to https://other.example/page", routines) == [other]
     assert routines_module.candidates_for("https://unknown.example/", routines) == []
-    assert set(r.name for r in routines_module.candidates_for("get the legislation PDFs", routines)) == {item.name, other.name}
+    assert set(r.name for r in routines_module.candidates_for("get the document PDFs", routines)) == {item.name, other.name}
 
 
 async def test_a_request_in_plain_words_goes_to_flowdesk_with_the_saved_routines_of_that_site(store, broker):
     _, key, flowdesk = await computer(store, broker, features=PROMPTS, progress=["Checking the saved routines…", "4. Collect: 21 links"],
                                       prompt_result=lambda run: {
-        "outcome": "succeeded", "message": '"Legislation PDFs" finished: 21 file(s) saved.', "used": "Legislation PDFs",
-        "usedInputs": {"category": "Excise Tax"}, "modelCalls": 1, "log": ["1. Open", "4. Collect"],
-        "files": [{"name": "Law-1.pdf", "url": "https://example.org/files/Law-1.pdf", "status": "saved"}]})
+        "outcome": "succeeded", "message": '"Document PDFs" finished: 21 file(s) saved.', "used": "Document PDFs",
+        "usedInputs": {"category": "Manuals"}, "modelCalls": 1, "log": ["1. Open", "4. Collect"],
+        "files": [{"name": "Report-1.pdf", "url": "https://example.org/files/Report-1.pdf", "status": "saved"}]})
     item = saved()
     saved({**ROUTINE, "name": "Elsewhere", "steps": [{"action": "open", "url": "https://elsewhere.example/"}]})
-    prompt = "Open https://example.org/legislation, select the category Excise Tax, click search and download the PDF files"
+    prompt = "Open https://example.org/documents, select the category Manuals, click search and download the PDF files"
     text, data = await ask(key, prompt)
     [run] = flowdesk.runs
     assert run["prompt"] == prompt and run["llm"]["apiKey"] == "test-api-key"
-    assert [c["name"] for c in run["candidates"]] == ["Legislation PDFs"]  # only the routines of that site
-    assert data["outcome"] == "succeeded" and data["usedRoutine"] == "Legislation PDFs" and data["modelCalls"] == 1
-    assert 'Ran the saved routine "Legislation PDFs" with category = Excise Tax: 1 model call picked it, and its steps ran without the model.' in text
+    assert [c["name"] for c in run["candidates"]] == ["Document PDFs"]  # only the routines of that site
+    assert data["outcome"] == "succeeded" and data["usedRoutine"] == "Document PDFs" and data["modelCalls"] == 1
+    assert 'Ran the saved routine "Document PDFs" with category = Manuals: 1 model call picked it, and its steps ran without the model.' in text
     assert "What FlowDesk did:\n- 1. Open" in text
     assert routines_module.get_routine_store().get(item.id).last_run["outcome"] == "succeeded"
 
 
 async def test_a_stream_shows_each_step_and_ends_completed(store, broker):
-    _, key, flowdesk = await computer(store, broker, features=PROMPTS, progress=["Opened https://example.org/legislation",
-                                                                                   "Chose \"Excise Tax\" in \"Category\""])
-    events = await stream(key, "Open https://example.org/legislation, choose Excise Tax and download the PDFs")
+    _, key, flowdesk = await computer(store, broker, features=PROMPTS, progress=["Opened https://example.org/documents",
+                                                                                   "Chose \"Manuals\" in \"Category\""])
+    events = await stream(key, "Open https://example.org/documents, choose Manuals and download the PDFs")
     assert events[0].task.status.state == pb.TaskState.TASK_STATE_WORKING
     working = [get_text_parts(e.status_update.status.message.parts)[0] for e in events[1:-1] if e.HasField("status_update")]
-    assert working == ["Opened https://example.org/legislation", "Chose \"Excise Tax\" in \"Category\""]
+    assert working == ["Opened https://example.org/documents", "Chose \"Manuals\" in \"Category\""]
     assert events[-1].status_update.status.state == pb.TaskState.TASK_STATE_COMPLETED
     [artifact] = [e.artifact_update.artifact for e in events if e.HasField("artifact_update")]
     data = get_data_parts(artifact.parts)[-1]
-    assert data["learnedRoutineName"] == "Excise list" and data["learnedRoutineApproved"] is True
-    assert routines_module.get_routine_store().find("Excise list").approved  # saved for next time
+    assert data["learnedRoutineName"] == "Manuals list" and data["learnedRoutineApproved"] is True
+    assert routines_module.get_routine_store().find("Manuals list").approved  # saved for next time
     # The task can be read afterwards.
     client = await create_client(URL, client_config=ClientConfig(httpx_client=http(key)))
     try:
@@ -507,22 +507,22 @@ async def test_a_stream_shows_each_step_and_ends_completed(store, broker):
 async def test_a_learned_routine_that_replaces_a_failed_one_updates_it(store, broker):
     item = saved()
     _, key, _ = await computer(store, broker, features=PROMPTS, prompt_result=lambda run: {
-        "outcome": "succeeded", "message": "Done again.", "used": "Legislation PDFs", "replaces": True,
+        "outcome": "succeeded", "message": "Done again.", "used": "Document PDFs", "replaces": True,
         "learned": {**LEARNED, "name": "whatever the model called it"}, "modelCalls": 8})
-    text, data = await ask(key, "Open https://example.org/legislation and download the Excise Tax PDFs")
-    assert 'The routine "Legislation PDFs" now has these new steps.' in text
+    text, data = await ask(key, "Open https://example.org/documents and download the Manuals PDFs")
+    assert 'The routine "Document PDFs" now has these new steps.' in text
     routines = routines_module.get_routine_store().list()
-    assert [r.name for r in routines] == ["Legislation PDFs"] and routines[0].id == item.id
+    assert [r.name for r in routines] == ["Document PDFs"] and routines[0].id == item.id
     assert routines[0].steps[2] == {"action": "click", "label": "Search"}  # the learned steps
 
 
 async def test_a_saved_routine_that_failed_and_could_not_be_learned_again_is_not_said_to_have_run(store, broker):
     item = saved()
     _, key, _ = await computer(store, broker, features=PROMPTS, prompt_result=lambda run: {
-        "outcome": "failed", "used": "Legislation PDFs", "usedInputs": {"category": "Excise Tax"}, "modelCalls": 7,
-        "message": 'The saved routine "Legislation PDFs" did not work this time (step 4), so FlowDesk did it again with the '
+        "outcome": "failed", "used": "Document PDFs", "usedInputs": {"category": "Manuals"}, "modelCalls": 7,
+        "message": 'The saved routine "Document PDFs" did not work this time (step 4), so FlowDesk did it again with the '
                    "model. The model said it was done, but nothing was collected or downloaded."})
-    text, data = await ask(key, "Open https://example.org/legislation and download the Excise Tax PDFs")
+    text, data = await ask(key, "Open https://example.org/documents and download the Manuals PDFs")
     assert data["outcome"] == "failed" and "did not work this time" in text and "Ran the saved routine" not in text
     assert [r.id for r in routines_module.get_routine_store().list()] == [item.id]  # kept as it was
 
@@ -530,7 +530,7 @@ async def test_a_saved_routine_that_failed_and_could_not_be_learned_again_is_not
 async def test_a_run_that_found_nothing_keeps_no_routine(store, broker):
     _, key, _ = await computer(store, broker, features=PROMPTS, prompt_result=lambda run: {
         "outcome": "failed", "message": 'Step 4 could not be done: the list was not found on the page.', "failedStep": 4})
-    events = await stream(key, "Open https://example.org/legislation and download the PDFs")
+    events = await stream(key, "Open https://example.org/documents and download the PDFs")
     assert events[-1].status_update.status.state == pb.TaskState.TASK_STATE_FAILED
     assert "the list was not found" in get_text_parts(events[-1].status_update.status.message.parts)[0]
     assert routines_module.get_routine_store().list() == []
@@ -539,12 +539,12 @@ async def test_a_run_that_found_nothing_keeps_no_routine(store, broker):
 async def test_an_older_flowdesk_learns_a_request_in_plain_words(store, broker):
     _, key, flowdesk = await computer(store, broker)  # no webRoutinePrompts
     saved()
-    text, data = await ask(key, "Open https://example.org/legislation, choose Excise Tax and download the PDFs")
+    text, data = await ask(key, "Open https://example.org/documents, choose Manuals and download the PDFs")
     [run] = flowdesk.runs
     assert run["learn"].startswith("Open https://example.org") and "prompt" not in run and "candidates" not in run
     # A message naming a routine, with its inputs written out, still runs it there, as before.
-    await ask(key, "Please download with the Legislation PDFs routine, category = VAT")
-    assert flowdesk.runs[-1]["routine"]["name"] == "Legislation PDFs" and flowdesk.runs[-1]["inputs"] == {"category": "VAT"}
+    await ask(key, "Please download with the Document PDFs routine, category = Policies")
+    assert flowdesk.runs[-1]["routine"]["name"] == "Document PDFs" and flowdesk.runs[-1]["inputs"] == {"category": "Policies"}
 
 
 async def test_stop_ends_the_running_routine(store, broker, monkeypatch):
