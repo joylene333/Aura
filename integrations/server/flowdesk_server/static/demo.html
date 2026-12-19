@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>FlowDesk demo</title>
+  <style>
+    :root {
+      --brand: #512BD4; --accent: #5b3fe0; --accent-hover: #4a2fca; --accent-soft: #efebff; --accent-text: #4127b8;
+      --bg: #f5f6fa; --surface: #ffffff; --surface-2: #f9fafc; --line: #e5e7ef; --line-strong: #d3d6e2;
+      --text: #12141f; --muted: #5f6478; --faint: #8b90a3;
+      --green: #16794a; --green-soft: #e6f6ee; --green-dot: #1fb36b;
+      --red: #b42318; --red-soft: #fdeceb; --amber: #92570a; --amber-soft: #fff4e0;
+      --shadow: 0 1px 2px rgba(16, 20, 40, .04), 0 2px 8px rgba(16, 20, 40, .05);
+      --ring: 0 0 0 3px rgba(91, 63, 224, .22);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --accent: #8a74ff; --accent-hover: #9c89ff; --accent-soft: #241e45; --accent-text: #c3b8ff;
+        --bg: #0c0d13; --surface: #15161f; --surface-2: #1a1c27; --line: #262838; --line-strong: #33364a;
+        --text: #eceef6; --muted: #a0a5ba; --faint: #737891;
+        --green: #5fd39a; --green-soft: #12301f; --green-dot: #34d07f;
+        --red: #ff8a80; --red-soft: #3a1714; --amber: #f3b65b; --amber-soft: #352510;
+        --shadow: 0 1px 2px rgba(0, 0, 0, .3); --ring: 0 0 0 3px rgba(138, 116, 255, .3);
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin: 0; font: 14.5px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+           color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; }
+    .hidden { display: none !important; }
+    svg { flex: none; }
+    a { color: var(--accent-text); }
+
+    /* ---- top bar ---- */
+    .top { display: flex; align-items: center; gap: 14px; padding: 12px 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .logo { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: #fff;
+            background: linear-gradient(135deg, #6a46f0, var(--brand) 60%, #3b1fa3); box-shadow: 0 4px 12px rgba(81, 43, 212, .35); }
+    .brand b { display: block; font-size: 16px; letter-spacing: -.01em; }
+    .brand small { display: block; color: var(--muted); font-size: 12px; margin-top: -2px; }
+    .grow { flex: 1; }
+    .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; font-size: 13px;
+            background: var(--surface-2); border: 1px solid var(--line); color: var(--muted); }
+    .pill b { color: var(--text); }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+    .dot.on { background: var(--green-dot); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green-dot) 22%, transparent); }
+    .dot.busy { background: var(--amber); }
+
+    /* ---- buttons and fields ---- */
+    button, .button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 16px;
+             border: 1px solid transparent; border-radius: 9px; background: var(--accent); color: #fff; font: inherit; font-weight: 600;
+             font-size: 13.5px; cursor: pointer; white-space: nowrap; text-decoration: none; transition: background .15s, box-shadow .15s; }
+    button:hover, .button:hover { background: var(--accent-hover); }
+    button:focus-visible, .button:focus-visible { outline: none; box-shadow: var(--ring); }
+    button.secondary, .button.secondary { background: var(--surface); color: var(--text); border-color: var(--line-strong); }
+    button.secondary:hover, .button.secondary:hover { background: var(--surface-2); }
+    button.danger { background: transparent; color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, transparent); }
+    button.danger:hover { background: var(--red-soft); }
+    button.ok { background: var(--green); }
+    button.ok:hover { background: color-mix(in srgb, var(--green) 85%, #000); }
+    button:disabled { opacity: .45; cursor: default; }
+    button.small, .button.small { padding: 6px 11px; font-size: 12.5px; border-radius: 8px; }
+    label { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
+    input, select, textarea { width: 100%; font: inherit; color: var(--text); padding: 9px 12px; border: 1px solid var(--line-strong);
+                              border-radius: 9px; background: var(--surface); transition: border-color .15s, box-shadow .15s; }
+    input::placeholder, textarea::placeholder { color: var(--faint); }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
+    .msg { font-size: 13px; font-weight: 500; }
+    .msg:empty { display: none; }
+    .msg.bad { color: var(--red); } .msg.ok { color: var(--green); }
+    code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--surface-2); border: 1px solid var(--line);
+           padding: 1px 5px; border-radius: 5px; overflow-wrap: anywhere; }
+
+    /* ---- connect ---- */
+    #connect { margin: 9vh auto 0; width: min(480px, calc(100% - 32px)); background: var(--surface); border: 1px solid var(--line);
+               border-radius: 16px; box-shadow: var(--shadow); padding: 30px; }
+    #connect .logo { width: 44px; height: 44px; border-radius: 12px; margin-bottom: 14px; }
+    #connect h1 { margin: 0 0 6px; font-size: 20px; letter-spacing: -.01em; }
+    #connect p { margin: 0 0 18px; color: var(--muted); }
+    #connect .row { display: flex; gap: 10px; }
+    #connect .help { margin-top: 18px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; }
+
+    /* ---- chat ---- */
+    #chat { flex: 1; min-height: 0; display: flex; flex-direction: column; width: min(980px, 100%); margin: 0 auto; }
+    .modes { display: flex; gap: 6px; padding: 16px 24px 8px; flex-wrap: wrap; }
+    .modes button { background: var(--surface); color: var(--muted); border-color: var(--line); }
+    .modes button:hover { background: var(--surface-2); color: var(--text); }
+    .modes button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; }
+    #banner { margin: 6px 24px 0; padding: 10px 14px; border-radius: 10px; background: var(--amber-soft); color: var(--amber); font-size: 13.5px; }
+    #timeline { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 24px 24px; display: flex; flex-direction: column; gap: 14px; scroll-behavior: smooth; }
+
+    #timeline > * { flex-shrink: 0; }
+    .empty { margin: auto 0; text-align: center; padding: 20px 0; }
+    .empty h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: -.02em; }
+    .empty p { margin: 0 auto 18px; color: var(--muted); max-width: 560px; }
+    .examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; text-align: left; }
+    .examples button { display: block; white-space: normal; text-align: left; font-weight: 500; line-height: 1.45; padding: 12px 14px;
+                       background: var(--surface); color: var(--text); border-color: var(--line); box-shadow: var(--shadow); }
+    .examples button:hover { border-color: var(--accent); background: var(--surface); }
+
+    .you { align-self: flex-end; max-width: 78%; background: var(--accent); color: #fff; padding: 10px 14px; border-radius: 14px 14px 4px 14px;
+           white-space: pre-wrap; overflow-wrap: anywhere; }
+    .card { align-self: stretch; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+    .card-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+    .card-head .title { font-weight: 600; }
+    .card-head .time { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+    .card-body { padding: 14px 16px; }
+    .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; }
+    .badge.ok { background: var(--green-soft); color: var(--green); }
+    .badge.bad { background: var(--red-soft); color: var(--red); }
+    .badge.wait { background: var(--amber-soft); color: var(--amber); }
+    .badge.info { background: var(--accent-soft); color: var(--accent-text); }
+
+    .work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; }
+    .work.no-shot { grid-template-columns: minmax(0, 1fr); }
+    .steps { margin: 0; padding: 0; list-style: none; max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+    .steps li { padding: 6px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line); overflow-wrap: anywhere; }
+    .steps li.note { background: var(--accent-soft); border-color: transparent; color: var(--accent-text); }
+    .steps li.warn { background: var(--amber-soft); border-color: transparent; color: var(--amber); }
+    .shot { display: block; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #000; }
+    .shot img { display: block; width: 100%; height: auto; }
+    .shot-cap { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+    .ask { margin-top: 14px; padding: 14px; border-radius: 12px; background: var(--amber-soft); border: 1px solid color-mix(in srgb, var(--amber) 30%, transparent); }
+    .ask .q { font-weight: 600; color: var(--text); margin-bottom: 10px; white-space: pre-wrap; }
+    .ask .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .ask input { flex: 1; min-width: 200px; width: auto; }
+    .result { margin-top: 14px; padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); }
+    .result .summary { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+    .meta span { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; }
+    .meta b { color: var(--text); }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+    .answer { overflow-wrap: anywhere; }
+    .answer p { margin: 0 0 10px; }
+    .answer ol, .answer ul { margin: 0 0 10px; padding-left: 22px; }
+    .answer h3, .answer h4 { margin: 12px 0 6px; font-size: 15px; }
+    .answer sup { color: var(--accent-text); font-weight: 600; }
+    .sources { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+    .sources a { display: block; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface-2); text-decoration: none; color: var(--text); }
+    .sources a:hover { border-color: var(--accent); }
+    .sources small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 12px 0; }
+    .stat { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
+    .stat b { display: block; font-size: 20px; letter-spacing: -.02em; }
+    .stat small { color: var(--muted); font-size: 12px; }
+    .files { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .files td { padding: 6px 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+    .files tr:last-child td { border-bottom: 0; }
+    .table-wrap { max-height: 280px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+    details { margin-top: 10px; }
+    details summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 600; }
+    details ol { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 13px; }
+    .error { border-color: color-mix(in srgb, var(--red) 35%, transparent); }
+    .error .card-body { color: var(--red); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+    /* ---- composer ---- */
+    .composer { padding: 12px 24px 18px; border-top: 1px solid var(--line); background: var(--bg); }
+    .compose-box { display: flex; gap: 10px; align-items: flex-end; background: var(--surface); border: 1px solid var(--line-strong);
+                   border-radius: 14px; padding: 8px 8px 8px 14px; box-shadow: var(--shadow); }
+    .compose-box:focus-within { border-color: var(--accent); box-shadow: var(--ring); }
+    .compose-box textarea { border: 0; padding: 6px 0; resize: none; min-height: 28px; max-height: 180px; box-shadow: none; background: transparent; }
+    .compose-box textarea:focus { box-shadow: none; }
+    .compose-hint { margin-top: 6px; font-size: 12px; color: var(--faint); }
+    .routine-form { background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px; padding: 14px; box-shadow: var(--shadow); }
+    .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+    .routine-desc { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+    @media (max-width: 720px) {
+      .work { grid-template-columns: minmax(0, 1fr); }
+      .top { padding: 10px 14px; flex-wrap: wrap; }
+      #timeline, .modes, .composer { padding-left: 14px; padding-right: 14px; }
+      .you { max-width: 92%; }
+    }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+  </style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M7 10l2.5 2.5L14 8"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="brand">
+    <span class="logo"><svg width="19" height="19"><use href="#i-logo"/></svg></span>
+    <span><b>FlowDesk</b><small>Demo</small></span>
+  </div>
+  <div class="grow"></div>
+  <span id="pill" class="pill hidden"><span id="pillDot" class="dot"></span><b id="pillName"></b><span id="pillState"></span></span>
+  <a id="watch" class="button secondary small hidden" target="_blank" rel="noopener noreferrer" title="Open a live page of what FlowDesk does on this computer"><svg width="15" height="15"><use href="#i-eye"/></svg>Watch live</a>
+  <button id="newChat" class="secondary small hidden">New chat</button>
+  <button id="change" class="secondary small hidden">Change computer</button>
+</header>
+
+<section id="connect" class="hidden">
+  <span class="logo"><svg width="22" height="22"><use href="#i-logo"/></svg></span>
+  <h1>Connect to a computer</h1>
+  <p>Paste the A2A key of the computer FlowDesk should work on. The key stays in this browser tab and goes only to this server.</p>
+  <label for="key">Computer's A2A key</label>
+  <div class="row">
+    <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="flowdesk_a2a_…">
+    <button id="connectBtn">Connect</button>
+  </div>
+  <p id="connectMsg" class="msg" role="status" style="margin:10px 0 0"></p>
+  <div class="help">Find it on this server's admin page (<code>/flowdesk/</code>): <b>Computers</b>, then <b>A2A key</b>.
+    FlowDesk must be running on that computer, paired with this server.</div>
+</section>
+
+<section id="chat" class="hidden">
+  <div class="modes" role="tablist" aria-label="What FlowDesk should do">
+    <button role="tab" data-mode="desktop" aria-selected="true">Do it on the desktop</button>
+    <button role="tab" data-mode="search" aria-selected="false">Search the web</button>
+    <button role="tab" data-mode="routine" aria-selected="false">Run a web routine</button>
+  </div>
+  <div id="banner" class="hidden" role="status"></div>
+  <div id="timeline" aria-live="polite"></div>
+  <footer class="composer">
+    <div id="textComposer">
+      <div class="compose-box">
+        <textarea id="prompt" rows="1" maxlength="4000" placeholder="Tell FlowDesk what to do…"></textarea>
+        <button id="send" title="Send (Ctrl+Enter)"><svg width="16" height="16"><use href="#i-send"/></svg>Send</button>
+      </div>
+      <div class="compose-hint" id="hint">Ctrl+Enter to send. FlowDesk asks here before it saves or submits anything.</div>
+    </div>
+    <div id="routineComposer" class="routine-form hidden">
+      <div class="fields" id="routineFields">
+        <div>
+          <label for="routineName">Routine</label>
+          <select id="routineName"></select>
+        </div>
+      </div>
+      <p id="routineDesc" class="routine-desc"></p>
+      <div class="actions"><button id="routineRun"><svg width="16" height="16"><use href="#i-send"/></svg>Run the routine</button></div>
+    </div>
+  </footer>
+</section>
+<script src="demo.js"></script>
+</body>
+</html>

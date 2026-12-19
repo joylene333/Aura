@@ -294,6 +294,14 @@ on any website, in its own hidden Edge or Chrome on the paired computer.
 See [integrations/server](integrations/server/README.md#web-routines) and
 [How FlowDesk works](docs/ARCHITECTURE.md#web-routines).
 
+### Show FlowDesk without Langflow: the demo page
+
+When Langflow or Robility Flow is not at hand (for a demo, say), open `http://localhost:2024/flowdesk/demo/` and
+paste the computer's A2A key. Type a task, ask a question or run a web routine: FlowDesk's steps and screenshots
+appear live, its approvals and questions are answered on the page, and **Stop** stops it. For a demo on one laptop,
+run the FlowDesk server and FlowDesk there and pair FlowDesk with `ws://localhost:2024`; FlowDesk still needs to reach
+its model. See [integrations/server](integrations/server/README.md#demo-page).
+
 ## FlowDesk on a Mac
 
 FlowDesk also runs on macOS 12 or later, in the menu bar. This is a preview: it is built and unit-tested, but
