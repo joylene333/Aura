@@ -170,27 +170,27 @@ computer's desktop tasks, and is used the same way: say what to do in plain word
 `http://<server>:2024/flowdesk/a2a/routines`, the computer's **API key**, and a **Timeout** of 900 (as for desktop
 tasks). In the playground, ask for example:
 
-> Open https://tax.gov.ae/en/Legislation.aspx, select the category as Corporate Tax, click Search and download the
+> Open https://example.org/documents, select the category as Reports, click Search and download the
 > PDF files.
 
 What happens:
 
 1. FlowDesk looks for a **saved routine** for that site (the approved routines whose first address is on the site the
-   request names) and asks the model once which one does the job, and with which inputs (*category = Excise Tax*).
+   request names) and asks the model once which one does the job, and with which inputs (*category = Manuals*).
 2. If one does, it **runs that routine's steps without the model** (about a minute for the request above).
 3. If none does, FlowDesk **does the work with the model**, in the browser, step by step, and downloads the files in
    that same run. The steps that worked are **kept as a routine**, so the next request like it (say, for another
    category) runs without the model. Each value it chose, such as the category, becomes an input. The routine is
-   named after what it gets and where (*Download pdf files from Federal Tax Authority - Legislation (tax.gov.ae)*),
+   named after what it gets and where (*Download pdf files from Document library (example.org)*),
    not after the request's words, since it is reused with other values; rename it on the admin page if you like.
 4. If a saved routine no longer works (the site changed), FlowDesk does the request again with the model, and the
    steps that work become that routine's new version.
 
 * **Only runs that did the job are kept.** A list that gives nothing fails at its step with the reason ("the list was
-  not found on the page", "none of its rows shows Corporate Tax"), instead of finishing with 0 files, and the steps of
+  not found on the page", "none of its rows shows Reports"), instead of finishing with 0 files, and the steps of
   a run that collected or downloaded nothing are never kept.
 * **The reply says which values a saved routine ran with.** A value the request did not give keeps the routine's
-  last one, and the steps say so ("category = Excise Tax (as last time: the request did not say)").
+  last one, and the steps say so ("category = Manuals (as last time: the request did not say)").
 * **Kept routines are approved at once.** With `FLOWDESK_ROUTINE_AUTO_SAVE=false` they wait, as pending, until a
   person approves them on the admin page; pending routines are not used.
 * **Progress and Stop.** A streaming client sees each step as a `working` update, and the run ends `completed`,
@@ -203,8 +203,8 @@ What happens:
   `failed`, bytes, error), `links`, `log`, `failedStep`, `modelCalls`, `durationSeconds`, `usedRoutine` and
   `usedInputs` (the saved routine that ran), and `learnedRoutineId`, `learnedRoutineName` and
   `learnedRoutineApproved` (the steps kept).
-* A saved routine can also be run by name: `Run "Tax legislation" with category = Excise Tax, folder = excise/2026`,
-  or a data part `{"routine": "Tax legislation", "inputs": {"category": "Excise Tax"}, "folder": "excise/2026"}`.
+* A saved routine can also be run by name: `Run "Document library" with category = Manuals, folder = manuals/2026`,
+  or a data part `{"routine": "Document library", "inputs": {"category": "Manuals"}, "folder": "manuals/2026"}`.
   `Learn: <what to do, on which address>` only learns. A request in plain words can also come as `{"prompt": "..."}`.
 * Files go into the folder set in FlowDesk on the computer (**Folder for web routine downloads**, default
   `Downloads/FlowDesk`), in a folder named after the routine or `folder`. A file already there is not fetched again.

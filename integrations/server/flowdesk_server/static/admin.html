@@ -478,11 +478,11 @@
         <div class="card-body">
           <p class="hint">A routine runs in FlowDesk's own browser on the computer and saves its files in the download folder set in
             FlowDesk there. A2A clients (an A2A Agent in Langflow) send work at <code>/flowdesk/a2a/routines</code> with the computer's
-            A2A key, in plain words: <code>Open https://…, choose Excise Tax as the category, click Search and download the
+            A2A key, in plain words: <code>Open https://…, choose Manuals as the category, click Search and download the
             PDFs</code>. FlowDesk runs the approved routine that does it, without the model; when none does, it does the work with
             the model and keeps the steps as a routine for next time (approved at once, unless
             <code>FLOWDESK_ROUTINE_AUTO_SAVE</code> is off: then it waits here for you). A run that found nothing is never kept.
-            You can also run one by name: <code>Run "Legislation PDFs" with category = Excise Tax</code>. Routines never type
+            You can also run one by name: <code>Run "Document PDFs" with category = Manuals</code>. Routines never type
             passwords.</p>
           <div class="fields">
             <div>
@@ -491,11 +491,11 @@
             </div>
             <div>
               <label for="routineLearnName">Name for the new routine (optional)</label>
-              <input id="routineLearnName" placeholder="Legislation PDFs" maxlength="100">
+              <input id="routineLearnName" placeholder="Document PDFs" maxlength="100">
             </div>
             <div class="wide">
               <label for="routineLearnText">What FlowDesk should do, and on which web address</label>
-              <textarea id="routineLearnText" maxlength="4000" placeholder="Open https://example.org/legislation, choose Corporate Tax as the category, click Search, and download every PDF in the list from all pages"></textarea>
+              <textarea id="routineLearnText" maxlength="4000" placeholder="Open https://example.org/documents, choose Reports as the category, click Search, and download every PDF in the list from all pages"></textarea>
             </div>
           </div>
           <div class="actions">

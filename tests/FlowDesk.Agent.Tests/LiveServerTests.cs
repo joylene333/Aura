@@ -231,9 +231,9 @@ public class LiveSearchHarness
 /// <summary>
 /// Keeps a real FlowDesk host with real web routines (Edge, Chrome, or FLOWDESK_BROWSER_PATH) connected to a live FlowDesk
 /// server for FLOWDESK_LIVE_SECONDS, so an A2A client can run routines through /flowdesk/a2a/routines. It serves a local
-/// legislation page (FakeLegislationSite) and writes its address to FLOWDESK_LIVE_SITE_FILE, for routines to open; local
+/// document library page (FakeDocumentSite) and writes its address to FLOWDESK_LIVE_SITE_FILE, for routines to open; local
 /// pages are allowed here only. Files go to FLOWDESK_LIVE_DOWNLOADS (or a temporary folder). A learning run uses a
-/// scripted model that learns the legislation page's routine.
+/// scripted model that learns the document library page's routine.
 /// </summary>
 public class LiveRoutineHarness
 {
@@ -243,7 +243,7 @@ public class LiveRoutineHarness
         var seconds = int.TryParse(Environment.GetEnvironmentVariable("FLOWDESK_LIVE_SECONDS"), out var s) ? s : 0;
         if (seconds <= 0 || Environment.GetEnvironmentVariable("FLOWDESK_BROWSER_TESTS") != "1") return; // only when asked for
 
-        await using var site = new FakeLegislationSite();
+        await using var site = new FakeDocumentSite();
         await site.StartAsync();
         if (Environment.GetEnvironmentVariable("FLOWDESK_LIVE_SITE_FILE") is { Length: > 0 } siteFile)
             await File.WriteAllTextAsync(siteFile, site.Page);
@@ -252,9 +252,9 @@ public class LiveRoutineHarness
         await using var browser = RealBrowserSearchTests.Browser(Path.Combine(root, "profile"));
         var learner = new EachTimeAgentFactory(() => new ScriptedChatClient(
             ScriptedChatClient.Call("open", new() { ["address"] = site.Page }),
-            ScriptedChatClient.Call("choose", new() { ["field"] = 1, ["option"] = "Excise Tax" }),
+            ScriptedChatClient.Call("choose", new() { ["field"] = 1, ["option"] = "Manuals" }),
             ScriptedChatClient.Call("click", new() { ["field"] = 3 }),
-            ScriptedChatClient.Call("collect", new() { ["list"] = "L1", ["only_rows_with"] = "Excise Tax", ["file_types"] = "pdf" }),
+            ScriptedChatClient.Call("collect", new() { ["list"] = "L1", ["only_rows_with"] = "Manuals", ["file_types"] = "pdf" }),
             ScriptedChatClient.Call("download", new()),
             ScriptedChatClient.Call("finish", new() { ["summary"] = "Downloads the PDFs of one category." })));
         var routines = new WebRoutineRunner(browser, learner, new WebRoutineOptions { DownloadFolder = downloads, AllowLocalPages = true });
@@ -281,7 +281,7 @@ public class LiveRoutineHarness
 /// <summary>
 /// One real FlowDesk host that can do all three things the demo page (/flowdesk/demo/) offers, connected to a live
 /// FlowDesk server for FLOWDESK_LIVE_SECONDS: desktop tasks on a drawn ERP screen with a scripted model (it asks for
-/// approval before saving), web searches against local search pages, and web routines against a local legislation page
+/// approval before saving), web searches against local search pages, and web routines against a local document library page
 /// (its address is written to FLOWDESK_LIVE_SITE_FILE). Needs FLOWDESK_BROWSER_TESTS=1 for the browser.
 /// </summary>
 public class LiveDemoHarness
@@ -295,10 +295,10 @@ public class LiveDemoHarness
 
         await using var searchSite = new FakeSearchSite();
         await searchSite.StartAsync();
-        await using var legislation = new FakeLegislationSite();
-        await legislation.StartAsync();
+        await using var documents = new FakeDocumentSite();
+        await documents.StartAsync();
         if (Environment.GetEnvironmentVariable("FLOWDESK_LIVE_SITE_FILE") is { Length: > 0 } siteFile)
-            await File.WriteAllTextAsync(siteFile, legislation.Page);
+            await File.WriteAllTextAsync(siteFile, documents.Page);
         var root = Path.Combine(Path.GetTempPath(), $"flowdesk-demo-{Guid.NewGuid():N}");
         await using var browser = RealBrowserSearchTests.Browser(Path.Combine(root, "profile"));
 

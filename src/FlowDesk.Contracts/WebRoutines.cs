@@ -117,7 +117,7 @@ public sealed class WebRoutineRequest
     public IReadOnlyDictionary<string, string>? Inputs { get; init; }
 
     /// <summary>
-    /// What to learn, in words ("On … choose Category = Corporate Tax, click Search, download every PDF"). FlowDesk's
+    /// What to learn, in words ("On … choose Category = Reports, click Search, download every PDF"). FlowDesk's
     /// model does it once in the browser, and the steps that worked come back as <see cref="WebRoutineResult.Learned"/>.
     /// </summary>
     public string? Learn { get; init; }
@@ -126,7 +126,7 @@ public sealed class WebRoutineRequest
     public string? Name { get; init; }
 
     /// <summary>
-    /// A request in plain words ("open https://…, choose Corporate Tax, click Search and download the PDFs"). FlowDesk
+    /// A request in plain words ("open https://…, choose Reports, click Search and download the PDFs"). FlowDesk
     /// asks the model once whether it is one of <see cref="Candidates"/> (and with which inputs) and replays that one;
     /// otherwise, or when the replay fails, it does the request with the model and records the steps, as for
     /// <see cref="Learn"/>.

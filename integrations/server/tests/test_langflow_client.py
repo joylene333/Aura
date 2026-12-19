@@ -193,9 +193,9 @@ async def test_langflows_a2a_agent_does_web_work_in_plain_words(store, broker, s
 
     device, _ = store.pair("Front desk")
     _, key = store.create_a2a_key(device.id)
-    flowdesk = RoutineFlowDesk(broker, device, features=PROMPTS, progress=["Opened https://example.org/legislation"])
+    flowdesk = RoutineFlowDesk(broker, device, features=PROMPTS, progress=["Opened https://example.org/documents"])
     await flowdesk.connect()
-    prompt = ("Open https://example.org/legislation, select the category as Corporate Tax, click Search and download "
+    prompt = ("Open https://example.org/documents, select the category as Reports, click Search and download "
               "the PDF files")
     component = lfx_a2a.A2AAgentComponent()
     component.set_attributes({"mode": "External", "agent_url": server_url + "/routines", "api_key": key, "timeout": 900,

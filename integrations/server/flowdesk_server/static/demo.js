@@ -13,8 +13,8 @@ const EXAMPLES = {
     'Open Excel, type Month and Sales in A1 and B1, January to March in A2:A4 with sales 1200, 1500 and 1800, and put =SUM(B2:B4) in B5.',
   ],
   routine: [
-    'Open https://tax.gov.ae/en/Legislation.aspx, select the category as Corporate Tax, click Search and download the PDF files.',
-    'Open https://tax.gov.ae/en/Legislation.aspx, select the category as Excise Tax, click Search and download the PDF files.',
+    'Open https://example.org/documents, select the category as Reports, click Search and download the PDF files.',
+    'Open https://example.org/documents, select the category as Manuals, click Search and download the PDF files.',
   ],
   search: [
     'What is the latest stable version of Python, and when was it released?',

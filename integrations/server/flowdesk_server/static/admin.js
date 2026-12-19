@@ -205,11 +205,11 @@ $('noteAdd').onclick = async () => {
 // ---- web routines ----
 
 const example = {
-  name: 'Legislation PDFs',
+  name: 'Document PDFs',
   description: 'Downloads the PDFs of one category.',
-  inputs: [{ name: 'category', default: 'Corporate Tax', label: 'Category' }],
+  inputs: [{ name: 'category', default: 'Reports', label: 'Category' }],
   steps: [
-    { action: 'open', url: 'https://example.org/legislation' },
+    { action: 'open', url: 'https://example.org/documents' },
     { action: 'choose', label: 'Category', value: '{category}' },
     { action: 'click', label: 'Search' },
     { action: 'collect', target: 'div.results > div.row', where: '{category}', fileTypes: ['pdf'] },

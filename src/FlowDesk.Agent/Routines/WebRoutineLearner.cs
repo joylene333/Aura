@@ -422,7 +422,7 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
     [Description("Collects the links of a list's rows, going through all of the list's pages by itself. Use only_rows_with to keep only rows that show a value (such as the category chosen), and file_types to keep only links to such files.")]
     private Task<string> Collect(
         [Description("The list, such as L1.")] string list,
-        [Description("Keep only rows with a part whose whole text is this (for example Corporate Tax). Empty to keep every row.")] string only_rows_with = "",
+        [Description("Keep only rows with a part whose whole text is this (for example Reports). Empty to keep every row.")] string only_rows_with = "",
         [Description("Kinds of file to keep, such as pdf or \"pdf, xlsx\". Empty for every link.")] string file_types = "",
         [Description("false to read only the page of the list shown now.")] bool all_pages = true) => Act(async () =>
     {

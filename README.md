@@ -276,11 +276,11 @@ remembers how, so the next time it needs **no model call**, on any website.
 1. In Langflow or Robility Flow, add an **A2A Agent** component with **Agent URL**
    `http://<server>:2024/flowdesk/a2a/routines`, the computer's A2A key, and a **Timeout** of 900, as for desktop
    tasks.
-2. In the playground, say what to do, for example: *Open https://tax.gov.ae/en/Legislation.aspx, select the category
-   as Corporate Tax, click Search and download the PDF files.*
+2. In the playground, say what to do, for example: *Open https://example.org/documents, select the category
+   as Reports, click Search and download the PDF files.*
 3. The first time, FlowDesk does it with the model and downloads the files. The steps that worked are kept as a
    **routine**; the category it chose becomes an input.
-4. The next request for that site (*…select the category as Excise Tax…*) runs the routine's steps **without the
+4. The next request for that site (*…select the category as Manuals…*) runs the routine's steps **without the
    model**: one small model call picks the routine and its inputs. If the site has changed and the routine no
    longer works, FlowDesk does it with the model again and keeps the new steps.
 
@@ -294,7 +294,8 @@ remembers how, so the next time it needs **no model call**, on any website.
   sign-in or a captcha are not for routines: use a desktop task.
 
 See [integrations/server](integrations/server/README.md#web-routines) and
-[How FlowDesk works](docs/ARCHITECTURE.md#web-routines).
+[How FlowDesk works](docs/ARCHITECTURE.md#web-routines). To use web routines from an agent in RobilityFlow, see
+[Agent instructions: web routines](docs/WEB-ROUTINE-AGENT.md): the tool settings and instructions to paste.
 
 ### Show FlowDesk without Langflow: the demo page
 
@@ -489,8 +490,8 @@ FLOWDESK_BROWSER_TESTS=1 dotnet test                                            
 FLOWDESK_BROWSER_TESTS=1 FLOWDESK_BROWSER_PATH=/usr/bin/chromium dotnet test           # or a Chromium program
 ```
 
-The same variables run the web routine tests against a local legislation page (categories, pages, a broken file).
-`FLOWDESK_LIVE_SITE_TESTS=1` also learns and replays a routine on the real tax.gov.ae legislation page.
+The same variables run the web routine tests against a local document library page (categories, pages, a broken
+file).
 
 `WindowsTextUnchangedTests` compares everything the model reads on Windows with a saved reference, so Mac
 and Linux support cannot change it unnoticed. The server has its own tests, including one that checks the shipped
