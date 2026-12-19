@@ -135,9 +135,9 @@ def test_the_menu_page_may_be_framed_only_by_the_listed_origins(monkeypatch):
     assert "frame-ancestors 'self'" in page.headers["content-security-policy"]
     assert "frame-ancestors 'none'" in client.get("/flowdesk/").headers["content-security-policy"]
 
-    monkeypatch.setenv("FLOWDESK_EMBED_ORIGINS", "http://10.100.26.230:8080, https://flow.example.com/ javascript:alert(1)")
+    monkeypatch.setenv("FLOWDESK_EMBED_ORIGINS", "http://192.168.1.20:8080, https://flow.example.com/ javascript:alert(1)")
     policy = client.get("/flowdesk/embed/").headers["content-security-policy"]
-    assert "frame-ancestors 'self' http://10.100.26.230:8080 https://flow.example.com;" in policy + ";"
+    assert "frame-ancestors 'self' http://192.168.1.20:8080 https://flow.example.com;" in policy + ";"
     assert "javascript" not in policy
 
     redirect = client.get("/flowdesk/embed", follow_redirects=False)

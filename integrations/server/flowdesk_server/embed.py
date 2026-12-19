@@ -14,7 +14,7 @@ it and asks this server for a link for that user:
    FLOWDESK_ADMIN_ADVANCED. FlowDesk's model is set in the server's environment.
 
 ``FLOWDESK_EMBED_ORIGINS`` lists the host application's origins that may frame the page (for example
-``http://10.100.26.230:8080``); ``FLOWDESK_EMBED_SHARED=true`` lets every user of the host see and manage every
+``http://192.168.1.20:8080``); ``FLOWDESK_EMBED_SHARED=true`` lets every user of the host see and manage every
 computer, those paired on the admin page included, for a team that shares its computers.
 """
 
