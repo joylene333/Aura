@@ -11,6 +11,8 @@ It serves:
   application names.
 * `/flowdesk/a2a` — the A2A endpoint (A2A 1.0 and 0.3, on the official `a2a-sdk`). Its agent card is at
   `/flowdesk/a2a/.well-known/agent-card.json`.
+* `/flowdesk/demo/` — a demo page: give FlowDesk desktop tasks, web searches and web routines with a computer's A2A
+  key, and watch them live, with no Langflow or Robility Flow in front ([below](#demo-page)).
 * `/flowdesk/ws` — where FlowDesk connects with its device token.
 * `/flowdesk/screenshots/...` — signed links to FlowDesk's screen, kept for 24 hours.
 
@@ -196,6 +198,32 @@ as the computer's desktop tasks. A routine is data (steps from a fixed set), nev
   `POST /flowdesk/routines/{id}/run {deviceId, inputs, folder}` and `POST /flowdesk/routines/learn {deviceId,
   instructions, name}` (both return a `runId`), and `GET /flowdesk/routines/runs/{runId}`.
 
+## Demo page
+
+`/flowdesk/demo/` shows FlowDesk on its own, for a demo when Langflow or Robility Flow is not at hand. It is a chat
+page served by this server:
+
+1. Open `http://<server>:2024/flowdesk/demo/` and paste the computer's **A2A key** (admin page, **Computers**,
+   **A2A key**). The page shows the computer's name and whether FlowDesk is connected.
+2. Choose what FlowDesk should do:
+   * **Do it on the desktop**: type the task. Every step appears as FlowDesk takes it, with what it sees on the
+     screen. Its approvals and questions appear on the page (**Approve**, **Do not approve**, or type the answer), and
+     **Stop** stops the task. The result shows FlowDesk's summary, the steps it took and the time, with a link to the
+     task's live page.
+   * **Search the web**: ask a question; the answer comes with its numbered sources.
+   * **Run a web routine**: pick an approved routine, fill in its inputs and run it. The result shows the files
+     saved, already there and failed, the folder, and the model calls (0).
+3. **Watch live** opens the computer's live page; **New chat** clears the page; **Change computer** asks for another
+   key.
+
+The page calls this server's own A2A agents (`/flowdesk/a2a`, `/flowdesk/a2a/search`, `/flowdesk/a2a/routines`)
+exactly as Langflow does, so what it shows is what an agent gets. The A2A key stays in that browser tab and goes only
+to this server; the page needs no admin token. `FLOWDESK_DEMO_PAGE=false` turns it off.
+
+For a demo away from your usual servers, run everything on one laptop: `flowdesk-server` there, FlowDesk paired with
+`ws://localhost:2024`, and the demo page at `http://localhost:2024/flowdesk/demo/`. FlowDesk still needs its model
+(the endpoint set on the admin page), so the laptop must reach it.
+
 ## Settings
 
 See `.env.example`.
@@ -209,6 +237,7 @@ See `.env.example`.
 | `FLOWDESK_A2A_URL` | The public A2A endpoint URL for the agent card, behind a proxy. By default it comes from the request. |
 | `FLOWDESK_A2A_WAIT_SECONDS` | How long a call waits for FlowDesk before answering "still working". Default 600; keep it below the client's timeout. |
 | `FLOWDESK_SEARCH_WAIT_SECONDS` | How long a web search may take before the caller is told FlowDesk did not answer. Default 100. |
+| `FLOWDESK_DEMO_PAGE` | `false` turns off the demo page (`/flowdesk/demo/`). Default on. |
 | `FLOWDESK_ROUTINE_WAIT_SECONDS` | How long a web routine may take before the caller is told FlowDesk did not finish it. Default 1860 (FlowDesk stops a run after 30 minutes). |
 | `FLOWDESK_A2A_STOP_WHEN_CALLER_LEAVES` | Stop the task on the computer when the caller hangs up on its call, which is what stopping a flow in Langflow or Robility Flow does. Default on; `false` lets the task carry on. |
 | `FLOWDESK_A2A_REQUIRE_APPROVAL` | `false` stops FlowDesk asking before it saves, submits or deletes. Questions about missing values still come. Default on. |

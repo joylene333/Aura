@@ -3,6 +3,7 @@ own instead, add them with `include_flowdesk_routes(app)`.
 
 Routes
 - GET  /flowdesk/                          The admin page: pair computers, set FlowDesk's model.
+- GET  /flowdesk/demo/                     A demo page: give FlowDesk tasks with a computer's A2A key: see demo.py
 - WS   /flowdesk/ws                        FlowDesk connects here with its device token.
 - GET  /flowdesk/screenshots/{id}          Signed screenshot links in FlowDesk's answers
 - GET  /flowdesk/tasks/{id}                A task's live page (signed link in FlowDesk's answers): see taskpage.py
@@ -55,6 +56,7 @@ from . import protocol as p
 from .a2a import routes as a2a_routes
 from .search import handle_search_result, routes as search_routes
 from .routines import handle_routine_result, reset_routine_store, routes as routine_routes
+from .demo import routes as demo_routes
 from .taskpage import routes as task_page_routes
 from .broker import get_broker
 from .config import get_config
@@ -542,6 +544,7 @@ routes = [
     *a2a_routes,
     *search_routes,
     *routine_routes,
+    *demo_routes,
     *task_page_routes,
     # The addresses from before the product was renamed FlowDesk: computers not yet updated still
     # connect to /aura/ws, and old bookmarks of the admin page are sent on.

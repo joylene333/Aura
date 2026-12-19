@@ -277,3 +277,68 @@ public class LiveRoutineHarness
             new Microsoft.Agents.AI.ChatClientAgent(newModel(), options);
     }
 }
+
+/// <summary>
+/// One real FlowDesk host that can do all three things the demo page (/flowdesk/demo/) offers, connected to a live
+/// FlowDesk server for FLOWDESK_LIVE_SECONDS: desktop tasks on a drawn ERP screen with a scripted model (it asks for
+/// approval before saving), web searches against local search pages, and web routines against a local legislation page
+/// (its address is written to FLOWDESK_LIVE_SITE_FILE). Needs FLOWDESK_BROWSER_TESTS=1 for the browser.
+/// </summary>
+public class LiveDemoHarness
+{
+    [LiveFact]
+    public async Task Serves_the_demo_page_from_a_live_server()
+    {
+        var seconds = int.TryParse(Environment.GetEnvironmentVariable("FLOWDESK_LIVE_SECONDS"), out var s) ? s : 0;
+        if (seconds <= 0 || Environment.GetEnvironmentVariable("FLOWDESK_DEMO_HARNESS") != "1"
+            || Environment.GetEnvironmentVariable("FLOWDESK_BROWSER_TESTS") != "1") return; // only when asked for
+
+        await using var searchSite = new FakeSearchSite();
+        await searchSite.StartAsync();
+        await using var legislation = new FakeLegislationSite();
+        await legislation.StartAsync();
+        if (Environment.GetEnvironmentVariable("FLOWDESK_LIVE_SITE_FILE") is { Length: > 0 } siteFile)
+            await File.WriteAllTextAsync(siteFile, legislation.Page);
+        var root = Path.Combine(Path.GetTempPath(), $"flowdesk-demo-{Guid.NewGuid():N}");
+        await using var browser = RealBrowserSearchTests.Browser(Path.Combine(root, "profile"));
+
+        var computer = new DrawnErpComputer();
+        var desktop = new EachTime(() => { computer.Reset(); return new ScriptedChatClient(
+            ScriptedChatClient.Call("click", new() { ["x"] = 200, ["y"] = 120 }, say: "Opening Customers > New."),
+            ScriptedChatClient.Call("click", new() { ["x"] = 400, ["y"] = 220 }),
+            ScriptedChatClient.Call("type_text", new() { ["text"] = "Ada Lovelace", ["x"] = 400, ["y"] = 220 }, say: "Filling in the name."),
+            ScriptedChatClient.Call("click", new() { ["x"] = 400, ["y"] = 300 }),
+            ScriptedChatClient.Call("type_text", new() { ["text"] = "ada@example.com", ["x"] = 400, ["y"] = 300 }, say: "Filling in the email."),
+            ScriptedChatClient.Call("ask_user", new() { ["question"] = "Save customer Ada Lovelace (ada@example.com)?", ["kind"] = "approval" }, say: "Everything is filled in."),
+            ScriptedChatClient.Call("press_keys", new() { ["keys"] = "ctrl+s" }, say: "Saving."),
+            ScriptedChatClient.Call("task_complete", new() { ["summary"] = "Saved customer Ada Lovelace (ada@example.com)." })); }, checker: true);
+        var writer = new EachTime(() => new ScriptedChatClient(
+            ScriptedChatClient.Say("The Eiffel Tower was built from 1887 to 1889 [1] and is 330 metres tall [2].")));
+        var learner = new EachTime(() => new ScriptedChatClient(ScriptedChatClient.Say("unused")));
+        var searcher = new WebSearcher(browser, writer, RealBrowserSearchTests.Options(searchSite.DuckDuckGo));
+        var routines = new WebRoutineRunner(browser, learner,
+            new WebRoutineOptions { DownloadFolder = Path.Combine(root, "downloads"), AllowLocalPages = true });
+
+        await using var host = new SocketAgentHost(new SocketAgentHostOptions
+        {
+            ServerUrl = Environment.GetEnvironmentVariable("FLOWDESK_LIVE_URL")!,
+            DeviceToken = Environment.GetEnvironmentVariable("FLOWDESK_LIVE_TOKEN")!,
+            MachineName = "DEMO-PC",
+        }, new ComputerUseAgent(computer, desktop, new NoAppsLauncher(),
+                new ComputerUseOptions { SettleDelay = TimeSpan.FromSeconds(1.5), ReportScreenshots = true }),
+            new NoAppsLauncher(), searcher: searcher, routines: routines);
+        await host.StartAsync();
+        await Task.Delay(TimeSpan.FromSeconds(seconds));
+        try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    private sealed class EachTime(Func<IChatClient> newModel, bool checker = false) : IAgentFactory
+    {
+        private readonly FakeAgentFactory _checker = new(new ScriptedChatClient());
+
+        public Microsoft.Agents.AI.AIAgent Create(LlmSettings llm, Microsoft.Agents.AI.ChatClientAgentOptions options) =>
+            checker && options.ChatOptions?.Tools is null or { Count: 0 }
+                ? _checker.Create(llm, options)
+                : new Microsoft.Agents.AI.ChatClientAgent(newModel(), options);
+    }
+}
