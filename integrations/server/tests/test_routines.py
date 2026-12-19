@@ -56,13 +56,26 @@ class RoutineFlowDesk(FakeFlowDesk):
     """A FlowDesk that runs web routines: answers routine.start with routine.result (after `delay` seconds)."""
 
     def __init__(self, *args, features=(p.FEATURE_WEB_SEARCH, p.FEATURE_WEB_ROUTINES), delay: float = 0.0,
-                 answer: bool = True, learned: dict | None = None, **kwargs):
+                 answer: bool = True, learned: dict | None = None, progress=(), prompt_result=None,
+                 answer_cancel: bool = True, **kwargs):
         super().__init__(*args, **kwargs)
         self.status = {"features": list(features), **self.status}
         self.delay, self.answer, self.learned = delay, answer, learned
+        self.progress, self.answer_cancel = list(progress), answer_cancel
+        self.prompt_result = prompt_result or (lambda run: {
+            "outcome": "succeeded", "message": "Learned it.", "learned": LEARNED, "modelCalls": 6,
+            "files": [{"name": "A.pdf", "url": "https://example.org/a.pdf", "status": "saved"}]})
         self.runs: list[dict] = []
+        self.cancelled: list[str] = []
 
     async def deliver(self, message: dict) -> None:
+        if message["type"] == p.ROUTINE_CANCEL:
+            self.received.append(message)
+            self.cancelled.append(message["runId"])
+            if self.answer_cancel:
+                await self.send({"type": p.ROUTINE_RESULT, "routineResult": {
+                    "runId": message["runId"], "outcome": "cancelled", "message": "The routine was stopped."}})
+            return
         if message["type"] != p.ROUTINE_START:
             await super().deliver(message)
             return
@@ -72,8 +85,14 @@ class RoutineFlowDesk(FakeFlowDesk):
             self._spawn(self._answer(message["routine"]))
 
     async def _answer(self, run: dict) -> None:
+        for line in self.progress:
+            await self.send({"type": p.ROUTINE_PROGRESS, "routineProgress": {"runId": run["runId"], "text": line}})
         await asyncio.sleep(self.delay)
-        if run.get("learn"):
+        if run["runId"] in self.cancelled:
+            return
+        if run.get("prompt"):
+            result = {"runId": run["runId"], **self.prompt_result(run)}
+        elif run.get("learn"):
             result = {"runId": run["runId"], "outcome": "succeeded", "message": "Learned the routine.",
                       "learned": self.learned or LEARNED, "modelCalls": 7, "duration": "00:01:05.0000000",
                       "log": ["open https://example.org/legislation", "choose Category: Excise Tax"]}
@@ -121,9 +140,24 @@ async def ask(key: str, text: str, streaming: bool = False, **data):
         replies = [r async for r in client.send_message(pb.SendMessageRequest(message=message))]
     finally:
         await client.close()
-    [reply] = replies
-    assert reply.HasField("message"), reply
-    return "\n".join(get_text_parts(reply.message.parts)), get_data_parts(reply.message.parts)[-1]
+    if len(replies) == 1 and replies[0].HasField("message"):
+        reply = replies[0]
+        return "\n".join(get_text_parts(reply.message.parts)), get_data_parts(reply.message.parts)[-1]
+    # A stream: the task, its working updates, the result artifact and the end.
+    assert replies[0].HasField("task"), replies[0]
+    [artifact] = [r.artifact_update.artifact for r in replies if r.HasField("artifact_update")]
+    assert replies[-1].HasField("status_update")
+    return "\n".join(get_text_parts(artifact.parts)), get_data_parts(artifact.parts)[-1]
+
+
+async def stream(key: str, text: str) -> list:
+    """Every event of a streamed request."""
+    client = await create_client(URL, client_config=ClientConfig(streaming=True, httpx_client=http(key)))
+    message = pb.Message(message_id="m-1", role=pb.Role.ROLE_USER, context_id="ctx-1", parts=[new_text_part(text)])
+    try:
+        return [r async for r in client.send_message(pb.SendMessageRequest(message=message))]
+    finally:
+        await client.close()
 
 
 # ---- rules ---------------------------------------------------------------------------------
@@ -182,7 +216,12 @@ def test_messages_name_the_routine_and_its_inputs(store):
     assert asked["routine"] is other and asked["inputs"] == {"month": "May"}
     asked = parse_request('Run "Nothing like it"', {}, routines)
     assert asked["routine"] is None and asked["asked"] == "Nothing like it"
-    assert parse_request("hello there", {}, routines) == {}
+    # Anything else is a request in plain words; a routine it names rides along for an older FlowDesk.
+    assert parse_request("hello there", {}, routines)["prompt"] == "hello there"
+    asked = parse_request("Open https://example.org/legislation and use Legislation PDFs for category = VAT", {}, routines)
+    assert asked["prompt"].startswith("Open https://") and asked["routine"] is item and asked["inputs"] == {"category": "VAT"}
+    assert parse_request("", {}, routines) == {}
+    assert parse_request("", {"prompt": " Get the PDFs "}, routines) == {"prompt": "Get the PDFs", "folder": None, "name": None}
     asked = parse_request("", {"routine": "legislation pdfs", "inputs": {"category": "VAT"}, "folder": "x"}, routines)
     assert asked == {"routine": item, "asked": "legislation pdfs", "inputs": {"category": "VAT"}, "folder": "x"}
     assert parse_request("Learn: open https://example.org and download the PDFs", {}, routines) == {
@@ -248,7 +287,8 @@ async def test_the_admin_page_tries_a_routine_on_a_computer_and_reads_how_it_wen
     assert last["outcome"] == "succeeded" and last["files"] == 3 and last["computer"] == "Front desk"
 
 
-async def test_a_learned_routine_waits_for_approval(store, broker):
+async def test_a_learned_routine_waits_for_approval_when_auto_save_is_off(store, broker, monkeypatch):
+    monkeypatch.setenv("FLOWDESK_ROUTINE_AUTO_SAVE", "false")
     device, key, flowdesk = await computer(store, broker)
     async with http(Authorization="Bearer admin-secret") as client:
         started = await client.post("/flowdesk/routines/learn", json={
@@ -355,8 +395,8 @@ async def test_a2a_runs_an_approved_routine_on_the_keys_computer(store, broker):
 async def test_a2a_says_what_it_can_run_when_the_message_names_nothing_it_knows(store, broker):
     _, key, flowdesk = await computer(store, broker)
     saved()
-    text, data = await ask(key, "Hello")
-    assert "Say which routine to run" in text and '"Legislation PDFs"' in text
+    text, data = await ask(key, "", nothing=True)
+    assert "Say what FlowDesk should do" in text and '"Legislation PDFs"' in text
     text, data = await ask(key, 'Run "Payroll export"')
     assert 'no web routine named "Payroll export"' in text and data["outcome"] == "failed"
     text, data = await ask(key, 'Run "Legislation PDFs" with category = ""')
@@ -364,11 +404,12 @@ async def test_a2a_says_what_it_can_run_when_the_message_names_nothing_it_knows(
     assert flowdesk.runs == []
 
 
-async def test_a2a_learns_a_routine_for_approval(store, broker):
+async def test_a2a_learns_a_routine_and_saves_it(store, broker):
     _, key, flowdesk = await computer(store, broker)
     text, data = await ask(key, "Learn: open https://example.org/legislation, choose Excise Tax, search and download the PDFs")
-    assert 'saved as "Excise list"' in text and "waits for approval" in text
-    assert data["learnedRoutineId"] and data["modelCalls"] == 7
+    assert 'saved as the routine "Excise list": next time FlowDesk runs them without the model' in text
+    assert data["learnedRoutineId"] and data["modelCalls"] == 7 and data["learnedRoutineApproved"] is True
+    assert routines_module.get_routine_store().get(data["learnedRoutineId"]).approved
     assert flowdesk.runs[0]["learn"].startswith("open https://example.org")
 
 
@@ -405,3 +446,160 @@ async def test_a_computer_that_disconnects_during_a_run_is_reported(store, broke
     result = await routines_module.wait_run(run_id)
     assert result["outcome"] == "failed" and "disconnected" in result["message"]
     assert get_device_store().get(device.id) is not None
+
+
+# ---- requests in plain words ---------------------------------------------------------------
+
+PROMPTS = (p.FEATURE_WEB_SEARCH, p.FEATURE_WEB_ROUTINES, p.FEATURE_WEB_ROUTINE_PROMPTS)
+
+
+def test_candidates_are_the_approved_routines_of_the_sites_a_request_names(store):
+    item = saved()
+    other = saved({**ROUTINE, "name": "Other site", "steps": [{"action": "open", "url": "https://www.other.example/x"}]})
+    saved({**ROUTINE, "name": "Pending"}, approved=False)
+    routines = routines_module.get_routine_store().list()
+    assert routines_module.candidates_for("Open https://example.org/legislation and get the PDFs", routines) == [item]
+    assert routines_module.candidates_for("go to https://other.example/page", routines) == [other]
+    assert routines_module.candidates_for("https://unknown.example/", routines) == []
+    assert set(r.name for r in routines_module.candidates_for("get the legislation PDFs", routines)) == {item.name, other.name}
+
+
+async def test_a_request_in_plain_words_goes_to_flowdesk_with_the_saved_routines_of_that_site(store, broker):
+    _, key, flowdesk = await computer(store, broker, features=PROMPTS, progress=["Checking the saved routines…", "4. Collect: 21 links"],
+                                      prompt_result=lambda run: {
+        "outcome": "succeeded", "message": '"Legislation PDFs" finished: 21 file(s) saved.', "used": "Legislation PDFs",
+        "usedInputs": {"category": "Excise Tax"}, "modelCalls": 1, "log": ["1. Open", "4. Collect"],
+        "files": [{"name": "Law-1.pdf", "url": "https://example.org/files/Law-1.pdf", "status": "saved"}]})
+    item = saved()
+    saved({**ROUTINE, "name": "Elsewhere", "steps": [{"action": "open", "url": "https://elsewhere.example/"}]})
+    prompt = "Open https://example.org/legislation, select the category Excise Tax, click search and download the PDF files"
+    text, data = await ask(key, prompt)
+    [run] = flowdesk.runs
+    assert run["prompt"] == prompt and run["llm"]["apiKey"] == "test-api-key"
+    assert [c["name"] for c in run["candidates"]] == ["Legislation PDFs"]  # only the routines of that site
+    assert data["outcome"] == "succeeded" and data["usedRoutine"] == "Legislation PDFs" and data["modelCalls"] == 1
+    assert 'Ran the saved routine "Legislation PDFs" with category = Excise Tax: 1 model call picked it, and its steps ran without the model.' in text
+    assert "What FlowDesk did:\n- 1. Open" in text
+    assert routines_module.get_routine_store().get(item.id).last_run["outcome"] == "succeeded"
+
+
+async def test_a_stream_shows_each_step_and_ends_completed(store, broker):
+    _, key, flowdesk = await computer(store, broker, features=PROMPTS, progress=["Opened https://example.org/legislation",
+                                                                                   "Chose \"Excise Tax\" in \"Category\""])
+    events = await stream(key, "Open https://example.org/legislation, choose Excise Tax and download the PDFs")
+    assert events[0].task.status.state == pb.TaskState.TASK_STATE_WORKING
+    working = [get_text_parts(e.status_update.status.message.parts)[0] for e in events[1:-1] if e.HasField("status_update")]
+    assert working == ["Opened https://example.org/legislation", "Chose \"Excise Tax\" in \"Category\""]
+    assert events[-1].status_update.status.state == pb.TaskState.TASK_STATE_COMPLETED
+    [artifact] = [e.artifact_update.artifact for e in events if e.HasField("artifact_update")]
+    data = get_data_parts(artifact.parts)[-1]
+    assert data["learnedRoutineName"] == "Excise list" and data["learnedRoutineApproved"] is True
+    assert routines_module.get_routine_store().find("Excise list").approved  # saved for next time
+    # The task can be read afterwards.
+    client = await create_client(URL, client_config=ClientConfig(httpx_client=http(key)))
+    try:
+        task = await client.get_task(pb.GetTaskRequest(id=events[0].task.id))
+    finally:
+        await client.close()
+    assert task.status.state == pb.TaskState.TASK_STATE_COMPLETED and task.artifacts[0].name == "result"
+
+
+async def test_a_learned_routine_that_replaces_a_failed_one_updates_it(store, broker):
+    item = saved()
+    _, key, _ = await computer(store, broker, features=PROMPTS, prompt_result=lambda run: {
+        "outcome": "succeeded", "message": "Done again.", "used": "Legislation PDFs", "replaces": True,
+        "learned": {**LEARNED, "name": "whatever the model called it"}, "modelCalls": 8})
+    text, data = await ask(key, "Open https://example.org/legislation and download the Excise Tax PDFs")
+    assert 'The routine "Legislation PDFs" now has these new steps.' in text
+    routines = routines_module.get_routine_store().list()
+    assert [r.name for r in routines] == ["Legislation PDFs"] and routines[0].id == item.id
+    assert routines[0].steps[2] == {"action": "click", "label": "Search"}  # the learned steps
+
+
+async def test_a_saved_routine_that_failed_and_could_not_be_learned_again_is_not_said_to_have_run(store, broker):
+    item = saved()
+    _, key, _ = await computer(store, broker, features=PROMPTS, prompt_result=lambda run: {
+        "outcome": "failed", "used": "Legislation PDFs", "usedInputs": {"category": "Excise Tax"}, "modelCalls": 7,
+        "message": 'The saved routine "Legislation PDFs" did not work this time (step 4), so FlowDesk did it again with the '
+                   "model. The model said it was done, but nothing was collected or downloaded."})
+    text, data = await ask(key, "Open https://example.org/legislation and download the Excise Tax PDFs")
+    assert data["outcome"] == "failed" and "did not work this time" in text and "Ran the saved routine" not in text
+    assert [r.id for r in routines_module.get_routine_store().list()] == [item.id]  # kept as it was
+
+
+async def test_a_run_that_found_nothing_keeps_no_routine(store, broker):
+    _, key, _ = await computer(store, broker, features=PROMPTS, prompt_result=lambda run: {
+        "outcome": "failed", "message": 'Step 4 could not be done: the list was not found on the page.', "failedStep": 4})
+    events = await stream(key, "Open https://example.org/legislation and download the PDFs")
+    assert events[-1].status_update.status.state == pb.TaskState.TASK_STATE_FAILED
+    assert "the list was not found" in get_text_parts(events[-1].status_update.status.message.parts)[0]
+    assert routines_module.get_routine_store().list() == []
+
+
+async def test_an_older_flowdesk_learns_a_request_in_plain_words(store, broker):
+    _, key, flowdesk = await computer(store, broker)  # no webRoutinePrompts
+    saved()
+    text, data = await ask(key, "Open https://example.org/legislation, choose Excise Tax and download the PDFs")
+    [run] = flowdesk.runs
+    assert run["learn"].startswith("Open https://example.org") and "prompt" not in run and "candidates" not in run
+    # A message naming a routine, with its inputs written out, still runs it there, as before.
+    await ask(key, "Please download with the Legislation PDFs routine, category = VAT")
+    assert flowdesk.runs[-1]["routine"]["name"] == "Legislation PDFs" and flowdesk.runs[-1]["inputs"] == {"category": "VAT"}
+
+
+async def test_stop_ends_the_running_routine(store, broker, monkeypatch):
+    monkeypatch.setattr(routines_module, "POLL_SECONDS", 0.05)
+    _, key, flowdesk = await computer(store, broker, features=PROMPTS, delay=30)
+    item = saved()
+    run_id = await routines_module.start_run(flowdesk.device.id, routine=item)
+    text, data = await ask(key, "stop")
+    assert "Stopping" in text and data["runId"] == run_id and flowdesk.cancelled == [run_id]
+    result = await routines_module.wait_run(run_id)
+    assert result["outcome"] == "cancelled"
+    text, _ = await ask(key, "stop")
+    assert "not running a web routine" in text
+
+
+async def test_cancel_task_stops_a_streamed_run(store, broker, monkeypatch):
+    monkeypatch.setattr(routines_module, "POLL_SECONDS", 0.05)
+    _, key, flowdesk = await computer(store, broker, features=PROMPTS, delay=30)
+    run_id = await routines_module.start_run(flowdesk.device.id, prompt="Open https://example.org/ and get the PDFs")
+    client = await create_client(URL, client_config=ClientConfig(httpx_client=http(key)))
+    try:
+        task = await client.cancel_task(pb.CancelTaskRequest(id=run_id))
+        assert task.status.state == pb.TaskState.TASK_STATE_CANCELED and flowdesk.cancelled == [run_id]
+        with pytest.raises(Exception):
+            await client.cancel_task(pb.CancelTaskRequest(id=run_id))  # it has ended
+        _, other_key = store.create_a2a_key(store.pair("Other")[0].id)
+    finally:
+        await client.close()
+    other = await create_client(URL, client_config=ClientConfig(httpx_client=http(other_key)))
+    try:
+        with pytest.raises(Exception):
+            await other.get_task(pb.GetTaskRequest(id=run_id))  # another computer's key does not reach it
+    finally:
+        await other.close()
+
+
+async def test_progress_from_another_computer_is_ignored(store, broker):
+    device, _, flowdesk = await computer(store, broker, answer=False)
+    other, _ = store.pair("Other")
+    run_id = await routines_module.start_run(device.id, routine=saved())
+    await FakeFlowDesk(broker, other).send({"type": p.ROUTINE_PROGRESS, "routineProgress": {"runId": run_id, "text": "fake"}})
+    await flowdesk.send({"type": p.ROUTINE_PROGRESS, "routineProgress": {"runId": run_id, "text": "1. Open"}})
+    state = await routines_module.check_run(run_id)
+    assert state == {"state": "running", "progress": ["1. Open"]}
+
+
+async def test_a_blocking_caller_hears_it_is_still_going_and_gets_the_result_next_time(store, broker, monkeypatch):
+    monkeypatch.setattr(routines_module, "POLL_SECONDS", 0.05)
+    monkeypatch.setenv("FLOWDESK_A2A_WAIT_SECONDS", "1")
+    _, key, flowdesk = await computer(store, broker, features=PROMPTS, delay=1.5, progress=["Opened https://example.org/"])
+    text, data = await ask(key, "Open https://example.org/ and download the PDFs")
+    assert text.startswith("FlowDesk is still working on it. Its latest steps:\n- Opened https://example.org/")
+    assert data["state"] == "working"
+    text, data = await ask(key, "status")
+    assert data["outcome"] == "succeeded" and text.startswith("Learned it.") and len(flowdesk.runs) == 1
+    # Delivered: the next message is a new request.
+    await ask(key, "Open https://example.org/ and download the PDFs")
+    assert len(flowdesk.runs) == 2

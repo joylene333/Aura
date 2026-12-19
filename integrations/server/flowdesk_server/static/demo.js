@@ -12,6 +12,10 @@ const EXAMPLES = {
     'Open the Calculator, work out 1234 × 56, and tell me the result.',
     'Open Excel, type Month and Sales in A1 and B1, January to March in A2:A4 with sales 1200, 1500 and 1800, and put =SUM(B2:B4) in B5.',
   ],
+  routine: [
+    'Open https://tax.gov.ae/en/Legislation.aspx, select the category as Corporate Tax, click Search and download the PDF files.',
+    'Open https://tax.gov.ae/en/Legislation.aspx, select the category as Excise Tax, click Search and download the PDF files.',
+  ],
   search: [
     'What is the latest stable version of Python, and when was it released?',
     'Who won the most recent Nobel Prize in Physics, and for what?',
@@ -21,7 +25,7 @@ const EXAMPLES = {
 const INTRO = {
   desktop: ['What should FlowDesk do?', 'FlowDesk works on the computer like a person: it opens applications, types, clicks and checks its work. You see every step here, and it asks before it saves or submits.'],
   search: ['What should FlowDesk look up?', 'FlowDesk searches the web in its own browser on the computer, reads the top pages, and answers with numbered sources.'],
-  routine: ['Which routine should FlowDesk run?', 'A web routine repeats a website task, such as downloading every PDF of a category, in the computer\'s browser without any model.'],
+  routine: ['What should FlowDesk do on a website?', 'Say it in plain words, with the web address. FlowDesk does it in its own browser on the computer and saves the files there. The first time, it works it out with the model and keeps the steps; after that, the same kind of request runs those steps without the model.'],
 };
 
 let key = sessionStorage.getItem(KEY) || '';
@@ -189,8 +193,7 @@ function showComputer() {
   const banner = !online ? `FlowDesk on ${computer.name} is not connected. Start FlowDesk on that computer (it runs in the system tray) and check it is paired with this server.`
     : mode === 'search' && !features.includes('webSearch') ? `FlowDesk on ${computer.name} is a version without web search. Update FlowDesk on that computer.`
       : mode === 'routine' && !features.includes('webRoutines') ? `FlowDesk on ${computer.name} is a version without web routines. Update FlowDesk on that computer.`
-        : mode === 'routine' && !computer.routines.length ? 'No web routine is approved yet. Learn or add one on the admin page (Web routines), and approve it.'
-          : '';
+        : '';
   $('banner').textContent = banner;
   $('banner').classList.toggle('hidden', !banner);
   $('send').disabled = $('routineRun').disabled = busy || !!banner;
@@ -243,11 +246,12 @@ $('newChat').onclick = () => { if (busy) return; contextId = uuid(); $('timeline
 function setMode(next) {
   mode = next;
   for (const b of document.querySelectorAll('.modes button')) b.setAttribute('aria-selected', String(b.dataset.mode === mode));
-  $('textComposer').classList.toggle('hidden', mode === 'routine');
-  $('routineComposer').classList.toggle('hidden', mode !== 'routine');
-  $('prompt').placeholder = mode === 'search' ? 'Ask a question…' : 'Tell FlowDesk what to do…';
+  $('savedRoutines').classList.toggle('hidden', mode !== 'routine' || !((computer && computer.routines) || []).length);
+  $('prompt').placeholder = mode === 'search' ? 'Ask a question…' : mode === 'routine' ? 'Open https://…, choose …, click Search and download the PDF files'
+    : 'Tell FlowDesk what to do…';
   $('hint').textContent = mode === 'search' ? 'Ctrl+Enter to send. The answer cites the pages FlowDesk read.'
-    : 'Ctrl+Enter to send. FlowDesk asks here before it saves or submits anything.';
+    : mode === 'routine' ? 'Ctrl+Enter to send. Files are saved on the computer, in the folder set in FlowDesk.'
+      : 'Ctrl+Enter to send. FlowDesk asks here before it saves or submits anything.';
   const empty = $('timeline').querySelector('.empty');
   if (empty || !$('timeline').children.length) showEmpty();
   if (computer) showComputer();
@@ -261,7 +265,7 @@ function showEmpty() {
   for (const sample of EXAMPLES[mode] || []) {
     examples.append(el('button', { type: 'button', text: sample, onclick: () => { $('prompt').value = sample; grow(); $('prompt').focus(); } }));
   }
-  $('timeline').append(el('div', { class: 'empty' }, el('h2', { text: title }), el('p', { text }), mode === 'routine' ? null : examples));
+  $('timeline').append(el('div', { class: 'empty' }, el('h2', { text: title }), el('p', { text }), examples));
 }
 
 function clearEmpty() { const e = $('timeline').querySelector('.empty'); if (e) e.remove(); }
@@ -484,6 +488,45 @@ async function webSearch(text) {
 
 // ---- a web routine -----------------------------------------------------------------------------
 
+// How a routine ended: what was saved, where, and the steps.
+function routineResult(c, d, text, title) {
+  const ok = d.outcome === 'succeeded';
+  c.done(ok ? 'Done' : d.outcome === 'cancelled' ? 'Stopped' : 'Failed', ok ? 'ok' : d.outcome === 'cancelled' ? 'wait' : 'bad');
+  c.title(title);
+  c.body.append(el('div', { class: 'summary', text: d.message || text }));
+  const files = d.files || [];
+  const count = s => files.filter(f => f.status === s).length;
+  if (files.length || d.modelCalls !== undefined) {
+    c.body.append(el('div', { class: 'stats' },
+      el('div', { class: 'stat' }, el('b', { text: String(count('saved')) }), el('small', { text: 'files saved' })),
+      el('div', { class: 'stat' }, el('b', { text: String(count('alreadyThere')) }), el('small', { text: 'already there' })),
+      el('div', { class: 'stat' }, el('b', { text: String(count('failed')) }), el('small', { text: 'failed' })),
+      el('div', { class: 'stat' }, el('b', { text: String(d.modelCalls ?? 0) }), el('small', { text: 'model calls' })),
+      el('div', { class: 'stat' }, el('b', { text: d.durationSeconds !== undefined ? seconds(d.durationSeconds * 1000) : '—' }), el('small', { text: 'on the computer' }))));
+  }
+  if (d.folder) c.body.append(el('div', { class: 'meta' }, el('span', {}, 'Saved in ', el('b', { text: d.folder }))));
+  if (files.length) {
+    const table = el('table', { class: 'files' });
+    for (const f of files) {
+      const status = f.status === 'saved' ? ['Saved', 'ok'] : f.status === 'alreadyThere' ? ['Already there', 'info'] : ['Failed', 'bad'];
+      table.append(el('tr', {}, el('td', { text: f.name }), el('td', {}, el('span', { class: 'badge ' + status[1], text: status[0] })),
+        el('td', { text: f.error || (f.bytes ? `${Math.max(1, Math.round(f.bytes / 1024))} KB` : '') })));
+    }
+    c.body.append(el('div', { class: 'table-wrap', style: 'margin-top:10px' }, table));
+  }
+  if ((d.log || []).length) {
+    const ol = el('ol');
+    for (const line of d.log) ol.append(el('li', { text: line.replace(/^\d+\.\s*/, '') }));
+    c.body.append(el('details', {}, el('summary', { text: 'Steps' }), ol));
+  }
+  if (d.usedRoutine || d.learnedRoutineName) {
+    const meta = el('div', { class: 'meta' });
+    if (d.learnedRoutineName) meta.append(el('span', {}, d.learnedRoutineApproved ? 'Steps kept as ' : 'Steps saved for approval as ', el('b', { text: d.learnedRoutineName })));
+    else meta.append(el('span', {}, d.outcome === 'succeeded' ? 'Ran the saved routine ' : 'Tried the saved routine ', el('b', { text: d.usedRoutine })));
+    c.body.append(meta);
+  }
+}
+
 function fillRoutines() {
   const select = $('routineName');
   const chosen = select.value;
@@ -491,6 +534,7 @@ function fillRoutines() {
   for (const r of (computer && computer.routines) || []) select.append(el('option', { value: r.name, text: r.name }));
   if ([...select.options].some(o => o.value === chosen)) select.value = chosen;
   showRoutine();
+  $('savedRoutines').classList.toggle('hidden', mode !== 'routine' || !select.options.length);
 }
 
 function showRoutine() {
@@ -524,36 +568,7 @@ $('routineRun').onclick = async () => {
     const data = { routine: name, inputs };
     if (folder.trim()) data.folder = folder.trim();
     const reply = await rpc(AGENTS.routine, 'message/send', { message: message('', data) });
-    const d = dataOf(reply.parts);
-    const ok = d.outcome === 'succeeded';
-    c.done(ok ? 'Done' : 'Failed', ok ? 'ok' : 'bad');
-    c.title(`"${name}" on ${computer.name}`);
-    c.body.append(el('div', { class: 'summary', text: d.message || textOf(reply.parts) }));
-    const files = d.files || [];
-    const count = s => files.filter(f => f.status === s).length;
-    if (files.length || d.modelCalls !== undefined) {
-      c.body.append(el('div', { class: 'stats' },
-        el('div', { class: 'stat' }, el('b', { text: String(count('saved')) }), el('small', { text: 'files saved' })),
-        el('div', { class: 'stat' }, el('b', { text: String(count('alreadyThere')) }), el('small', { text: 'already there' })),
-        el('div', { class: 'stat' }, el('b', { text: String(count('failed')) }), el('small', { text: 'failed' })),
-        el('div', { class: 'stat' }, el('b', { text: String(d.modelCalls ?? 0) }), el('small', { text: 'model calls' })),
-        el('div', { class: 'stat' }, el('b', { text: d.durationSeconds !== undefined ? seconds(d.durationSeconds * 1000) : '—' }), el('small', { text: 'on the computer' }))));
-    }
-    if (d.folder) c.body.append(el('div', { class: 'meta' }, el('span', {}, 'Saved in ', el('b', { text: d.folder }))));
-    if (files.length) {
-      const table = el('table', { class: 'files' });
-      for (const f of files) {
-        const status = f.status === 'saved' ? ['Saved', 'ok'] : f.status === 'alreadyThere' ? ['Already there', 'info'] : ['Failed', 'bad'];
-        table.append(el('tr', {}, el('td', { text: f.name }), el('td', {}, el('span', { class: 'badge ' + status[1], text: status[0] })),
-          el('td', { text: f.error || (f.bytes ? `${Math.max(1, Math.round(f.bytes / 1024))} KB` : '') })));
-      }
-      c.body.append(el('div', { class: 'table-wrap', style: 'margin-top:10px' }, table));
-    }
-    if ((d.log || []).length) {
-      const ol = el('ol');
-      for (const line of d.log) ol.append(el('li', { text: line.replace(/^\d+\.\s*/, '') }));
-      c.body.append(el('details', {}, el('summary', { text: 'Steps' }), ol));
-    }
+    routineResult(c, dataOf(reply.parts), textOf(reply.parts), `"${name}" on ${computer.name}`);
   } catch (e) {
     c.done('Failed', 'bad');
     c.body.append(el('div', { class: 'msg bad', text: e.message }));
@@ -563,6 +578,53 @@ $('routineRun').onclick = async () => {
   }
 };
 
+
+// Web work in plain words, as an A2A Agent in Langflow sends it: the steps stream in, and Stop ends it.
+function webWork(text) {
+  you(text);
+  setBusy(true);
+  const c = card(`FlowDesk is working on ${computer.name}`);
+  const steps = el('ol', { class: 'steps' });
+  const live = el('div', { class: 'actions' });
+  const stop = el('button', { class: 'danger small', text: 'Stop' });
+  live.append(stop);
+  c.body.append(steps, live);
+  const run = { id: null, ended: false, result: null };
+  const step = (line, cls) => { steps.append(el('li', { class: cls, text: line })); steps.scrollTop = steps.scrollHeight; scrollDown(); };
+  const end = (d, words) => {
+    if (run.ended) return;
+    run.ended = true;
+    live.remove();
+    if (!steps.children.length) steps.remove();
+    routineResult(c, d, words, `FlowDesk on ${computer.name}`);
+    scrollDown();
+  };
+  const onEvent = ev => {
+    if (!ev) return;
+    if (ev.kind === 'message') { end(dataOf(ev.parts), textOf(ev.parts)); return; }  // answered at once (offline, busy…)
+    if (ev.kind === 'task') { run.id = ev.id; return; }
+    if (ev.kind === 'artifact-update') { run.result = dataOf(ev.artifact && ev.artifact.parts); return; }
+    if (ev.kind === 'status-update') {
+      const msg = ev.status && ev.status.message;
+      if (['completed', 'failed', 'canceled'].includes(ev.status.state)) end(run.result || { outcome: 'failed' }, textOf(msg && msg.parts));
+      else if (msg) step(textOf(msg.parts), /^(Using the saved|No saved routine|FlowDesk does|Checking the saved|The saved routine)/.test(textOf(msg.parts)) ? 'note' : undefined);
+    }
+  };
+  stop.onclick = async () => {
+    if (!run.id) return;
+    stop.disabled = true;
+    step('Stopping…', 'note');
+    try { await rpc(AGENTS.routine, 'tasks/cancel', { id: run.id }); }
+    catch (e) { step(`Could not stop it: ${e.message}`, 'warn'); stop.disabled = false; }
+  };
+  rpcStream(AGENTS.routine, 'message/stream', { message: message(text) }, onEvent)
+    .catch(e => { if (!run.ended) { run.ended = true; live.remove(); c.done('Failed', 'bad'); c.body.append(el('div', { class: 'msg bad', text: e.message })); } })
+    .finally(() => {
+      if (!run.ended) end({ outcome: 'failed' }, 'The connection to the server ended before FlowDesk did.');
+      setBusy(false);
+    });
+}
+
 // ---- sending -----------------------------------------------------------------------------------
 
 $('send').onclick = () => {
@@ -571,6 +633,7 @@ $('send').onclick = () => {
   $('prompt').value = '';
   grow();
   if (mode === 'search') webSearch(text);
+  else if (mode === 'routine') webWork(text);
   else desktopTask(text);
 };
 

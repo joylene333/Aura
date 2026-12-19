@@ -732,14 +732,30 @@ A2A key, with its own card that lists the approved routines and their inputs.
   it uses is recorded as a step, with stable selectors chosen by FlowDesk's own script, and each value it chose
   becomes an input with that value as its default. A learning run usually makes 6 to 15 model calls, and stops after 30
   actions or 20 minutes.
-* **Approval.** A learned routine is saved on the server as **pending**: its steps came from web pages, which are
-  data, not instructions, so a person reads them on the admin page (steps in words) and approves it. Only approved
-  routines run from A2A; the admin page can try a pending one first. Routines never type into password fields, and
-  local or private addresses (localhost, 10.x, 192.168.x) are refused on the computer.
+* **A request in plain words** (`routine.start` with `prompt`) is how agents use routines, as they use desktop tasks:
+  *"Open https://…, choose Excise Tax, click Search and download the PDFs"*. The server sends the approved routines
+  whose first address is on the site the request names (all of them when it names none; at most 15) as candidates.
+  FlowDesk asks the model once (`WebRoutineRunner.MatchInstructions`, JSON only) which candidate does the job and with
+  which inputs, checks the answer against the candidates, and replays it. With no match it learns: the model does the
+  request, the files are downloaded in that run, and the steps come back. When the replay fails (the site changed), it
+  learns again, and the new steps replace the routine's (`Replaces`).
+* **Only what worked is kept.** A `collect` that gives nothing fails its step with why (the list was not found, or
+  none of its rows shows the value), instead of a run that "finished" with 0 files. While learning, such a collect is
+  not recorded and the model is told; and a learning run that collected or downloaded nothing returns no steps.
+* **Saving.** The server keeps learned steps as an approved routine at once (`FLOWDESK_ROUTINE_AUTO_SAVE`, default on):
+  whoever holds the computer's A2A key can already give it any desktop task, and only runs that did the job are kept.
+  With it off, they are saved as **pending** for a person to read (steps in words) and approve; pending routines are
+  not used. Routines never type into password fields, and local or private addresses (localhost, 10.x, 192.168.x) are
+  refused on the computer.
+* **Progress and Stop.** FlowDesk sends a `routine.progress` line for each step (`webRoutinePrompts` in its
+  `features`), and stops a run on `routine.cancel`. A streaming A2A client gets them as `working` updates of a task
+  whose id is the run's; CancelTask, the word `stop`, or the caller hanging up stops the run. A blocking caller
+  (Langflow) gets the result, or "still working" with the latest steps before its own time limit.
 * **Its own lane**, like web search: the server sends `routine.start` and waits for `routine.result` (FlowDesk lists
   `webRoutines` in its `features`). It runs beside desktop tasks without touching them; at most 2 routines run at
   once on a computer, each for at most 30 minutes. The result has the folder, each file (saved, already there or
-  failed, with why), the links found, a line per step, and how many model calls it made (0 for a run).
+  failed, with why), the links found, a line per step, the routine used and its inputs, and how many model calls it
+  made (0 for a run by name, 1 for a request a saved routine did).
 
 ```mermaid
 sequenceDiagram
@@ -747,14 +763,16 @@ sequenceDiagram
     participant G as FlowDesk server (/flowdesk/a2a/routines)
     participant A as FlowDesk (PC)
     participant B as Edge/Chrome (hidden)
-    L->>G: Run "Tax legislation" with category = Excise Tax (x-api-key)
-    G->>G: the approved routine, its inputs
-    G->>A: routine.start (steps, inputs)
+    L->>G: Open https://…, choose Excise Tax, Search, download the PDFs (x-api-key)
+    G->>G: the approved routines of that site
+    G->>A: routine.start (prompt, candidates)
+    A->>A: one model call: "Tax legislation", category = Excise Tax
     A->>B: open, choose, click Search
+    A-->>G: routine.progress (each step)
     A->>B: collect: rows on page 1, 2, 3
     A->>B: fetch each PDF (the site's cookies)
     A->>A: saved in Downloads/FlowDesk/Tax legislation
-    A->>G: routine.result (files, log, 0 model calls)
+    A->>G: routine.result (files, log, 1 model call)
     G-->>L: Message: 21 files saved in ... + data
 ```
 

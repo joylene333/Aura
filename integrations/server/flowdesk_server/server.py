@@ -22,7 +22,8 @@ Routes
 - GET  /flowdesk/a2a/search/.well-known/agent-card.json  The web search agent's card
 - POST /flowdesk/a2a/search                A web search on that computer (A2A, same key): see search.py
 - GET  /flowdesk/a2a/routines/.well-known/agent-card.json  The web routines agent's card
-- POST /flowdesk/a2a/routines              Run a saved web routine on that computer (A2A, same key): see routines.py
+- POST /flowdesk/a2a/routines              Web work on that computer in plain words, or a saved web routine by name
+                                           (A2A, same key): see routines.py
 - PUT /flowdesk/devices/{id}/applications  Names people use for its applications, or program paths (same)
 - GET/PUT/DELETE /flowdesk/llm             The model FlowDesk uses, never the key (admin token)
 - GET/PUT/DELETE /flowdesk/llm/vision      The optional vision model, for hard looks, never the key (admin token)
@@ -55,7 +56,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from . import protocol as p
 from .a2a import routes as a2a_routes
 from .search import handle_search_result, routes as search_routes
-from .routines import handle_routine_result, reset_routine_store, routes as routine_routes
+from .routines import handle_routine_progress, handle_routine_result, reset_routine_store, routes as routine_routes
 from .demo import routes as demo_routes
 from .taskpage import routes as task_page_routes
 from .broker import get_broker
@@ -166,6 +167,9 @@ async def handle_device_message(device: Device, machine: str, message: dict) -> 
 
     if kind == p.ROUTINE_RESULT:
         await handle_routine_result(device, message)
+        return
+    if kind == p.ROUTINE_PROGRESS:
+        await handle_routine_progress(device, message)
         return
 
     payload_key = {p.PROGRESS: "progress", p.INPUT_REQUEST: "request", p.RESULT: "result"}.get(kind)

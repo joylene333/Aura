@@ -12,11 +12,17 @@ namespace FlowDesk.Agent.Routines;
 /// </summary>
 internal sealed class WebRoutinePlayer(IRoutineBrowser browser, WebRoutineOptions options, ILogger logger)
 {
-    public async Task<WebRoutineResult> RunAsync(WebRoutineRequest request, CancellationToken cancellationToken)
+    /// <param name="progress">Called with each step's line as it is done, and with each page of a list.</param>
+    public async Task<WebRoutineResult> RunAsync(WebRoutineRequest request, CancellationToken cancellationToken, Action<string>? progress = null)
     {
         var timer = Stopwatch.StartNew();
         var routine = request.Routine!;
         var log = new List<string>();
+        void Note(string line)
+        {
+            log.Add(line);
+            progress?.Invoke(line);
+        }
         WebRoutineResult Finish(WebRoutineOutcome outcome, string message, string? folder = null, List<WebRoutineFile>? files = null,
             List<CollectedLink>? links = null, int? failedStep = null) => new()
         {
@@ -80,7 +86,12 @@ internal sealed class WebRoutinePlayer(IRoutineBrowser browser, WebRoutineOption
                         break;
                     case WebRoutineActions.Collect:
                         var result = await page.CollectAsync(s.Target!, s.Links, Value(s.Where), s.FileTypes ?? [], s.AllPages ?? true,
-                            s.MaxPages ?? options.MaxPages, text => logger.LogInformation("{Text}", text), cancellationToken);
+                            s.MaxPages ?? options.MaxPages, text =>
+                            {
+                                logger.LogInformation("{Text}", text);
+                                progress?.Invoke(text);
+                            }, cancellationToken);
+                        if (EmptyList(result, Value(s.Where), s.FileTypes ?? [], options) is { } empty) throw new RoutineStepException(empty);
                         foreach (var link in result.Links.Where(l => collected.All(c => c.Url != l.Url))) collected.Add(link);
                         line += $": {result.Links.Count} links from {result.Rows} rows on {result.Pages} page(s)" +
                                 (result.Skipped > 0 ? $", {result.Skipped} rows of other kinds left out" : "");
@@ -95,12 +106,12 @@ internal sealed class WebRoutinePlayer(IRoutineBrowser browser, WebRoutineOption
                                 $"{got.Count(f => f.Status == WebRoutineFileStatus.Failed)} failed";
                         break;
                 }
-                log.Add(line);
+                Note(line);
             }
         }
         catch (RoutineStepException ex)
         {
-            log.Add($"{step}. Failed: {ex.Message}");
+            Note($"{step}. Failed: {ex.Message}");
             return Finish(WebRoutineOutcome.Failed, $"Step {step} of \"{routine.Name}\" could not be done: {ex.Message}",
                 files.Count > 0 ? folder : null, files, collected, step);
         }
@@ -112,12 +123,29 @@ internal sealed class WebRoutinePlayer(IRoutineBrowser browser, WebRoutineOption
         {
             logger.LogWarning(ex, "Routine {Routine} failed at step {Step}", routine.Name, step);
             var why = ex.Message.Split('\n')[0];
-            log.Add($"{step}. Failed: {why}");
+            Note($"{step}. Failed: {why}");
             return Finish(WebRoutineOutcome.Failed, step == 0 ? $"\"{routine.Name}\" could not start: {why}" : $"Step {step} of \"{routine.Name}\" failed: {why}",
                 files.Count > 0 ? folder : null, files, collected, step);
         }
 
         return Finish(WebRoutineOutcome.Succeeded, Summary(routine.Name, files, collected, folder, notes), files.Count > 0 ? folder : null, files, collected);
+    }
+
+    /// <summary>
+    /// Why a list gave nothing, or null when it gave links. A routine that collects nothing is not a success: the site
+    /// may have changed, or the steps point at the wrong part of the page, and "Done, 0 files" would hide that.
+    /// </summary>
+    internal static string? EmptyList(CollectResult result, string? where, IReadOnlyCollection<string> fileTypes, WebRoutineOptions options)
+    {
+        if (result.Links.Count > 0) return null;
+        if (result.Rows == 0 && result.Skipped == 0)
+            return $"the list was not found on the page (nothing matched its rows after waiting {options.StepTimeout.TotalSeconds:0} s). " +
+                   "The site may have changed, or the routine points at the wrong part of the page.";
+        if (result.Rows == 0)
+            return $"the list had {result.Skipped} row(s), but none showing \"{where}\" on {result.Pages} page(s).";
+        var kinds = fileTypes.Count > 0 ? string.Join("/", fileTypes) + " " : "";
+        return $"{result.Rows} row(s) of the list" + (string.IsNullOrWhiteSpace(where) ? "" : $" showing \"{where}\"") +
+               $" had no {kinds}links.";
     }
 
     internal static string Summary(string name, IReadOnlyList<WebRoutineFile> files, IReadOnlyList<CollectedLink> links, string folder, IReadOnlyList<string> notes)

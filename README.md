@@ -267,29 +267,31 @@ read, with numbered sources and their links.
 Any A2A client can use it: `http://<server>:2024/flowdesk/a2a/search`, with the computer's A2A key. See
 [integrations/server](integrations/server/README.md#web-search).
 
-### 7. Web routines: repeat a website task without a model
+### 7. Web routines: website tasks, without a model after the first time
 
 Some web tasks are the same few steps every time: open a page, choose a category, click Search, download every PDF
-in the list from all its pages. FlowDesk can learn such a task once and then repeat it **without any model call**,
-on any website, in its own hidden Edge or Chrome on the paired computer.
+in the list from all its pages. FlowDesk does them in its own hidden Edge or Chrome on the paired computer, and
+remembers how, so the next time it needs **no model call**, on any website.
 
-1. On the admin page, in **Web routines**, choose the computer, write what to do and on which address, for example
-   *"Open https://tax.gov.ae/en/Legislation.aspx, choose Corporate Tax as the category, click Search and download
-   every PDF in the list"*, and press **Learn the routine**. FlowDesk does it once with the model and saves the steps.
-   The category it chose becomes an input, so the same routine works for every category.
-2. Read the steps (shown in words), press **Try** to run it with another category, then **Approve** it. A learned
-   routine cannot run before a person approves it.
-3. In Langflow or Robility Flow, add an **A2A Agent** component in **Tool mode** with **Agent URL**
-   `http://<server>:2024/flowdesk/a2a/routines`, the computer's A2A key, and a **Timeout** of 600 or more. Then ask
-   the agent: *Run "UAE tax legislation" with category = Excise Tax*. The agent's one model call picks the routine and
-   its inputs; FlowDesk does the rest without the model and answers with the folder and every file saved.
+1. In Langflow or Robility Flow, add an **A2A Agent** component with **Agent URL**
+   `http://<server>:2024/flowdesk/a2a/routines`, the computer's A2A key, and a **Timeout** of 900, as for desktop
+   tasks.
+2. In the playground, say what to do, for example: *Open https://tax.gov.ae/en/Legislation.aspx, select the category
+   as Corporate Tax, click Search and download the PDF files.*
+3. The first time, FlowDesk does it with the model and downloads the files. The steps that worked are kept as a
+   **routine**; the category it chose becomes an input.
+4. The next request for that site (*…select the category as Excise Tax…*) runs the routine's steps **without the
+   model**: one small model call picks the routine and its inputs. If the site has changed and the routine no
+   longer works, FlowDesk does it with the model again and keeps the new steps.
 
 * The files go into **Folder for web routine downloads** in FlowDesk's window on that computer (default
   `Downloads/FlowDesk`), in a folder named after the routine. A file already there is not downloaded again.
+* A run that finds nothing fails at its step with the reason ("the list was not found on the page"), and its steps
+  are never kept. The admin page's **Web routines** section shows the routines, with their steps in words, to try,
+  edit or delete. `FLOWDESK_ROUTINE_AUTO_SAVE=false` makes new routines wait for approval there.
 * A routine is a list of steps from a fixed set (open, fill, choose, click, wait, collect links, download), never
-  code. You can also write one as JSON on the admin page.
-* Routines never type passwords, and do not open addresses on the computer's own network. Pages behind a sign-in or a
-  captcha are not for routines: use a desktop task.
+  code. Routines never type passwords, and do not open addresses on the computer's own network. Pages behind a
+  sign-in or a captcha are not for routines: use a desktop task.
 
 See [integrations/server](integrations/server/README.md#web-routines) and
 [How FlowDesk works](docs/ARCHITECTURE.md#web-routines).

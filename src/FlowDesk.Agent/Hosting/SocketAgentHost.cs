@@ -290,6 +290,13 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
                 // Its own lane too: a routine uses FlowDesk's hidden browser, not the screen.
                 _ = Task.Run(() => RunRoutineAsync(frame.Routine));
                 break;
+            case AgentSocketProtocol.MessageTypes.RoutineCancel when frame.RunId is not null:
+                if (_routineRuns.TryGetValue(frame.RunId, out var run))
+                {
+                    _logger.LogInformation("The server stopped web routine {RunId}", frame.RunId);
+                    run.Cancel();
+                }
+                break;
             case AgentSocketProtocol.MessageTypes.Reply when frame.Reply is not null:
                 if (_pending.TryGetValue(frame.Reply.RequestId, out var pending) && pending.Request.TaskId == frame.Reply.TaskId)
                 {
@@ -468,9 +475,13 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
         Enqueue(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.SearchResult, SearchResult = result });
     }
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> _routineRuns = new();
+
     private async Task RunRoutineAsync(WebRoutineRequest request)
     {
         WebRoutineResult result;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _routineRuns[request.RunId] = stop;
         if (_routines is null)
         {
             result = new WebRoutineResult
@@ -482,11 +493,20 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
         {
             try
             {
-                result = await _routines.RunAsync(request, _lifetime.Token);
+                result = await _routines.RunAsync(request, stop.Token, line => Enqueue(new SocketMessage
+                {
+                    Type = AgentSocketProtocol.MessageTypes.RoutineProgress,
+                    RoutineProgress = new WebRoutineProgress { RunId = request.RunId, Text = line.Length > 1000 ? line[..1000] + "…" : line },
+                }));
+            }
+            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+            {
+                _routineRuns.TryRemove(request.RunId, out _);
+                return; // FlowDesk is closing
             }
             catch (OperationCanceledException)
             {
-                return; // FlowDesk is closing
+                result = new WebRoutineResult { RunId = request.RunId, Outcome = WebRoutineOutcome.Cancelled, Message = "The routine was stopped." };
             }
             catch (Exception ex)
             {
@@ -494,6 +514,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
                 result = new WebRoutineResult { RunId = request.RunId, Outcome = WebRoutineOutcome.Failed, Message = $"The routine failed: {ex.Message}" };
             }
         }
+        _routineRuns.TryRemove(request.RunId, out _);
         Enqueue(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.RoutineResult, RoutineResult = result });
     }
 
@@ -514,7 +535,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
             OnlyListedApplications = _launcher.OnlyListed,
             Platform = OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : "other",
             Features = [.. _searcher is null ? Array.Empty<string>() : [AgentSocketProtocol.Features.WebSearch],
-                        .. _routines is null ? Array.Empty<string>() : [AgentSocketProtocol.Features.WebRoutines]],
+                        .. _routines is null ? Array.Empty<string>() : [AgentSocketProtocol.Features.WebRoutines, AgentSocketProtocol.Features.WebRoutinePrompts]],
         };
     }
 

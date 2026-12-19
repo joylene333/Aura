@@ -33,6 +33,7 @@ public static class AgentSocketProtocol
         public const string Result = "task.result";
         public const string SearchResult = "search.result";
         public const string RoutineResult = "routine.result";
+        public const string RoutineProgress = "routine.progress";
 
         // server -> FlowDesk
         public const string Start = "task.start";
@@ -40,6 +41,7 @@ public static class AgentSocketProtocol
         public const string Reply = "task.reply";
         public const string SearchStart = "search.start";
         public const string RoutineStart = "routine.start";
+        public const string RoutineCancel = "routine.cancel";
     }
 
     /// <summary>What a FlowDesk can do besides running tasks, listed in <see cref="AgentStatus.Features"/>.</summary>
@@ -50,6 +52,12 @@ public static class AgentSocketProtocol
 
         /// <summary>It answers <see cref="MessageTypes.RoutineStart"/>: replays and learns web routines.</summary>
         public const string WebRoutines = "webRoutines";
+
+        /// <summary>
+        /// It also takes a request in plain words (<see cref="WebRoutineRequest.Prompt"/>), sends
+        /// <see cref="MessageTypes.RoutineProgress"/> while a routine runs, and stops one on <see cref="MessageTypes.RoutineCancel"/>.
+        /// </summary>
+        public const string WebRoutinePrompts = "webRoutinePrompts";
     }
 
     public static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
@@ -96,4 +104,10 @@ public sealed class SocketMessage
 
     /// <summary>For routine.result.</summary>
     public WebRoutineResult? RoutineResult { get; init; }
+
+    /// <summary>For routine.progress.</summary>
+    public WebRoutineProgress? RoutineProgress { get; init; }
+
+    /// <summary>For routine.cancel: the run to stop.</summary>
+    public string? RunId { get; init; }
 }

@@ -317,7 +317,8 @@ public sealed class WebRoutineBrowserTests : IAsyncLifetime
         Assert.Equal("#ddlCategory", routine.Steps[1].Target);
         Assert.Equal("{category}", routine.Steps[3].Where);
         Assert.Equal(["pdf"], routine.Steps[3].FileTypes);
-        Assert.Contains("approval", learned.Message);
+        Assert.StartsWith("Learned \"Legislation PDFs\" in 5 steps.", learned.Message);
+        Assert.DoesNotContain("approval", learned.Message); // the server says what happens to the steps
 
         // What the model saw: the short view, with the fields numbered and the list's sample rows, not the whole page.
         var view = string.Join("\n", model.Requests[1].SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Select(r => r.Result?.ToString()));
@@ -337,6 +338,196 @@ public sealed class WebRoutineBrowserTests : IAsyncLifetime
         Assert.Equal(0, replay.ModelCalls);
         AssertSavedAre(replay, FakeLegislationSite.In("Excise Tax"));
         Assert.Equal(6, model.Requests.Count);
+    }
+
+
+    private static readonly LlmSettings Llm = new() { Provider = "openai", Model = "test-model", ApiKey = "test-key" };
+
+    private Func<ChatResponse>[] LearnScript(string category) =>
+    [
+        ScriptedChatClient.Call("open", new() { ["address"] = _site.Page }),
+        ScriptedChatClient.Call("choose", new() { ["field"] = 1, ["option"] = category }),
+        ScriptedChatClient.Call("click", new() { ["field"] = 3 }),
+        ScriptedChatClient.Call("collect", new() { ["list"] = "L1", ["only_rows_with"] = category, ["file_types"] = "pdf" }),
+        ScriptedChatClient.Call("download", new()),
+        ScriptedChatClient.Call("finish", new() { ["summary"] = $"Downloaded the {category} PDFs." }),
+    ];
+
+    [BrowserFact]
+    public async Task A_list_that_gives_nothing_fails_at_its_step_and_says_why()
+    {
+        await using var browser = RealBrowserSearchTests.Browser(Path.Combine(_root, "profile"));
+        var options = new WebRoutineOptions { DownloadFolder = Path.Combine(_root, "downloads"), AllowLocalPages = true, StepTimeout = TimeSpan.FromSeconds(2) };
+        var runner = new WebRoutineRunner(browser, new FakeAgentFactory(new RepeatingChatClient("unused")), options);
+        var lines = new List<string>();
+
+        // The list's rows are not on the page (the site changed, or the routine points elsewhere).
+        var wrong = Routine();
+        wrong = new WebRoutine { Name = wrong.Name, Inputs = wrong.Inputs, Steps = [.. wrong.Steps.Select(s => s.Action == WebRoutineActions.Collect
+            ? new WebRoutineStep { Action = s.Action, Target = "div.gone > div.row", Where = s.Where, FileTypes = s.FileTypes } : s)] };
+        var result = await runner.RunAsync(new WebRoutineRequest { RunId = "r1", Routine = wrong }, CancellationToken.None, lines.Add);
+        Assert.Equal(WebRoutineOutcome.Failed, result.Outcome);
+        Assert.Equal(4, result.FailedStep);
+        Assert.Contains("Step 4 of \"Legislation PDFs\" could not be done: the list was not found on the page", result.Message);
+        Assert.Empty(result.Files);
+        // Each step was reported while it ran, the failure too.
+        Assert.Equal(["1. Open " + _site.Page, "2. Choose \"Corporate Tax\" in \"Category\"", "3. Click \"Search\""], lines.Take(3));
+        Assert.StartsWith("4. Failed: the list was not found", lines[^1]);
+
+        // The rows are there, but none shows the value.
+        var none = await runner.RunAsync(new WebRoutineRequest
+        {
+            RunId = "r2", Routine = new WebRoutine
+            {
+                Name = "Customs", Steps = [new() { Action = WebRoutineActions.Open, Url = _site.Page },
+                    new() { Action = WebRoutineActions.Collect, Target = "div.results > div.row:not(.header)", Where = "Customs Duty", FileTypes = ["pdf"] }],
+            },
+        }, CancellationToken.None);
+        Assert.Equal(WebRoutineOutcome.Failed, none.Outcome);
+        Assert.Contains("none showing \"Customs Duty\"", none.Message);
+    }
+
+    [BrowserFact]
+    public async Task A_request_in_plain_words_runs_the_saved_routine_it_matches_with_one_model_call()
+    {
+        await using var browser = RealBrowserSearchTests.Browser(Path.Combine(_root, "profile"));
+        var model = new ScriptedChatClient(ScriptedChatClient.Say("""
+            ```json
+            {"routine": "legislation pdfs", "inputs": {"category": "Excise Tax", "unknown": "x"}}
+            ```
+            """));
+        var runner = new WebRoutineRunner(browser, new FakeAgentFactory(model, checker: model), Options);
+        var lines = new List<string>();
+
+        var result = await runner.RunAsync(new WebRoutineRequest
+        {
+            RunId = "p1", Prompt = $"Open {_site.Page}, select the category as Excise Tax, click Search and download the PDF files", Llm = Llm,
+            Candidates = [Routine(), new WebRoutine { Name = "Other", Steps = [new() { Action = WebRoutineActions.Open, Url = "https://example.org/" }] }],
+        }, CancellationToken.None, lines.Add);
+
+        Assert.True(result.Outcome == WebRoutineOutcome.Succeeded, result.Message + "\n" + string.Join("\n", result.Log));
+        Assert.Equal(1, result.ModelCalls);
+        Assert.Equal("Legislation PDFs", result.Used);
+        Assert.Equal(new Dictionary<string, string> { ["category"] = "Excise Tax" }, result.UsedInputs);
+        Assert.Null(result.Learned);
+        AssertSavedAre(result, FakeLegislationSite.In("Excise Tax"));
+        Assert.Contains("Using the saved routine \"Legislation PDFs\" with category = Excise Tax: its steps run without the model.", lines);
+        // The model saw the request and the routines, as data.
+        var asked = string.Join("\n", model.Requests[0].Select(m => m.Text));
+        Assert.Contains("select the category as Excise Tax", asked);
+        Assert.Contains("Routine \"Legislation PDFs\"", asked);
+        Assert.Contains("4. Collect the PDF links of the list in rows showing \"{category}\"", asked);
+    }
+
+    [BrowserFact]
+    public async Task A_value_the_request_did_not_give_is_the_routines_last_one_and_the_run_says_so()
+    {
+        await using var browser = RealBrowserSearchTests.Browser(Path.Combine(_root, "profile"));
+        var model = new ScriptedChatClient(ScriptedChatClient.Say("""{"routine": "Legislation PDFs", "inputs": {}}"""));
+        var runner = new WebRoutineRunner(browser, new FakeAgentFactory(model, checker: model), Options);
+        var lines = new List<string>();
+
+        var result = await runner.RunAsync(new WebRoutineRequest
+        {
+            RunId = "p4", Prompt = $"Open {_site.Page}, search and download the PDF files", Llm = Llm, Candidates = [Routine()],
+        }, CancellationToken.None, lines.Add);
+
+        Assert.True(result.Outcome == WebRoutineOutcome.Succeeded, result.Message + "\n" + string.Join("\n", result.Log));
+        Assert.Equal(new Dictionary<string, string> { ["category"] = "Corporate Tax" }, result.UsedInputs);
+        Assert.Contains("Using the saved routine \"Legislation PDFs\" with category = Corporate Tax (as last time: the request did not say): its steps run without the model.", lines);
+        AssertSavedAre(result, FakeLegislationSite.In("Corporate Tax"));
+    }
+
+    [BrowserFact]
+    public async Task A_request_no_saved_routine_does_is_done_with_the_model_and_its_steps_come_back()
+    {
+        await using var browser = RealBrowserSearchTests.Browser(Path.Combine(_root, "profile"));
+        var model = new ScriptedChatClient([ScriptedChatClient.Say("""{"routine": null}"""), .. LearnScript("VAT")]);
+        var runner = new WebRoutineRunner(browser, new FakeAgentFactory(model, checker: model), Options);
+
+        var result = await runner.RunAsync(new WebRoutineRequest
+        {
+            RunId = "p2", Prompt = $"On {_site.Page} choose VAT, search and download the PDFs", Llm = Llm,
+            Candidates = [new WebRoutine { Name = "Something else", Steps = [new() { Action = WebRoutineActions.Open, Url = _site.Page }] }],
+        }, CancellationToken.None);
+
+        Assert.True(result.Outcome == WebRoutineOutcome.Succeeded, result.Message + "\n" + string.Join("\n", result.Log));
+        Assert.Equal(7, result.ModelCalls); // 1 to match, 6 to do it
+        Assert.Null(result.Used);
+        Assert.NotNull(result.Learned);
+        Assert.False(result.Replaces);
+        Assert.Equal(11, result.Files.Count(f => f.Status == WebRoutineFileStatus.Saved)); // VAT-Broken.pdf is not a PDF
+    }
+
+    [BrowserFact]
+    public async Task A_saved_routine_that_no_longer_works_is_done_again_with_the_model_and_replaced()
+    {
+        await using var browser = RealBrowserSearchTests.Browser(Path.Combine(_root, "profile"));
+        var options = new WebRoutineOptions { DownloadFolder = Path.Combine(_root, "downloads"), AllowLocalPages = true, StepTimeout = TimeSpan.FromSeconds(2) };
+        var model = new ScriptedChatClient([ScriptedChatClient.Say("""{"routine": "Legislation PDFs", "inputs": {"category": "Excise Tax"}}"""), .. LearnScript("Excise Tax")]);
+        var runner = new WebRoutineRunner(browser, new FakeAgentFactory(model, checker: model), options);
+        var broken = Routine();
+        broken = new WebRoutine { Name = broken.Name, Inputs = broken.Inputs, Steps = [.. broken.Steps.Select(s => s.Action == WebRoutineActions.Collect
+            ? new WebRoutineStep { Action = s.Action, Target = "div.old-list > div.row", Where = s.Where, FileTypes = s.FileTypes } : s)] };
+
+        var result = await runner.RunAsync(new WebRoutineRequest
+        {
+            RunId = "p3", Prompt = $"Open {_site.Page}, choose Excise Tax, search and download the PDFs", Llm = Llm, Candidates = [broken],
+        }, CancellationToken.None);
+
+        Assert.True(result.Outcome == WebRoutineOutcome.Succeeded, result.Message + "\n" + string.Join("\n", result.Log));
+        Assert.Equal("Legislation PDFs", result.Used);
+        Assert.True(result.Replaces);
+        Assert.Equal("Legislation PDFs", result.Learned!.Name);
+        Assert.Equal("div.results > div.row:not(.header)", result.Learned.Steps.Single(s => s.Action == WebRoutineActions.Collect).Target);
+        Assert.Contains("did not work this time", result.Message);
+        AssertSavedAre(result, FakeLegislationSite.In("Excise Tax"));
+        Assert.Equal(7, result.ModelCalls);
+    }
+
+    [BrowserFact]
+    public async Task Learning_that_collects_nothing_keeps_no_routine()
+    {
+        await using var browser = RealBrowserSearchTests.Browser(Path.Combine(_root, "profile"));
+        var model = new ScriptedChatClient(
+            ScriptedChatClient.Call("open", new() { ["address"] = _site.Page }),
+            ScriptedChatClient.Call("collect", new() { ["list"] = "L1", ["only_rows_with"] = "Customs Duty", ["file_types"] = "pdf" }),
+            ScriptedChatClient.Call("finish", new() { ["summary"] = "Done." }));
+        var runner = new WebRoutineRunner(browser, new FakeAgentFactory(model), Options);
+
+        var result = await runner.RunAsync(new WebRoutineRequest { RunId = "l1", Learn = $"On {_site.Page} download the Customs Duty PDFs", Llm = Llm },
+            CancellationToken.None);
+
+        Assert.Equal(WebRoutineOutcome.Failed, result.Outcome);
+        Assert.Null(result.Learned);
+        Assert.Contains("nothing was collected or downloaded, so the steps are not kept", result.Message);
+        // The model was told, and the empty collect was not recorded.
+        var told = string.Join("\n", model.Requests[2].SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Select(r => r.Result?.ToString()));
+        Assert.Contains("Nothing was collected: the list had 40 row(s), but none showing \"Customs Duty\"", told);
+    }
+
+    [Fact]
+    public void A_learned_routine_is_named_after_what_it_gets_and_where_not_the_words_of_the_request()
+    {
+        Assert.Equal("Download pdf, xlsx files from Federal Tax Authority - Legislation (tax.gov.ae)",
+            WebRoutineLearner.NameFrom("Federal Tax Authority - Legislation", "https://www.tax.gov.ae/en/Legislation.aspx", ["pdf", "PDF", "xlsx"]));
+        Assert.Equal("Web routine from Orders (shop.example.com)", WebRoutineLearner.NameFrom("Orders", "https://shop.example.com/orders", []));
+        Assert.Equal("Download csv files from shop.example.com", WebRoutineLearner.NameFrom("", "https://shop.example.com/", ["csv"]));
+        Assert.Equal("Web routine", WebRoutineLearner.NameFrom(null, null, []));
+        Assert.Equal("Web routine from " + new string('a', 50) + "… (a.example)", WebRoutineLearner.NameFrom(new string('a', 80), "https://a.example/", []));
+    }
+
+    [Fact]
+    public void The_models_match_is_checked_against_the_saved_routines()
+    {
+        var routines = new[] { Routine() };
+        Assert.Equal("Legislation PDFs", WebRoutineRunner.ParseMatch("""Sure: {"routine":"Legislation PDFs","inputs":{"Category":"VAT","x":"y"}}""", routines).Routine!.Name);
+        Assert.Equal(new Dictionary<string, string> { ["category"] = "VAT" },
+            WebRoutineRunner.ParseMatch("""{"routine":"Legislation PDFs","inputs":{"Category":"VAT","x":"y"}}""", routines).Inputs);
+        Assert.Null(WebRoutineRunner.ParseMatch("""{"routine": null}""", routines).Routine);
+        Assert.Null(WebRoutineRunner.ParseMatch("""{"routine": "Made up"}""", routines).Routine);
+        Assert.Null(WebRoutineRunner.ParseMatch("no JSON here", routines).Routine);
+        Assert.Null(WebRoutineRunner.ParseMatch("{not json}", routines).Routine);
     }
 
     [BrowserFact]
@@ -583,6 +774,53 @@ public class WebRoutineHostTests
         Assert.Contains("could not start: No browser in this test.", result.Message);
     }
 
+    /// <summary>A model that answers only when stopped.</summary>
+    private sealed class HangingChatClient : IChatClient
+    {
+        public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("unreachable");
+        }
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task A_routine_reports_its_progress_and_the_server_can_stop_it()
+    {
+        await using var server = await FakeSocketServer.StartAsync();
+        var model = new HangingChatClient();
+        var runner = new WebRoutineRunner(new NoBrowser(), new FakeAgentFactory(model, checker: model));
+        await using var host = new SocketAgentHost(new SocketAgentHostOptions { ServerUrl = server.Url, DeviceToken = FakeSocketServer.Token },
+            new ComputerUseAgent(new FakeComputer(), new FakeAgentFactory(new ScriptedChatClient()), new NoAppsLauncher()), new NoAppsLauncher(),
+            routines: runner);
+        await host.StartAsync();
+        Assert.Contains(AgentSocketProtocol.Features.WebRoutinePrompts, (await server.NextAsync(AgentSocketProtocol.MessageTypes.Hello)).Status!.Features);
+
+        await server.SendAsync(new SocketMessage
+        {
+            Type = AgentSocketProtocol.MessageTypes.RoutineStart,
+            Routine = new WebRoutineRequest
+            {
+                RunId = "run3", Prompt = "Open https://example.com/ and download the PDFs",
+                Llm = new LlmSettings { Provider = "openai", Model = "test-model", ApiKey = "test-key" },
+                Candidates = [new WebRoutine { Name = "R", Steps = [new() { Action = WebRoutineActions.Open, Url = "https://example.com/" }] }],
+            },
+        });
+        var progress = (await server.NextAsync(AgentSocketProtocol.MessageTypes.RoutineProgress)).RoutineProgress!;
+        Assert.Equal("run3", progress.RunId);
+        Assert.StartsWith("Checking the saved routines", progress.Text);
+
+        await server.SendAsync(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.RoutineCancel, RunId = "run3" });
+        var result = (await server.NextAsync(AgentSocketProtocol.MessageTypes.RoutineResult)).RoutineResult!;
+        Assert.Equal(("run3", WebRoutineOutcome.Cancelled), (result.RunId, result.Outcome));
+    }
+
     [Fact]
     public async Task A_FlowDesk_without_routines_says_so()
     {
@@ -614,6 +852,27 @@ public class WebRoutineHostTests
         Assert.Equal(AgentSocketProtocol.MessageTypes.RoutineStart, start.Type);
         Assert.Equal("VAT", start.Routine!.Inputs!["category"]);
         Assert.Equal(["pdf"], start.Routine.Routine!.Steps[1].FileTypes);
+
+        var prompt = JsonSerializer.Deserialize<SocketMessage>("""
+            {"type":"routine.start","routine":{"runId":"r10","prompt":"Open https://example.com/ and get the PDFs",
+             "llm":{"provider":"openai","model":"test-model","apiKey":"k"},
+             "candidates":[{"name":"Legislation","inputs":[],"steps":[{"action":"open","url":"https://example.com/"}]}]}}
+            """, AgentSocketProtocol.JsonOptions)!;
+        Assert.Equal("Legislation", Assert.Single(prompt.Routine!.Candidates!).Name);
+        var cancel = JsonSerializer.Deserialize<SocketMessage>("""{"type":"routine.cancel","runId":"r10"}""", AgentSocketProtocol.JsonOptions)!;
+        Assert.Equal("r10", cancel.RunId);
+        using var progress = JsonDocument.Parse(JsonSerializer.Serialize(new SocketMessage
+        {
+            Type = AgentSocketProtocol.MessageTypes.RoutineProgress, RoutineProgress = new WebRoutineProgress { RunId = "r10", Text = "1. Open" },
+        }, AgentSocketProtocol.JsonOptions));
+        Assert.Equal("1. Open", progress.RootElement.GetProperty("routineProgress").GetProperty("text").GetString());
+        using var used = JsonDocument.Parse(JsonSerializer.Serialize(new WebRoutineResult
+        {
+            RunId = "r10", Outcome = WebRoutineOutcome.Succeeded, Message = "ok", Used = "Legislation", Replaces = true,
+            UsedInputs = new Dictionary<string, string> { ["category"] = "VAT" },
+        }, AgentSocketProtocol.JsonOptions));
+        Assert.Equal(("Legislation", true, "VAT"), (used.RootElement.GetProperty("used").GetString(), used.RootElement.GetProperty("replaces").GetBoolean(),
+            used.RootElement.GetProperty("usedInputs").GetProperty("category").GetString()));
 
         var json = JsonSerializer.Serialize(new SocketMessage
         {

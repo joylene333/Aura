@@ -102,7 +102,10 @@ public sealed class WebRoutineStep
     public int? MaxPages { get; init; }
 }
 
-/// <summary>Sent by the server: replay a routine, or learn a new one (with the model) from instructions.</summary>
+/// <summary>
+/// Sent by the server: replay a routine, learn a new one (with the model) from instructions, or do a request in plain
+/// words (<see cref="Prompt"/>): replay the saved routine it matches, else do it with the model and record the steps.
+/// </summary>
 public sealed class WebRoutineRequest
 {
     public required string RunId { get; init; }
@@ -122,7 +125,18 @@ public sealed class WebRoutineRequest
     /// <summary>The learned routine's name.</summary>
     public string? Name { get; init; }
 
-    /// <summary>The model, for learning only. Its key is kept in memory only.</summary>
+    /// <summary>
+    /// A request in plain words ("open https://…, choose Corporate Tax, click Search and download the PDFs"). FlowDesk
+    /// asks the model once whether it is one of <see cref="Candidates"/> (and with which inputs) and replays that one;
+    /// otherwise, or when the replay fails, it does the request with the model and records the steps, as for
+    /// <see cref="Learn"/>.
+    /// </summary>
+    public string? Prompt { get; init; }
+
+    /// <summary>For <see cref="Prompt"/>: the saved routines it may be.</summary>
+    public IReadOnlyList<WebRoutine>? Candidates { get; init; }
+
+    /// <summary>The model, for learning and for matching a prompt. Its key is kept in memory only.</summary>
     public LlmSettings? Llm { get; init; }
 
     /// <summary>A folder name inside this computer's folder for routine downloads (default: the routine's name).</summary>
@@ -158,13 +172,35 @@ public sealed class WebRoutineResult
     /// <summary>What was done, one line per step.</summary>
     public IReadOnlyList<string> Log { get; init; } = [];
 
-    /// <summary>After learning: the steps that worked, to be approved by a person before any run uses them.</summary>
+    /// <summary>
+    /// After learning: the steps that worked. Only set when the run did what was asked (a routine that collects or
+    /// downloads got at least one link or file), so a routine that found nothing is never kept.
+    /// </summary>
     public WebRoutine? Learned { get; init; }
+
+    /// <summary>For a prompt: the saved routine it matched and that was replayed (or tried first).</summary>
+    public string? Used { get; init; }
+
+    /// <summary>For a prompt: the inputs the matched routine was run with.</summary>
+    public IReadOnlyDictionary<string, string>? UsedInputs { get; init; }
+
+    /// <summary>
+    /// For a prompt whose saved routine (<see cref="Used"/>) failed and was done again with the model: the
+    /// <see cref="Learned"/> steps are its new version.
+    /// </summary>
+    public bool Replaces { get; init; }
 
     /// <summary>How many model calls the run made (0 for a replay).</summary>
     public int ModelCalls { get; init; }
 
     public TimeSpan Duration { get; init; }
+}
+
+/// <summary>Sent while a routine runs: one line of what it did ("3. Click \"Search\"").</summary>
+public sealed class WebRoutineProgress
+{
+    public required string RunId { get; init; }
+    public required string Text { get; init; }
 }
 
 public static class WebRoutineFileStatus
