@@ -11,18 +11,18 @@ namespace FlowDesk.Agent;
 internal static partial class ModelErrors
 {
     [GeneratedRegex(@"(image|vision|multi-?modal)[^.\n]{0,80}?(not\s+(be\s+)?supported|unsupported|only\s+supported|not\s+enabled|not\s+available|not\s+allowed|disabled|missing\s+data\s+required)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexLimits.Milliseconds)]
     private static partial Regex NotSupported();
 
     [GeneratedRegex(@"not\s+a\s+multi-?modal|(does\s*n[o']t|cannot|can't|unable\s+to)\s+(support|accept|process|handle|read|take)\s+(image|vision)|no\s+vision|at\s+most\s+0\s+image|missing\s+data\s+required\s+for\s+image",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexLimits.Milliseconds)]
     private static partial Regex Refuses();
 
     /// <summary>Whether the error (or one it wraps) is the model refusing images.</summary>
     public static bool RefusesImages(Exception exception)
     {
         for (var ex = exception; ex is not null; ex = ex.InnerException)
-            if (NotSupported().IsMatch(ex.Message) || Refuses().IsMatch(ex.Message)) return true;
+            if (RegexLimits.Or(() => NotSupported().IsMatch(ex.Message) || Refuses().IsMatch(ex.Message), false)) return true;
         return false;
     }
 

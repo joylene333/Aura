@@ -967,8 +967,9 @@ public sealed class ComputerUseAgent(
 
     /// <summary>Whether the text names something as a word (so "Calc" is not found in "calculate").</summary>
     private static bool Mentions(string text, string name) =>
-        name.Length > 1 && System.Text.RegularExpressions.Regex.IsMatch(text, $@"(?<![\p{{L}}\p{{N}}]){System.Text.RegularExpressions.Regex.Escape(name)}(?![\p{{L}}\p{{N}}])",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        name.Length > 1 && RegexLimits.Or(() => System.Text.RegularExpressions.Regex.IsMatch(text,
+            $@"(?<![\p{{L}}\p{{N}}]){System.Text.RegularExpressions.Regex.Escape(name)}(?![\p{{L}}\p{{N}}])",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase, RegexLimits.Timeout), false);
 
     private const string VisionInstructions = """
         You look at pictures of a computer screen for another agent and answer its question briefly and exactly. Read

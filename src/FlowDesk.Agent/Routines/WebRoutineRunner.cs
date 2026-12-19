@@ -176,7 +176,7 @@ public sealed partial class WebRoutineRunner
     internal static (WebRoutine? Routine, Dictionary<string, string> Inputs) ParseMatch(string? answer, IReadOnlyList<WebRoutine> candidates)
     {
         var inputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var json = JsonObject().Match(answer ?? "");
+        var json = RegexLimits.Or(() => JsonObject().Match(answer ?? ""), Match.Empty);
         if (!json.Success) return (null, inputs);
         try
         {
@@ -205,7 +205,7 @@ public sealed partial class WebRoutineRunner
         }
     }
 
-    [GeneratedRegex(@"\{[\s\S]*\}")]
+    [GeneratedRegex(@"\{[\s\S]*\}", RegexOptions.None, RegexLimits.Milliseconds)]
     private static partial Regex JsonObject();
 
     private static WebRoutineResult Copy(WebRoutineResult r, WebRoutineOutcome? outcome = null, string? message = null, int? modelCalls = null,

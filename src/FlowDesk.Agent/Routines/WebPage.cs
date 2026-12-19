@@ -290,7 +290,7 @@ internal sealed class WebPage : IAsyncDisposable
 
         // A dropdown drawn by the site's scripts: open it, then click the option.
         await ChangeAsync(() => element.ClickAsync(), cancellationToken);
-        var exact = new Regex($@"^\s*{Regex.Escape(value.Trim())}\s*$", RegexOptions.IgnoreCase);
+        var exact = new Regex($@"^\s*{Regex.Escape(value.Trim())}\s*$", RegexOptions.IgnoreCase, RegexLimits.Timeout);
         foreach (var candidates in new[]
                  {
                      Page.GetByRole(AriaRole.Option).Filter(new LocatorFilterOptions { HasTextRegex = exact }),
