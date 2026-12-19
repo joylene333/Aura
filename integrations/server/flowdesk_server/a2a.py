@@ -38,6 +38,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 import uuid
 from collections.abc import AsyncGenerator
@@ -95,6 +96,15 @@ CANCEL_WAIT_SECONDS = 15.0
 STOP_WORDS = {"stop", "cancel", "abort", "end", "quit", "dismiss", "ignore", "stop the task", "cancel the task",
               "end the task"}
 REPLY_KINDS = {p.REPLY_APPROVED, p.REPLY_REJECTED, p.REPLY_ANSWERED, p.REPLY_DISMISSED}
+
+NEW_TASK_PREFIX = re.compile(r"^\s*new task\s*[:\-\u2013\u2014]\s*", re.IGNORECASE)
+"""A message that starts with "new task:" is a new task, never the answer to a question FlowDesk is waiting on."""
+CONFIRM_WORDS = {"yes", "y", "ok", "okay", "go", "go ahead", "yes stop it", "yes, stop it", "stop it", "start it",
+                 "start the new task", "yes start the new task"}
+KEEP_WORDS = {"no", "n", "nope", "keep", "keep it", "no keep it", "no, keep it", "keep the earlier task", "continue",
+              "keep going"}
+PENDING_NEW_TASK_SECONDS = 600.0
+"""How long a new task waits for the person to confirm that the earlier task may be stopped for it."""
 _SECRET_HEADERS = {"authorization", "x-api-key", "cookie", "proxy-authorization"}
 
 
@@ -402,12 +412,44 @@ def _ended(task: "pb.Task"):
 class _Sent:
     """What a message did: started a task, answered it, checked on it, stopped it, or was turned away."""
 
-    def __init__(self, kind: str, task_id: str | None = None, cursor: int = 0, rejected=None, note: str = ""):
+    def __init__(self, kind: str, task_id: str | None = None, cursor: int = 0, rejected=None, note: str = "",
+                 reply=None):
         self.kind, self.task_id, self.cursor, self.rejected, self.note = kind, task_id, cursor, rejected, note
+        self.reply = reply  # a message that is the whole reply (a question to the person about the earlier task)
+
+
+def _words(text: str) -> str:
+    return " ".join(text.strip().lower().rstrip(".!").split())
+
+
+def _abbreviate(text: str, limit: int = 120) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "\u2026"
+
+
+def _noted(reply, note: str):
+    """The reply with `note` put before its text: a message's first text part, or a finished task's result."""
+    if not note:
+        return reply
+    parts = reply.artifacts[0].parts if isinstance(reply, pb.Task) and reply.artifacts else reply.parts
+    for part in parts:
+        if part.HasField("text"):
+            part.text = note + part.text
+            return reply
+    parts.insert(0, new_text_part(note.strip()))
+    return reply
 
 
 def _current_key(device_id: str) -> str:
     return f"a2a-current:{device_id}"
+
+
+def _pending_key(device_id: str) -> str:
+    return f"a2a-pending-new-task:{device_id}"
+
+
+def _keeps_conversation_key(device_id: str) -> str:
+    return f"a2a-keeps-conversation:{device_id}"
 
 
 class FlowDeskRequestHandler(RequestHandler):
@@ -442,7 +484,14 @@ class FlowDeskRequestHandler(RequestHandler):
             if isinstance(part, dict):
                 data.update(part)
 
+        new_task = NEW_TASK_PREFIX.match(text) if text else None
+        if new_task:
+            text = text[new_task.end():].strip()
+            if not text and not data:
+                raise InvalidParamsError(message='Send the new task\'s instructions after "new task:".')
+
         view: TaskView | None = None
+        other_conversation = False
         if message.task_id:
             view = await self._view(broker, message.task_id, device_id)
             if view.finished:
@@ -454,15 +503,98 @@ class FlowDeskRequestHandler(RequestHandler):
                 candidate = await self._view(broker, current, device_id)
                 if not candidate.finished:
                     view = candidate
+                    other_conversation = await self._other_conversation(broker, device_id, view, message.context_id)
                 elif not await self._was_delivered(broker, current):
                     # Its end never reached the client (it timed out waiting): give it that first.
                     return _Sent("ended", current, len(candidate.events))
 
         if view is not None:
-            return await self._continue(broker, device_id, view, text, data)
+            pending = await self._pending(broker, device_id, view.task_id)
+            if pending is not None and not new_task:
+                words = _words(text)
+                if words in CONFIRM_WORDS:
+                    return await self._replace(broker, device_id, view, pending)
+                await broker.set_value(_pending_key(device_id), "")
+                if words in KEEP_WORDS:
+                    return self._kept(view)
+                # Anything else: the new task is dropped and the message goes to the earlier task as usual.
+            if new_task or other_conversation:
+                return await self._ask_to_replace(broker, device_id, view, message, text, data, other_conversation)
+            return await self._continue(broker, device_id, view, text, data, routed=not message.task_id)
         return await self._start(broker, device_id, message, text, data)
 
-    async def _continue(self, broker: Broker, device_id: str, view: TaskView, text: str, data: dict) -> _Sent:
+    async def _other_conversation(self, broker: Broker, device_id: str, view: TaskView, context_id: str) -> bool:
+        """Whether a message comes from another conversation than the task's. Only once this computer's caller has been
+        seen to keep its conversation's id from one message to the next: many callers send none, or a new one with each
+        message, and then every message stays in the one conversation."""
+        if not context_id:
+            return False
+        if context_id == view.context_id:
+            await broker.set_value(_keeps_conversation_key(device_id), "1")
+            return False
+        return bool(await broker.get_value(_keeps_conversation_key(device_id)))
+
+    async def _pending(self, broker: Broker, device_id: str, task_id: str) -> dict | None:
+        """The new task waiting for the person to confirm that `task_id` may be stopped for it, if any."""
+        raw = await broker.get_value(_pending_key(device_id))
+        if not raw:
+            return None
+        try:
+            pending = json.loads(raw)
+        except ValueError:
+            return None
+        if pending.get("earlierTask") != task_id or time.time() - float(pending.get("at") or 0) > PENDING_NEW_TASK_SECONDS:
+            return None
+        return pending
+
+    async def _ask_to_replace(self, broker: Broker, device_id: str, view: TaskView, message, text: str, data: dict,
+                              other_conversation: bool) -> _Sent:
+        """Asks the person before the earlier task is stopped for a new one, and keeps the new one until they answer."""
+        await broker.set_value(_pending_key(device_id), json.dumps({
+            "earlierTask": view.task_id, "at": time.time(), "text": text, "data": data,
+            "contextId": message.context_id or "", "messageId": message.message_id or uuid.uuid4().hex}))
+        where = " from another conversation" if other_conversation else ""
+        doing = f'"{_abbreviate(view.instructions)}"' if view.instructions else "an earlier task"
+        if view.waiting:
+            prompt = (view.events[-1].get("request") or {}).get("prompt") or ""
+            state = f', and is waiting for an answer to: "{_abbreviate(prompt)}"' if prompt else ", and is waiting for an answer"
+        else:
+            state = ", and is still working on it"
+        new = f' ("{_abbreviate(text)}")' if text else ""
+        reply = (f"FlowDesk on {view.computer} is busy with a task{where}: {doing}{state}. It only does one task at a "
+                 f"time.\n\nStop that task and start your new one{new}? Reply yes to stop it and start the new task, or "
+                 "no to keep the earlier task.")
+        logger.info("A new task for %s waits for the person to confirm stopping task %s", view.computer, view.task_id)
+        return _Sent("asked", view.task_id, reply=pb.Message(
+            message_id=uuid.uuid4().hex, role=pb.Role.ROLE_AGENT, task_id=view.task_id, context_id=view.context_id,
+            parts=[new_text_part(reply), new_data_part({"taskId": view.task_id, "state": "input-required",
+                                                        "kind": "confirm-new-task",
+                                                        "taskPage": task_page_url(get_config(), view.task_id)})]))
+
+    def _kept(self, view: TaskView) -> _Sent:
+        """The person kept the earlier task: the reply shows where it is (its question again, if it waits for one)."""
+        note = "The earlier task goes on; the new task was not started. "
+        if view.waiting:
+            return _Sent("checked", view.task_id, len(view.events) - 1, note=note)
+        return _Sent("checked", view.task_id, len(view.events), note=note)
+
+    async def _replace(self, broker: Broker, device_id: str, view: TaskView, pending: dict) -> _Sent:
+        """Stops the earlier task, as the person confirmed, and starts the new task they sent."""
+        await broker.set_value(_pending_key(device_id), "")
+        logger.info("Stopping task %s for a new task, as the person confirmed", view.task_id)
+        await self._continue(broker, device_id, view, "stop", {})
+        deadline = time.monotonic() + CANCEL_WAIT_SECONDS
+        while time.monotonic() < deadline:
+            status = (await broker.list_statuses()).get(device_id)
+            if status is None or status.get("currentTaskId") != view.task_id:
+                break
+            await asyncio.sleep(0.2)
+        message = pb.Message(message_id=pending.get("messageId") or uuid.uuid4().hex, role=pb.Role.ROLE_USER,
+                             context_id=pending.get("contextId") or "")
+        return await self._start(broker, device_id, message, pending.get("text") or "", pending.get("data") or {})
+
+    async def _continue(self, broker: Broker, device_id: str, view: TaskView, text: str, data: dict,
+                        routed: bool = False) -> _Sent:
         stop = text.strip().lower().rstrip(".!") in STOP_WORDS or data.get("reply") == p.REPLY_DISMISSED or data.get("stop") is True
         if view.waiting:
             request = view.events[-1].get("request") or {}
@@ -483,12 +615,22 @@ class FlowDeskRequestHandler(RequestHandler):
                                                 "could not be given. Send it again once FlowDesk is back.")
             elif await broker.mark_once(f"a2a-answer:{view.task_id}:{request.get('requestId')}"):
                 await broker.append_event(view.task_id, {"type": "reply", "reply": reply, "via": VIA_A2A, "at": time.time()})
-            return _Sent("answered", view.task_id, len(view.events))
+            # A message without a task id goes to the waiting task: say so, in case it was meant as a new task. A bare
+            # yes or no to an approval is plainly its answer.
+            note = ""
+            if routed and not stop and _words(text) not in CONFIRM_WORDS | KEEP_WORDS:
+                prompt = request.get("prompt") or ""
+                note = ("Your message was taken as the answer to FlowDesk's question"
+                        + (f' "{_abbreviate(prompt)}"' if prompt else "")
+                        + '. If you meant it as a new task, send it again starting with "new task:" (FlowDesk asks '
+                          "before it stops the task it is on).\n\n")
+            return _Sent("answered", view.task_id, len(view.events), note=note)
         if stop:
             await broker.send_to_device(device_id, {"type": p.CANCEL, "taskId": view.task_id})
             return _Sent("stopped", view.task_id, len(view.events))
         note = ("" if not text else
-                "FlowDesk is still working on the earlier task, so this message did not start a new one. ")
+                "FlowDesk is still working on the earlier task, so this message did not start a new one. To start it "
+                'as a new task, send it again starting with "new task:" (FlowDesk asks before it stops the task it is on). ')
         return _Sent("checked", view.task_id, len(view.events), note=note)
 
     async def _start(self, broker: Broker, device_id: str, message, text: str, data: dict) -> _Sent:
@@ -576,6 +718,8 @@ class FlowDeskRequestHandler(RequestHandler):
         broker = get_broker()
         device_id = self._device(context)
         sent = await self._send(params, context)
+        if sent.reply is not None:
+            return sent.reply
         if sent.rejected is not None:
             return sent.rejected if params.configuration.return_immediately else _as_message(sent.rejected)
         view = await self._view(broker, sent.task_id, device_id)
@@ -583,7 +727,7 @@ class FlowDeskRequestHandler(RequestHandler):
             if view.finished:
                 await self._mark_delivered(broker, view.task_id)
                 if not params.configuration.return_immediately:
-                    return _ended(view.task(self._history_length(params))), view, None
+                    return _noted(_ended(view.task(self._history_length(params))), sent.note), view, None
             return view.task(self._history_length(params))
 
         deadline = time.monotonic() + (CANCEL_WAIT_SECONDS if sent.kind == "stopped" else wait_seconds())
@@ -593,15 +737,15 @@ class FlowDeskRequestHandler(RequestHandler):
             if event is not None and event.get("type") in (p.INPUT_REQUEST, p.RESULT, "error"):
                 view = await self._view(broker, view.task_id, device_id)
                 if event.get("type") == p.INPUT_REQUEST:
-                    return view.question_message(index, event), view, index
+                    return _noted(view.question_message(index, event), sent.note), view, index
                 await self._mark_delivered(broker, view.task_id)
-                return _ended(view.task(self._history_length(params))), view, None
+                return _noted(_ended(view.task(self._history_length(params))), sent.note), view, None
             if time.monotonic() > deadline:
                 break
         view = await self._view(broker, view.task_id, device_id)
         if view.finished:
             await self._mark_delivered(broker, view.task_id)
-            return _ended(view.task(self._history_length(params))), view, None
+            return _noted(_ended(view.task(self._history_length(params))), sent.note), view, None
         return self._still_working(view, sent.note), view, None
 
     def _still_working(self, view: TaskView, note: str = ""):
@@ -628,6 +772,9 @@ class FlowDeskRequestHandler(RequestHandler):
         broker = get_broker()
         device_id = self._device(context)
         sent = await self._send(params, context)
+        if sent.reply is not None:
+            yield sent.reply
+            return
         if sent.rejected is not None:
             yield sent.rejected
             return

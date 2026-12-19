@@ -69,10 +69,72 @@ public sealed class ScreenTextReader(ITextEngine engine, ILogger? logger = null)
     /// The text in <paramref name="area"/> of the screenshot (all of it when null), top to bottom. Bounds are in the
     /// screenshot's pixels.
     /// </summary>
-    public async Task<IReadOnlyList<TextLine>> ReadAsync(RawScreenshot shot, ScreenRect? area, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<TextLine>> ReadAsync(RawScreenshot shot, ScreenRect? area, CancellationToken cancellationToken) =>
+        ReadAsync(shot, area, inverted: false, cancellationToken);
+
+    /// <summary>
+    /// Like <see cref="ReadAsync(RawScreenshot, ScreenRect?, CancellationToken)"/>, then, when that misses <paramref name="find"/>
+    /// (or finds no text at all, without <paramref name="find"/>), takes a second look for light text on dark: first at
+    /// each small solid dark shape (a button, a pill, a notice bar) on its own, turned light for dark, then, if the
+    /// text is still missing, at the whole picture turned around (a window in a dark colour scheme). Text engines read
+    /// dark text on light best, and often skip a small dark button's label altogether. The lines only the second look
+    /// found are added. It is taken only on a miss, so a read that finds what it looks for costs no more than before.
+    /// </summary>
+    public async Task<IReadOnlyList<TextLine>> ReadLookingForAsync(RawScreenshot shot, ScreenRect? area, string? find,
+        CancellationToken cancellationToken)
+    {
+        var lines = await ReadAsync(shot, area, inverted: false, cancellationToken);
+        bool Missed(IReadOnlyList<TextLine> read) => string.IsNullOrWhiteSpace(find) ? read.Count == 0 : !Holds(read, find);
+        if (!Missed(lines)) return lines;
+        var first = lines.Count;
+        lines = Merge(lines, await ReadDarkPatchesAsync(shot, area, cancellationToken));
+        if (Missed(lines)) lines = Merge(lines, await ReadAsync(shot, area, inverted: true, cancellationToken));
+        _log.LogDebug("A second look for light text on dark found {Added} more lines", lines.Count - first);
+        return lines;
+    }
+
+    /// <summary>The text on the small dark shapes in the area, each read on its own, light for dark.</summary>
+    private async Task<IReadOnlyList<TextLine>> ReadDarkPatchesAsync(RawScreenshot shot, ScreenRect? area, CancellationToken cancellationToken)
+    {
+        var part = area is { } a ? ImageEncoder.Crop(shot, a) : shot;
+        if (DarkPatches.Combine(part) is not var (picture, slots)) return [];
+        var read = DarkPatches.Place(await ReadAsync(picture, null, inverted: false, cancellationToken), slots);
+        if (area is not { } at) return read;
+        ScreenRect Move(ScreenRect r) => new(r.Left + at.Left, r.Top + at.Top, r.Width, r.Height);
+        return read.Select(l => new TextLine(l.Text, Move(l.Bounds), l.Words.Select(w => w with { Bounds = Move(w.Bounds) }).ToList())).ToList();
+    }
+
+    /// <summary>Whether some line holds the text, ignoring case and spaces (OCR often splits or joins words).</summary>
+    public static bool Holds(IEnumerable<TextLine> lines, string find)
+    {
+        var target = Squeeze(find);
+        return target.Length > 0 && lines.Any(l => l.Text.Contains(find.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                                                   Squeeze(l.Text).Contains(target, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string Squeeze(string text) => new(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
+
+    /// <summary>The first lines, and those of the second look that are not where a first line already is, top to bottom.</summary>
+    internal static IReadOnlyList<TextLine> Merge(IReadOnlyList<TextLine> first, IReadOnlyList<TextLine> second) =>
+        first.Concat(second.Where(l => !first.Any(f => Overlap(f.Bounds, l.Bounds))))
+            .OrderBy(l => l.Bounds.Top / 8).ThenBy(l => l.Bounds.Left)
+            .ToList();
+
+    /// <summary>Whether two lines share at least half of the smaller one's area: the same text read twice.</summary>
+    private static bool Overlap(ScreenRect a, ScreenRect b)
+    {
+        long width = Math.Min(a.Left + a.Width, b.Left + b.Width) - Math.Max(a.Left, b.Left);
+        long height = Math.Min(a.Top + a.Height, b.Top + b.Height) - Math.Max(a.Top, b.Top);
+        if (width <= 0 || height <= 0) return false;
+        var smaller = Math.Min((long)a.Width * a.Height, (long)b.Width * b.Height);
+        return 2 * width * height >= smaller;
+    }
+
+    private async Task<IReadOnlyList<TextLine>> ReadAsync(RawScreenshot shot, ScreenRect? area, bool inverted, CancellationToken cancellationToken)
     {
         if (engine.Problem is { } problem) throw new InvalidOperationException(problem);
         var part = area is { } a ? ImageEncoder.Crop(shot, a) : shot;
+        if (inverted) part = ImageEncoder.Invert(part);
         var (dx, dy) = area is { } b ? (b.Left, b.Top) : (0, 0);
 
         // Screen text is small: engines read it best at about twice its size. Large pictures are made smaller instead.

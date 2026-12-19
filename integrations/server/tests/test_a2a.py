@@ -280,6 +280,124 @@ async def test_a_long_task_answers_still_working_and_the_next_message_checks_on_
     assert [m["type"] for m in silent.received] == [p.START]
 
 
+QUESTION = (p.KIND_QUESTION, "Which email?")
+
+
+async def send_in(key: str, text: str, context_id: str) -> list:
+    """A message from a client that names its conversation."""
+    c = await client(key)
+    try:
+        request = user(text)
+        request.message.context_id = context_id
+        return [r async for r in c.send_message(request)]
+    finally:
+        await c.close()
+
+
+async def test_a_message_taken_as_the_answer_says_so_but_a_bare_yes_does_not(store, broker):
+    _, key, flowdesk = await computer(store, broker, questions=[QUESTION, APPROVAL])
+    await send(key, "Enter Ada")
+    [second] = await asyncio.wait_for(send(key, "Open the browser and fill in the sign-up form"), 10)
+    assert flowdesk.replies[0] == {"taskId": flowdesk.task["taskId"], "requestId": "req-2", "kind": "answered",
+                                   "text": "Open the browser and fill in the sign-up form"}
+    text = texts(second.message.parts)
+    assert text.startswith('Your message was taken as the answer to FlowDesk\'s question "Which email?". If you meant it '
+                           'as a new task, send it again starting with "new task:"')
+    assert "asks for approval: Save customer Ada Lovelace?" in text  # what FlowDesk says next follows
+    [third] = await asyncio.wait_for(send(key, "yes"), 10)
+    assert "taken as the answer" not in texts(third.task.artifacts[0].parts)
+
+
+async def test_a_new_task_while_one_waits_is_asked_about_and_yes_replaces_it(store, broker):
+    _, key, flowdesk = await computer(store, broker, questions=[QUESTION])
+    await send(key, "Enter Ada")
+    first = flowdesk.task["taskId"]
+    [asked] = await asyncio.wait_for(send(key, "New task: Open the notes app and write hello"), 10)
+    text = texts(asked.message.parts)
+    assert text.startswith('FlowDesk on Front desk is busy with a task: "Enter Ada", and is waiting for an answer to: '
+                           '"Which email?". It only does one task at a time.')
+    assert 'Stop that task and start your new one ("Open the notes app and write hello")? Reply yes' in text
+    [data] = get_data_parts(asked.message.parts)
+    assert (data["state"], data["kind"], data["taskId"]) == ("input-required", "confirm-new-task", first)
+    assert flowdesk.replies == [] and [m["type"] for m in flowdesk.received] == [p.START]  # nothing stopped yet
+
+    [started] = await asyncio.wait_for(send(key, "yes"), 10)
+    assert flowdesk.replies == [{"taskId": first, "requestId": "req-2", "kind": "dismissed"}]
+    second = [m["task"] for m in flowdesk.received if m["type"] == p.START][-1]
+    assert second["instructions"] == "Open the notes app and write hello" and second["taskId"] != first
+    assert started.task.id == second["taskId"] and started.task.status.state == pb.TaskState.TASK_STATE_COMPLETED
+    assert flowdesk.results[0]["outcome"] == "cancelled"
+
+
+async def test_no_keeps_the_earlier_task_and_shows_its_question_again(store, broker):
+    _, key, flowdesk = await computer(store, broker, questions=[QUESTION])
+    await send(key, "Enter Ada")
+    await send(key, "new task - Open the notes app")
+    [kept] = await asyncio.wait_for(send(key, "no"), 10)
+    text = texts(kept.message.parts)
+    assert text.startswith("The earlier task goes on; the new task was not started.")
+    assert "has a question: Which email?" in text
+    [done] = await asyncio.wait_for(send(key, "ada@example.com"), 10)
+    assert (flowdesk.replies[0]["kind"], flowdesk.replies[0]["text"]) == ("answered", "ada@example.com")
+    assert done.task.status.state == pb.TaskState.TASK_STATE_COMPLETED
+    assert [m["type"] for m in flowdesk.received] == [p.START, p.REPLY]  # one task, one answer
+
+
+async def test_another_message_drops_the_new_task_and_goes_to_the_earlier_one(store, broker):
+    _, key, flowdesk = await computer(store, broker, questions=[QUESTION])
+    await send(key, "Enter Ada")
+    await send(key, "new task: Open the notes app")
+    [done] = await asyncio.wait_for(send(key, "ada@example.com"), 10)
+    assert (flowdesk.replies[0]["kind"], flowdesk.replies[0]["text"]) == ("answered", "ada@example.com")
+    assert done.task.status.state == pb.TaskState.TASK_STATE_COMPLETED
+    # The dropped new task does not come back on a later yes.
+    [next_task] = await asyncio.wait_for(send(key, "Enter Bob"), 10)
+    assert [m["task"]["instructions"] for m in flowdesk.received if m["type"] == p.START] == ["Enter Ada", "Enter Bob"]
+    assert next_task.task.status.state == pb.TaskState.TASK_STATE_COMPLETED
+
+
+async def test_a_new_task_while_one_runs_is_asked_about_and_yes_stops_it(store, broker, monkeypatch):
+    monkeypatch.setenv("FLOWDESK_A2A_WAIT_SECONDS", "1")
+    monkeypatch.setattr(a2a_module, "POLL_SECONDS", 0.1)
+    _, key, silent = await computer(store, broker, cls=SilentFlowDesk)
+    await send(key, "Enter 500 customers")
+    [still] = await asyncio.wait_for(send(key, "Enter Bob too"), 10)
+    assert 'To start it as a new task, send it again starting with "new task:"' in texts(still.message.parts)
+    [asked] = await asyncio.wait_for(send(key, "new task: Enter Bob"), 10)
+    assert 'is busy with a task: "Enter 500 customers", and is still working on it.' in texts(asked.message.parts)
+    assert [m["type"] for m in silent.received] == [p.START]
+    await asyncio.wait_for(send(key, "yes"), 10)
+    assert [m["type"] for m in silent.received] == [p.START, p.CANCEL, p.START]
+    assert silent.received[-1]["task"]["instructions"] == "Enter Bob"
+
+
+async def test_new_task_with_nothing_running_just_starts_it(store, broker):
+    _, key, flowdesk = await computer(store, broker)
+    [done] = await asyncio.wait_for(send(key, "new task: Enter Ada"), 10)
+    assert flowdesk.received[0]["task"]["instructions"] == "Enter Ada"
+    assert done.task.status.state == pb.TaskState.TASK_STATE_COMPLETED
+
+
+async def test_a_message_from_another_conversation_is_asked_about_once_the_client_keeps_its_conversation(store, broker):
+    _, key, flowdesk = await computer(store, broker, questions=[QUESTION, QUESTION])
+    await send_in(key, "Enter Ada", "chat-1")
+    await send_in(key, "ada@example.com", "chat-1")  # the same conversation again: this client keeps its id
+    assert len(flowdesk.replies) == 1
+    [asked] = await asyncio.wait_for(send_in(key, "Open the notes app", "chat-2"), 10)
+    assert texts(asked.message.parts).startswith('FlowDesk on Front desk is busy with a task from another conversation: "Enter Ada"')
+    assert len(flowdesk.replies) == 1  # not taken as the answer
+    [kept] = await asyncio.wait_for(send_in(key, "no", "chat-2"), 10)
+    assert "has a question: Which email?" in texts(kept.message.parts)
+
+
+async def test_a_client_with_a_new_conversation_id_each_time_still_answers(store, broker):
+    _, key, flowdesk = await computer(store, broker, questions=[QUESTION])
+    await send_in(key, "Enter Ada", "id-1")
+    [done] = await asyncio.wait_for(send_in(key, "ada@example.com", "id-2"), 10)
+    assert (flowdesk.replies[0]["kind"], flowdesk.replies[0]["text"]) == ("answered", "ada@example.com")
+    assert done.task.status.state == pb.TaskState.TASK_STATE_COMPLETED
+
+
 async def test_get_task_subscribe_and_return_immediately(store, broker):
     _, key, silent = await computer(store, broker, cls=SilentFlowDesk)
     c = await client(key)

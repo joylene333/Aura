@@ -503,8 +503,15 @@ pixels. For those FlowDesk reads the screen the way a person does, on Windows, a
   16-pixel squares compared with the last read, each part widened to take in any line it touches), and the rest of
   the text is kept; a screen where much changed is read whole. On a 1280x800 Linux screen this took the time spent
   reading text from about 1 second a step to about 0.3. When the last screenshot's window listed few controls, the
-  text is read alongside the control list rather than after it. Tesseract skips light text on a solid button; FlowDesk's answer tells the model to read just the
-  button's own area then.
+  text is read alongside the control list rather than after it.
+* **Light text on dark.** Text engines read dark text on light best, and often skip a small dark button's label
+  altogether, even with the whole picture's colours turned around. When `read_text` (or `wait_until` for a text)
+  misses the text it looks for, or reads nothing at all, FlowDesk takes a second look (`ReadLookingForAsync`): first
+  at each small solid dark shape with light marks in it (a button, a pill, a notice bar; `DarkPatches.cs`), each
+  laid out on one picture as dark marks on white, its own colour stretched to white and its label to black, and read
+  in one call; then, if the text is still missing, at the whole picture with its colours turned around (a window in a
+  dark colour scheme). The lines only the second look found are added, at their place on the screen. A read that
+  finds what it looks for costs no more than before. The same code serves all three platforms' engines.
 * **Boards.** `set_grid` marks a board (rows x columns) and shows it with its cells numbered; `read_grid` returns it as
   a table: each cell's inside is read by OCR, cells OCR skipped are read again side by side as one line (a lone
   character is repeated, since OCR drops single characters), and cells holding a picture are marked `?` for the
@@ -589,7 +596,17 @@ following its events, turning an answer into a reply).
 * **Questions go back to the caller.** When FlowDesk asks, the A2A task goes to `input-required` and the
   question (with a link to the screen) is returned. The caller's next message is the answer. Langflow sends
   each turn as a new message without a task id, so the server keeps a pointer to each computer's current A2A
-  task and treats a message to a waiting task as its answer.
+  task and treats a message to a waiting task as its answer. The reply to such an answer begins by saying so
+  ("Your message was taken as the answer to FlowDesk's question ..."), in case it was meant as a new task.
+* **A new task while one is unfinished is asked about first.** A message that starts with `new task:` is never an
+  answer. If the computer is on a task (working, or waiting for an answer), the server keeps the new task and asks:
+  "FlowDesk on PC is busy with a task: ..., and is waiting for an answer to: .... Stop that task and start your new
+  one? Reply yes ... or no ...". `yes` stops the earlier task and starts the new one; `no` keeps the earlier task
+  and shows its question again; any other message drops the new task and goes to the earlier task as usual. The new
+  task waits for that answer for 10 minutes. With nothing running, `new task: ...` simply starts the task. A caller
+  that keeps its conversation's id (the A2A `contextId`) from one message to the next gets the same question when a
+  message comes from another conversation while a task is unfinished; the server only does this once it has seen
+  that caller send the same id twice, since many callers send none, or a new one with each message.
 * **Blocking and streaming.** A blocking `SendMessage` returns at the question, at the end, or after
   `FLOWDESK_A2A_WAIT_SECONDS` with the last step; `SendStreamingMessage` streams every step. A blocking call that
   ends any way but completed (stopped, failed, refused because the computer is offline or busy) gets a message

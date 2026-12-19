@@ -39,6 +39,20 @@ public static class ImageEncoder
         return new RawScreenshot(new ScreenSize(width, height), pixels);
     }
 
+    /// <summary>The picture with its colours turned around (light for dark), for reading light text on a dark background.</summary>
+    public static RawScreenshot Invert(RawScreenshot shot)
+    {
+        var pixels = new byte[shot.Bgra.Length];
+        for (var i = 0; i + 3 < pixels.Length; i += 4)
+        {
+            pixels[i] = (byte)(255 - shot.Bgra[i]);
+            pixels[i + 1] = (byte)(255 - shot.Bgra[i + 1]);
+            pixels[i + 2] = (byte)(255 - shot.Bgra[i + 2]);
+            pixels[i + 3] = shot.Bgra[i + 3];
+        }
+        return new RawScreenshot(shot.Size, pixels);
+    }
+
     private static byte[] Encode(RawScreenshot shot, ScreenSize target, SKEncodedImageFormat format, int quality, Action<SKCanvas>? draw = null)
     {
         var info = new SKImageInfo(shot.Size.Width, shot.Size.Height, SKColorType.Bgra8888, SKAlphaType.Opaque);
