@@ -217,6 +217,54 @@ public class LinuxWebFormTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// Light labels on small dark buttons in a notice card, rendered by a real browser: the text engine alone tends to
+    /// skip them; FlowDesk's second look finds them where the buttons are.
+    /// </summary>
+    [LinuxBrowserAccessibilityFact]
+    public async Task Light_labels_on_small_dark_buttons_in_a_browser_are_found_where_the_buttons_are()
+    {
+        if (new TesseractEngine().Problem is not null) return;
+        var reader = LinuxFocusReader.Create();
+        reader.Read(Timeout);
+        var ui = new LinuxUiAutomation(reader);
+        var profile = Path.Combine(Path.GetTempPath(), $"flowdesk-notice-{Guid.NewGuid():N}");
+        var browser = LinuxDesktopTests.Start(Environment.GetEnvironmentVariable("FLOWDESK_BROWSER_PATH")!,
+            "--no-sandbox", "--no-first-run", "--disable-gpu", "--force-device-scale-factor=1", "--password-store=basic",
+            "--disable-features=Translate", "--disable-background-networking", "--disable-component-update",
+            ChromiumPrograms.AccessibilityFlag, $"--user-data-dir={profile}", "--window-position=0,0", "--window-size=1200,760",
+            Page("notice-card.html"));
+        try
+        {
+            var page = LinuxDesktopTests.WaitFor(() => ui.Snapshot(Timeout),
+                s => s?.Controls.Count(c => c.Type == "Button" && c.Name is "Got it" or "Options") == 2, seconds: 40)!;
+            Assert.NotNull(page);
+            Thread.Sleep(500);
+            page = ui.Snapshot(Timeout)!;
+            var gotIt = page.Controls.Single(c => c is { Type: "Button", Name: "Got it" }).Bounds;
+            var options = page.Controls.Single(c => c is { Type: "Button", Name: "Options" }).Bounds;
+            var shot = new LinuxComputer().CaptureScreen();
+            var text = new ScreenTextReader(new TesseractEngine());
+
+            var plain = await text.ReadAsync(shot, null, CancellationToken.None);
+            output.WriteLine($"Without the second look: \"Got it\" {(ScreenTextReader.Holds(plain, "Got it") ? "found" : "missed")}, " +
+                             $"\"Options\" {(ScreenTextReader.Holds(plain, "Options") ? "found" : "missed")}");
+            foreach (var (find, button) in new[] { ("Got it", gotIt), ("Options", options) })
+            {
+                var lines = await text.ReadLookingForAsync(shot, null, find, CancellationToken.None);
+                var line = Assert.Single(lines, l => l.Text.Contains(find, StringComparison.Ordinal));
+                output.WriteLine($"{find}: read at {line.Bounds}, the button is at {button}");
+                var centre = line.Bounds.Center;
+                Assert.InRange(centre.X, button.Left, button.Left + button.Width);
+                Assert.InRange(centre.Y, button.Top, button.Top + button.Height);
+            }
+        }
+        finally
+        {
+            Close(browser, profile);
+        }
+    }
+
     /// <summary>Sending a form changes a small part of the screen: that part is read again, and the text agrees with a full read.</summary>
     [LinuxBrowserAccessibilityFact]
     public void After_a_small_change_only_the_changed_part_is_read_again_and_the_text_agrees_with_a_full_read()

@@ -109,8 +109,14 @@ to the computer's current A2A task:
   summary), when it **stops or can't start** (and why, for example "FlowDesk on PC is not connected"), or after
   `FLOWDESK_A2A_WAIT_SECONDS` with "FlowDesk is still working ... Last step: ...".
 * While FlowDesk waits, **the next message is the answer**: `yes` approves, other text rejects with that note (or
-  answers a question), `stop` ends the task.
+  answers a question), `stop` ends the task. The reply then begins "Your message was taken as the answer to
+  FlowDesk's question ...", so a message meant as a new task is noticed.
 * While FlowDesk works, any message checks on it (it does not start a new task), and `stop` stops it.
+* **To start a new task while one is unfinished**, begin the message with `new task:`. FlowDesk asks first: "FlowDesk
+  on PC is busy with a task: ... Stop that task and start your new one? Reply yes ... or no ...". `yes` stops the
+  earlier task and starts the new one; `no` keeps the earlier task (its question is shown again); anything else
+  drops the new task and goes to the earlier one. A client that keeps its conversation's id gets the same question
+  for a message from another conversation.
 
 **Every reply carries the step log.** After FlowDesk's message, a blocking reply lists what FlowDesk did since the
 previous reply on that task, in Markdown: each step's thinking, its actions and a screenshot image, notes, and the

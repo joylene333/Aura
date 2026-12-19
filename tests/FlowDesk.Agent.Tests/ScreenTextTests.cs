@@ -156,6 +156,146 @@ public class ScreenTextTests
         Assert.InRange(line.Bounds.Left, 795, 810);
     }
 
+    /// <summary>
+    /// A light page with dark text, and a notice card in a corner with two small buttons, light labels on a black and
+    /// on a blue pill, as many pages show.
+    /// </summary>
+    internal static RawScreenshot PageWithDarkButtons()
+    {
+        using var bitmap = new SKBitmap(new SKImageInfo(1600, 1000, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        using (var canvas = new SKCanvas(bitmap))
+        {
+            canvas.Clear(SKColors.White);
+            using var font = new SKFont(SKTypeface.Default, 16);
+            using var dark = new SKPaint { Color = SKColors.Black, IsAntialias = true };
+            using var light = new SKPaint { Color = SKColors.White, IsAntialias = true };
+            canvas.DrawText("First Name", 200, 216, font, dark);
+            canvas.DrawText("Last Name", 200, 266, font, dark);
+            using var card = new SKPaint { Color = new SKColor(0xFA, 0xFA, 0xFA) };
+            canvas.DrawRect(30, 800, 300, 190, card);
+            font.Size = 13;
+            canvas.DrawText("This site keeps a few settings", 55, 833, font, dark);
+            canvas.DrawText("in your browser.", 55, 853, font, dark);
+            using var black = new SKPaint { Color = SKColors.Black, IsAntialias = true };
+            using var blue = new SKPaint { Color = new SKColor(0x1E, 0x3C, 0xC8), IsAntialias = true };
+            canvas.DrawRoundRect(new SKRoundRect(new SKRect(55, 930, 140, 960), 15), black);
+            canvas.DrawText("Got it", 76, 950, font, light);
+            canvas.DrawRoundRect(new SKRoundRect(new SKRect(160, 930, 260, 960), 15), blue);
+            canvas.DrawText("Settings", 180, 950, font, light);
+        }
+        return new RawScreenshot(new ScreenSize(1600, 1000), bitmap.Bytes);
+    }
+
+    [TesseractFact]
+    public async Task Light_labels_on_small_dark_buttons_are_found_by_a_second_look()
+    {
+        var shot = PageWithDarkButtons();
+        var reader = ScreenTextReader.For(DesktopPlatform.Linux);
+        // The engine alone skips them, even with the whole picture turned around.
+        var plain = await reader.ReadAsync(shot, null, CancellationToken.None);
+        Assert.False(ScreenTextReader.Holds(plain, "Got it"));
+
+        var lines = await reader.ReadLookingForAsync(shot, null, "Got it", CancellationToken.None);
+        var got = Assert.Single(lines, l => l.Text.Contains("Got it", StringComparison.Ordinal));
+        Assert.InRange(got.Bounds.Center.X, 60, 135);
+        Assert.InRange(got.Bounds.Center.Y, 932, 958);
+        var settings = Assert.Single(lines, l => l.Text.Contains("Settings", StringComparison.Ordinal));
+        Assert.InRange(settings.Bounds.Center.X, 165, 255);
+        Assert.Contains(lines, l => l.Text.Contains("First Name", StringComparison.Ordinal)); // the first look is kept
+
+        // Only an area: positions are still on the screen.
+        var area = await reader.ReadLookingForAsync(shot, new ScreenRect(0, 780, 400, 220), "Got it", CancellationToken.None);
+        var inArea = Assert.Single(area, l => l.Text.Contains("Got it", StringComparison.Ordinal));
+        Assert.InRange(inArea.Bounds.Center.X, 60, 135);
+        Assert.InRange(inArea.Bounds.Center.Y, 932, 958);
+    }
+
+    [TesseractFact]
+    public async Task Light_text_in_a_dark_window_is_read_with_the_colours_turned_around()
+    {
+        using var bitmap = new SKBitmap(new SKImageInfo(1200, 700, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        using (var canvas = new SKCanvas(bitmap))
+        {
+            canvas.Clear(new SKColor(0x1A, 0x1A, 0x1A));
+            using var font = new SKFont(SKTypeface.Default, 18);
+            using var light = new SKPaint { Color = new SKColor(0xDD, 0xDD, 0xDD), IsAntialias = true };
+            canvas.DrawText("Monthly report", 80, 120, font, light);
+            canvas.DrawText("Export as file", 80, 200, font, light);
+        }
+        var shot = new RawScreenshot(new ScreenSize(1200, 700), bitmap.Bytes);
+        var lines = await ScreenTextReader.For(DesktopPlatform.Linux).ReadLookingForAsync(shot, null, "Export", CancellationToken.None);
+        Assert.Contains(lines, l => l.Text.Contains("Export as file", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_second_look_is_taken_only_when_the_first_misses()
+    {
+        var engine = new CountingEngine();
+        var reader = new ScreenTextReader(engine);
+        var shot = PageWithDarkButtons();
+
+        var found = await reader.ReadLookingForAsync(shot, null, "First Name", CancellationToken.None);
+        Assert.Equal(1, engine.Calls);
+        Assert.Single(found);
+
+        engine.Calls = 0;
+        var missed = await reader.ReadLookingForAsync(shot, null, "Got it", CancellationToken.None);
+        Assert.Equal(3, engine.Calls); // the dark shapes, then the whole picture turned around
+        Assert.Single(missed); // the fake engine reads nothing new: nothing is made up
+    }
+
+    [Fact]
+    public void Small_dark_shapes_with_labels_are_found_but_not_a_dark_window_or_plain_text()
+    {
+        var patches = DarkPatches.Find(PageWithDarkButtons());
+        Assert.Equal(2, patches.Count);
+        Assert.InRange(patches[0].Left, 52, 60);
+        Assert.InRange(patches[1].Left, 156, 164);
+        Assert.All(patches, p => Assert.InRange(p.Height, 24, 36));
+
+        Assert.Empty(DarkPatches.Find(Screen(800, 600, ("Only dark text on light", 50, 50, 18))));
+        var darkWindow = new RawScreenshot(new ScreenSize(400, 300), Enumerable.Repeat(new byte[] { 20, 20, 20, 255 }, 400 * 300).SelectMany(b => b).ToArray());
+        Assert.Empty(DarkPatches.Find(darkWindow));
+    }
+
+    [Fact]
+    public void Lines_found_on_the_combined_picture_go_back_to_their_shape_and_stray_marks_are_dropped()
+    {
+        var (picture, slots) = DarkPatches.Combine(PageWithDarkButtons())!.Value;
+        Assert.Equal(2, slots.Count);
+        Assert.True(picture.Size.Height >= slots.Sum(s => s.To.Height));
+        var second = slots[1];
+        var word = new TextWord("Settings", new ScreenRect(second.To.Left + 20, second.To.Top + 8, 60, 14));
+        var stray = new TextWord("(", new ScreenRect(second.To.Left + 1, second.To.Top + 2, 4, 26));
+        var placed = Assert.Single(DarkPatches.Place([new TextLine("( Settings", ScreenTextReader.Union([stray.Bounds, word.Bounds]), [stray, word])], slots));
+        Assert.Equal("Settings", placed.Text);
+        Assert.Equal(second.From.Left + 20, placed.Bounds.Left);
+        Assert.Equal(second.From.Top + 8, placed.Bounds.Top);
+    }
+
+    [Fact]
+    public void Turning_the_colours_around_keeps_the_alpha()
+    {
+        var shot = new RawScreenshot(new ScreenSize(1, 1), [10, 20, 30, 255]);
+        Assert.Equal(new byte[] { 245, 235, 225, 255 }, ImageEncoder.Invert(shot).Bgra);
+    }
+
+    /// <summary>Reads the same one line from every picture, and counts the reads.</summary>
+    private sealed class CountingEngine : ITextEngine
+    {
+        public int Calls { get; set; }
+        public string? Problem => null;
+        public int MaxSide => 4000;
+
+        public Task<IReadOnlyList<TextLine>> RecognizeAsync(string pngPath, CancellationToken cancellationToken)
+        {
+            Calls++;
+            var line = new TextLine("First Name", new ScreenRect(400, 400, 180, 30), [new TextWord("First", new ScreenRect(400, 400, 80, 30)),
+                new TextWord("Name", new ScreenRect(490, 400, 90, 30))]);
+            return Task.FromResult<IReadOnlyList<TextLine>>(Calls == 1 ? [line] : []);
+        }
+    }
+
     [Fact]
     public async Task PowerShell_that_a_policy_blocks_is_not_started_again_for_every_screenshot()
     {

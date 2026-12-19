@@ -134,7 +134,7 @@ internal sealed partial class ComputerTools
         IReadOnlyList<TextLine> lines;
         try
         {
-            lines = await Text.ReadAsync(Capture(), area, cancellationToken);
+            lines = await Text.ReadLookingForAsync(Capture(), area, find, cancellationToken);
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or IOException or System.ComponentModel.Win32Exception)
         {
@@ -363,7 +363,7 @@ internal sealed partial class ComputerTools
                 IReadOnlyList<TextLine> lines;
                 try
                 {
-                    lines = await Text!.ReadAsync(Computer.CaptureScreen(), area, cancellationToken);
+                    lines = await Text!.ReadLookingForAsync(Computer.CaptureScreen(), area, text, cancellationToken);
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or IOException)
                 {

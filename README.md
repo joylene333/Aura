@@ -209,7 +209,9 @@ ada@example.com; Alan Turing, alan@example.com. Don't save."* Hands off the mous
 
 When FlowDesk needs a go-ahead before saving, or a value it doesn't have, the agent shows its question with a picture
 of FlowDesk's screen. Reply `yes`, say what to do instead, or reply `stop`. When FlowDesk finishes, the agent shows
-its summary. A long task answers "FlowDesk is still working" after 10 minutes; any message then checks on it.
+its summary. A long task answers "FlowDesk is still working" after 10 minutes; any message then checks on it. To
+start something else while a task is unfinished, begin with `new task:`; FlowDesk asks before it stops the earlier
+task.
 
 | FlowDesk asks before saving | Finished |
 |---|---|
