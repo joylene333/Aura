@@ -176,7 +176,9 @@ public class LinuxWindowTests
         // What the instructions ask: go to a cell through the Name Box (at its place in a maximised Calc window),
         // keep leading zeros with an apostrophe, and enter calculated values as formulas.
         var file = Path.Combine(Path.GetTempPath(), $"flowdesk-cells-{Guid.NewGuid():N}.ods");
-        var nameBox = new Dictionary<string, object?> { ["x"] = 60, ["y"] = 111, ["clearFirst"] = true };
+        // The Name Box's place on the screen, in the screenshot pixels the model answers in.
+        var (boxX, boxY) = ScreenshotPixels.Point(new LinuxComputer().GetScreenSize(), 60, 111, Options);
+        var nameBox = new Dictionary<string, object?> { ["x"] = boxX, ["y"] = boxY, ["clearFirst"] = true };
         Func<ChatResponse> GoTo(string cell) => ScriptedChatClient.Call("type_text", new(nameBox) { ["text"] = cell });
         var model = new ScriptedChatClient(
             ScriptedChatClient.Call("open_application", new() { ["name"] = "LibreOffice Calc" }),

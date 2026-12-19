@@ -485,6 +485,9 @@ Xvfb :99 -screen 0 1280x800x24 & DISPLAY=:99 openbox &
 DISPLAY=:99 FLOWDESK_X11_TESTS=1 dotnet test   # needs mousepad, xterm, wmctrl and LibreOffice Calc
 ```
 
+Any screen size works (1280x800, 1600x1000 and 1920x1080 are tested): a test that finds a place in screen pixels
+converts it to the screenshot pixels the model answers in, as FlowDesk shrinks a screen larger than 1280x800.
+
 The keyboard focus tests read the focused text field in Mousepad and the current cell in LibreOffice Calc through a
 real AT-SPI bus. They need `at-spi2-core` (and `libreoffice-gtk3` for the Calc one) and a D-Bus session:
 
