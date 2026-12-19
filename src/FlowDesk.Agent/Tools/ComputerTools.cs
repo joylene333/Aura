@@ -774,9 +774,7 @@ internal sealed partial class ComputerTools(
         string check;
         if (result.Unsupported)
         {
-            if (FallbackPoint(target, out var refusal) is not { } point) return ($"Not filled {label}: {refusal}", false);
-            computer.Click(point, MouseButton.Left, 1);
-            await Task.Delay(150, cancellationToken);
+            if (await PutFocusIn(target, cancellationToken) is { } problem) return ($"Not filled {label}: {problem}", false);
             computer.PressKeys(PlatformText.SelectAll(options.Platform));
             await Task.Delay(50, cancellationToken);
             var before = ReadTypingField(null, null);
@@ -792,6 +790,58 @@ internal sealed partial class ComputerTools(
             check = SetCheck(target, value, result);
         }
         return ($"{label} = \"{Abbreviate(value)}\".{check}", _entries.GetValueOrDefault(EntryKey(target)) != EntryCheck.Differs);
+    }
+
+    /// <summary>
+    /// Puts the keyboard focus in a field from the control list before typing into it. First without the mouse, through
+    /// the accessibility interface: a click at the field's centre can land on whatever covers it (a bar that stays on
+    /// top of a scrolled page, a banner) and follow a link there, and cannot reach a field at the window's edge. A click
+    /// is the fallback, for controls that cannot take the focus that way. Either way, the focus is then read back, and
+    /// nothing is typed when it is plainly somewhere else. Returns why not, or null when the field is ready.
+    /// </summary>
+    private async Task<string?> PutFocusIn(UiControl target, CancellationToken cancellationToken)
+    {
+        var focused = ui!.Focus(target.Id);
+        var clicked = false;
+        if (focused.Success)
+        {
+            _log.LogInformation("Control [{Control}] has the focus; typing without a click", target.Id);
+            await Task.Delay(100, cancellationToken);
+        }
+        else
+        {
+            if (FallbackPoint(target, out var refusal) is not { } point) return refusal;
+            computer.Click(point, MouseButton.Left, 1);
+            clicked = true;
+            await Task.Delay(150, cancellationToken);
+        }
+
+        FocusedControl? now = null;
+        try { now = focus?.Read(options.FocusReadTimeout); }
+        catch (Exception ex) { _log.LogDebug(ex, "Could not read the focus before typing"); }
+        if (now is null) return null;  // Nothing to tell from: type as before.
+        if (now.IsWebPage)
+            return "the keyboard focus is on the page, not in the field (something may cover the field), so nothing was typed. " +
+                   "Close or scroll away what covers it, or scroll the field into the middle of the window, and try again.";
+        if (target.IsPassword && !now.IsPassword)
+            return "the keyboard focus is not in a password field, so the password was not typed anywhere. Scroll the field " +
+                   "into the middle of the window and try again.";
+        if (clicked && now.Bounds is { IsEmpty: false } box && !MostlyIn(box, target.Bounds))
+            return "the click did not reach the field: the keyboard focus is in another control (something may cover the " +
+                   "field), so nothing was typed. Scroll the field into the middle of the window and try again.";
+        return null;
+    }
+
+    /// <summary>
+    /// Whether at least half of the focused control's box is inside the field's box (with a few pixels to spare for
+    /// borders): the field itself, or a part of it, has the focus. A bar or link over the field, or another field, does not.
+    /// </summary>
+    private static bool MostlyIn(ScreenRect focused, ScreenRect field, int slack = 4)
+    {
+        if (field.IsEmpty) return true;  // Nothing to compare with.
+        long width = Math.Min(focused.Left + focused.Width, field.Left + field.Width + slack) - Math.Max(focused.Left, field.Left - slack);
+        long height = Math.Min(focused.Top + focused.Height, field.Top + field.Height + slack) - Math.Max(focused.Top, field.Top - slack);
+        return width > 0 && height > 0 && 2 * width * height >= (long)focused.Width * focused.Height;
     }
 
     /// <summary>Ticks or clears a check box or radio button from the control list, for fill_form; a failure does not stop the form.</summary>
@@ -1215,9 +1265,7 @@ internal sealed partial class ComputerTools(
         if (result.Unsupported)
         {
             _log.LogInformation("Control [{Control}] takes no value directly; typing instead", control);
-            if (FallbackPoint(target, out var refusal) is not { } point) return Refuse("set_field", refusal!);
-            computer.Click(point, MouseButton.Left, 1);
-            await Task.Delay(150, cancellationToken);
+            if (await PutFocusIn(target, cancellationToken) is { } problem) return Refuse("set_field", $"Nothing was typed into [{control}]: {problem}");
             computer.PressKeys(PlatformText.SelectAll(options.Platform));
             await Task.Delay(50, cancellationToken);
             var field = ReadTypingField(null, null);
@@ -1283,8 +1331,11 @@ internal sealed partial class ComputerTools(
         {
             // Most drop-downs jump to an entry as its text is typed.
             _log.LogInformation("Control [{Control}] does not list its entries; typing the entry instead", control);
-            if (FallbackPoint(target, out var refusal) is not { } point) return Refuse("select_option", refusal!);
-            computer.Click(point, MouseButton.Left, 1);
+            if (!ui!.Focus(control).Success)
+            {
+                if (FallbackPoint(target, out var refusal) is not { } point) return Refuse("select_option", refusal!);
+                computer.Click(point, MouseButton.Left, 1);
+            }
             await Task.Delay(200, cancellationToken);
             computer.TypeText(option, options.TypingDelay, cancellationToken);
             computer.PressKeys([VirtualKey.Enter]);

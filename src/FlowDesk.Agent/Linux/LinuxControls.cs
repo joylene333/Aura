@@ -21,6 +21,8 @@ public sealed class LinuxUiAutomation(LinuxFocusReader reader) : IUiAutomation
 
     public UiActionResult Press(int controlId) => reader.Act(controlId, ActionTimeout, LinuxFocusReader.Press);
 
+    public UiActionResult Focus(int controlId) => reader.Act(controlId, ActionTimeout, LinuxFocusReader.FocusOn);
+
     public UiActionResult SetChecked(int controlId, bool isChecked) =>
         reader.Act(controlId, ActionTimeout, (e, c) => LinuxFocusReader.SetChecked(e, c, isChecked));
 
@@ -450,6 +452,26 @@ public sealed partial class LinuxFocusReader
             : $"Set [{control.Id}] {Describe(control)}; it now shows \"{Shorten(now)}\"", now);
     }
 
+    internal static UiActionResult FocusOn(IntPtr element, UiControl control)
+    {
+        var component = atspi_accessible_get_component_iface(element);
+        if (component == IntPtr.Zero) return UiActionResult.NotSupported($"[{control.Id}] cannot be given the focus directly.");
+        try
+        {
+            var done = atspi_component_grab_focus(component, out var error);
+            if (Failed(error) || done == 0) return UiActionResult.NotSupported($"[{control.Id}] did not take the focus.");
+        }
+        finally { g_object_unref(component); }
+        // Applications report the focus a moment after taking it.
+        for (var i = 0; i < 10; i++)
+        {
+            if (i > 0) Thread.Sleep(30);
+            atspi_accessible_clear_cache_single(element);
+            if (HasState(element, StateFocused)) return UiActionResult.Done($"Focused [{control.Id}] {Describe(control)}");
+        }
+        return UiActionResult.NotSupported($"[{control.Id}] did not take the focus.");
+    }
+
     internal static UiActionResult Press(IntPtr element, UiControl control) =>
         DoAction(element)
             ? UiActionResult.Done($"Pressed [{control.Id}] {Describe(control)}")
@@ -547,6 +569,7 @@ public sealed partial class LinuxFocusReader
     private static string Shorten(string text) => text.Length <= 60 ? text : text[..60] + "…";
 
     [DllImport(LibAtspi)] private static extern IntPtr atspi_accessible_get_editable_text_iface(IntPtr accessible);
+    [DllImport(LibAtspi)] private static extern int atspi_component_grab_focus(IntPtr component, out IntPtr error);
     [DllImport(LibAtspi)] private static extern int atspi_editable_text_set_text_contents(IntPtr editable, [MarshalAs(UnmanagedType.LPUTF8Str)] string text, out IntPtr error);
     [DllImport(LibAtspi)] private static extern IntPtr atspi_accessible_get_action_iface(IntPtr accessible);
     [DllImport(LibAtspi)] private static extern int atspi_action_get_n_actions(IntPtr action, out IntPtr error);

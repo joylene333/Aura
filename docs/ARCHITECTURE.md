@@ -328,6 +328,17 @@ and less to read per step. FlowDesk also trims its own waits.
   goes on. Between fields it checks, as `type_rows` does, that the person has not taken the mouse and
   that the allowed window is still in front. It stops at the first field that does not read back as given, and the
   result has a line per field.
+* **Focus before typing, without the mouse first.** A field from the control list that takes no value directly (some
+  browsers expose web fields that way) is typed into. Before that, FlowDesk gives the field the keyboard focus through
+  the accessibility interface (`IUiAutomation.Focus`: UI Automation `SetFocus` on Windows, `AXFocused` on a Mac,
+  AT-SPI `grab_focus` on Linux), and only counts it when the field then reports that it has the focus. A click at the
+  field's centre is the fallback, for controls that cannot take the focus that way: a click can land on whatever
+  covers the field (a bar that stays on top of a scrolled page, a notice) and follow a link there, and a field at
+  the window's edge is refused outright. Either way the focus is read back before anything is typed, and nothing is
+  typed when it is on the page itself, when a click left it in another control (less than half of that control's box
+  is inside the field's), or, for a password field, when it is not in a password field: a password is never typed
+  anywhere else. The same goes for `set_field`, and `select_option` focuses a drop-down the same way before typing an
+  entry. When the focus cannot be read, typing goes ahead as before.
 * **Every entry read back.** Where the focus reader can read a field (all three platforms, for most applications),
   FlowDesk reads it again after `type_text`, `set_field` and `fill_form`. A value that lost characters on the way
   (the field holds the text with some characters missing) is selected and typed again, slowly

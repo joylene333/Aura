@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Form: |0||</title>
+<style>
+  body { font: 15px sans-serif; margin: 0; background: #fff; }
+  /* A bar that stays on top of the page as it scrolls, with links in it, as many sites have. */
+  #bar { position: fixed; top: 0; left: 0; right: 0; height: 90px; background: #234; display: flex; align-items: center; gap: 0; z-index: 10; }
+  #bar a { color: #fff; display: block; flex: 1; height: 90px; line-height: 90px; text-align: center; text-decoration: none; }
+  /* A notice in a corner, over the page, until someone closes it. */
+  #notice { position: fixed; left: 0; bottom: 0; width: 420px; height: 150px; background: #fff; border: 1px solid #888; z-index: 10; padding: 12px; box-sizing: border-box; }
+  main { padding: 120px 24px 0; }
+  table { border-collapse: collapse; }
+  td { padding: 8px 10px; }
+  td.label { text-align: right; color: #333; width: 120px; }
+  input { width: 240px; padding: 4px; font: inherit; }
+  .gap { height: 900px; }
+</style>
+</head>
+<body>
+<div id="bar"><a href="#" onclick="left(); return false">Home</a><a href="#" onclick="left(); return false">Help</a><a href="#" onclick="left(); return false">Sign in</a></div>
+<div id="notice">This site uses cookies. <button>OK</button></div>
+<main>
+<div class="gap"></div>
+<table>
+  <tr><td class="label">Full name</td><td><input type="text" id="name"></td></tr>
+  <tr><td class="label">Pass code</td><td><input type="password" id="code"></td></tr>
+</table>
+<div style="height: 300px"></div>
+<table>
+  <tr><td class="label">Town</td><td><input type="text" id="town"></td></tr>
+</table>
+<div id="spacer" style="height: 400px"></div>
+<table>
+  <tr><td class="label">Last field</td><td><input type="text" id="last"></td></tr>
+</table>
+<div class="gap"></div>
+</main>
+<script>
+  // The title says what the fields hold (the pass code by its length only), or that a link took the page away.
+  let gone = false;
+  function show() {
+    if (gone) return;
+    const v = id => document.getElementById(id).value;
+    document.title = 'Form: ' + [v('name'), v('code').length, v('town'), v('last')].join('|');
+  }
+  function left() { gone = true; document.title = 'Left the form'; }
+  for (const id of ['name', 'code', 'town', 'last']) document.getElementById(id).addEventListener('input', show);
+  // Scrolled so that the first two fields are under the bar, the town under the notice and the last field mostly below the
+  // window. Placed again whenever the window's inner size changes (a browser bar that shows up later shrinks it).
+  function place() {
+    const name = document.getElementById('name').getBoundingClientRect();
+    window.scrollBy(0, name.top - 20);
+    const town = document.getElementById('town').getBoundingClientRect();
+    document.getElementById('notice').style.top = (town.top - 40) + 'px';
+    document.getElementById('notice').style.bottom = 'auto';
+    // The last field's top is just above the window's bottom edge: most of it is outside the window.
+    const spacer = document.getElementById('spacer');
+    const last = document.getElementById('last').getBoundingClientRect();
+    spacer.style.height = Math.max(0, spacer.offsetHeight + (window.innerHeight - 10) - last.top) + 'px';
+    document.body.dataset.ready = 'yes';
+  }
+  window.addEventListener('load', place);
+  window.addEventListener('resize', place);
+</script>
+</body>
+</html>
