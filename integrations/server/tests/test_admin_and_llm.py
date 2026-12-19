@@ -24,7 +24,9 @@ def test_admin_page_is_served_with_a_strict_policy():
     client = TestClient(app)
     page = client.get("/flowdesk/")
     assert page.status_code == 200 and "FlowDesk admin" in page.text
-    assert 'id="llmMarks"' in page.text
+    # Only the computers: the model comes from the environment, and tips and routines are behind FLOWDESK_ADMIN_ADVANCED.
+    assert 'id="computers"' in page.text and 'id="modelLine"' in page.text and "Add computer" in page.text
+    assert 'id="llmMarks"' not in page.text and 'id="vision"' not in page.text and "<body data-advanced" not in page.text
     assert "script-src 'self'" in page.headers["content-security-policy"]
     assert client.get("/flowdesk/admin.js").headers["content-type"].startswith("text/javascript")
     redirect = client.get("/flowdesk", follow_redirects=False)
@@ -170,8 +172,6 @@ def test_screen_marks_and_the_step_limit_can_be_set_in_the_environment(monkeypat
 
 def test_how_web_pages_are_worked_is_chosen_with_the_model_and_sent_with_each_task():
     client = TestClient(app)
-    page = client.get("/flowdesk/").text
-    assert 'id="llmWebPages"' in page and 'value="pixels"' in page
     assert client.get("/flowdesk/llm", headers=ADMIN).json()["environment"]["webPages"] == "controls"
 
     saved = client.put("/flowdesk/llm", json=body(webPages="pixels"), headers=ADMIN)

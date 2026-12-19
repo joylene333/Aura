@@ -32,7 +32,7 @@ Add an **A2A Agent** component to the flow and connect it to the Agent as a tool
 | Setting | Value |
 |---|---|
 | Agent URL | `https://<your FlowDesk server>/flowdesk/a2a/routines` |
-| API key | the computer's **A2A key** (from the FlowDesk menu or the admin page) |
+| API key | the computer's **A2A key** (shown when the computer is added in the FlowDesk menu or on the admin page) |
 | Timeout | `900` seconds |
 | Tool mode | on |
 | Tool name | `run_web_routine` |
@@ -132,7 +132,8 @@ Requests that work badly:
 ## Saved routines
 
 - Learned routines are saved and reused automatically. With `FLOWDESK_ROUTINE_AUTO_SAVE=false` on the server, they
-  wait for approval on the FlowDesk admin page instead.
+  wait for approval on the FlowDesk admin page instead (its Web routines section, shown with
+  `FLOWDESK_ADMIN_ADVANCED=true`).
 - A routine is named after what it gets and where, for example *Download pdf files from Document library
-  (example.org)*. You can rename, edit, try or delete it on the admin page.
+  (example.org)*. With `FLOWDESK_ADMIN_ADVANCED=true` you can rename, edit, try or delete it on the admin page.
 - Only runs that actually got files are kept.

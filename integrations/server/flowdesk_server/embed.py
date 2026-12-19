@@ -10,7 +10,8 @@ it and asks this server for a link for that user:
 2. The host shows the link in a frame. The page swaps the code for a session (``POST /flowdesk/embed/session``) and
    removes it from the address; the session is a signed token, kept in that tab only, that lasts eight hours.
 3. With the session the page reaches the computer APIs, for that user's computers only (those paired from their
-   menu): pair, unpair, names, A2A keys, and Watch. The model settings and the tips stay on the admin page.
+   menu): pair (with the computer's A2A key at once), new A2A key, Watch and remove; application names too with
+   FLOWDESK_ADMIN_ADVANCED. FlowDesk's model is set in the server's environment.
 
 ``FLOWDESK_EMBED_ORIGINS`` lists the host application's origins that may frame the page (for example
 ``http://10.100.26.230:8080``); ``FLOWDESK_EMBED_SHARED=true`` lets every user of the host see and manage every
@@ -182,8 +183,10 @@ async def menu_page(request: Request) -> Response:
         return RedirectResponse("embed/", status_code=307)
     from .server import _PAGE_HEADERS, _STATIC
 
-    page = (_STATIC / "admin.html").read_text(encoding="utf-8")
-    page = page.replace("<body>", '<body data-mode="embed">', 1).replace('<script src="admin.js">', '<script src="../admin.js">', 1)
+    from .config import mark_page
+
+    page = mark_page((_STATIC / "admin.html").read_text(encoding="utf-8"))
+    page = page.replace("<body", '<body data-mode="embed"', 1).replace('<script src="admin.js">', '<script src="../admin.js">', 1)
     ancestors = " ".join(["'self'", *frame_origins()])
     headers = dict(_PAGE_HEADERS)
     headers["Content-Security-Policy"] = headers["Content-Security-Policy"].replace("frame-ancestors 'none'",

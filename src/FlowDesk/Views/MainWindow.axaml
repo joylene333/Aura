@@ -3,153 +3,335 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:FlowDesk.ViewModels"
-        mc:Ignorable="d" d:DesignWidth="560" d:DesignHeight="640"
+        mc:Ignorable="d" d:DesignWidth="580" d:DesignHeight="680"
         x:Class="FlowDesk.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="FlowDesk"
         Icon="/Assets/flowdesk.ico"
-        Width="560" Height="640" MinWidth="460" MinHeight="480"
+        Width="580" Height="680" MinWidth="460" MinHeight="500"
+        Background="#F5F4FA"
         WindowStartupLocation="CenterScreen">
 
+  <!-- Markup only: every binding and command is the same as before, so the look changes and nothing else.
+       Plain Avalonia styles, so it looks the same on Windows, Mac and Linux. -->
   <Window.Styles>
-    <Style Selector="TextBlock.label">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Opacity" Value="0.7" />
-      <Setter Property="Margin" Value="0,12,0,4" />
-    </Style>
+    <!-- Cards -->
     <Style Selector="Border.card">
-      <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundAltHighBrush}" />
-      <Setter Property="BorderBrush" Value="#22512BD4" />
+      <Setter Property="Background" Value="White" />
+      <Setter Property="BorderBrush" Value="#E6E3F0" />
       <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="18,16" />
+      <Setter Property="BoxShadow" Value="0 1 3 0 #0F1A1033" />
+    </Style>
+    <Style Selector="StackPanel.cards > Border.card">
+      <Setter Property="Margin" Value="0,0,0,12" />
+    </Style>
+
+    <!-- Text -->
+    <Style Selector="TextBlock.section">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="#1F1A33" />
+    </Style>
+    <Style Selector="TextBlock.eyebrow">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="LetterSpacing" Value="0.6" />
+      <Setter Property="Foreground" Value="#6B4BE0" />
+    </Style>
+    <Style Selector="TextBlock.label">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Foreground" Value="#2C2640" />
+      <Setter Property="Margin" Value="0,14,0,6" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.hint">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="#6E6A80" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="LineHeight" Value="17" />
+    </Style>
+
+    <!-- Inputs -->
+    <Style Selector="TextBox">
       <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="Padding" Value="16" />
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="Padding" Value="10,8" />
+    </Style>
+    <Style Selector="CheckBox">
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="RadioButton">
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+
+    <!-- Buttons -->
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="12,6" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Button.subtle">
+      <Setter Property="Background" Value="#F0EDFB" />
+      <Setter Property="Foreground" Value="#4A2BC2" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.subtle:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#E3DDF9" />
+      <Setter Property="Foreground" Value="#3A1FA8" />
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="#512BD4" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Padding" Value="20,9" />
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#4322B8" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.danger">
+      <Setter Property="Background" Value="#D2453E" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Padding" Value="22,9" />
+    </Style>
+    <Style Selector="Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#B83731" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+
+    <!-- Tabs: compact, with the brand colour under the open one -->
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="Margin" Value="0,0,20,0" />
+      <Setter Property="Foreground" Value="#6E6A80" />
+    </Style>
+    <Style Selector="TabItem:selected">
+      <Setter Property="Foreground" Value="#1F1A33" />
+    </Style>
+    <Style Selector="TabItem:selected /template/ Border#PART_SelectedPipe">
+      <Setter Property="Background" Value="#512BD4" />
+    </Style>
+
+    <!-- Log rows -->
+    <Style Selector="ListBox.log ListBoxItem">
+      <Setter Property="Padding" Value="8,7" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Margin" Value="0,1" />
+    </Style>
+    <Style Selector="Border.chip">
+      <Setter Property="Background" Value="#F0EDFB" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="8,1" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="VerticalAlignment" Value="Top" />
     </Style>
   </Window.Styles>
 
   <DockPanel>
     <!-- Header: name and connection status -->
-    <Border DockPanel.Dock="Top" Background="#512BD4" Padding="18,12">
+    <Border DockPanel.Dock="Top" Padding="20,14">
+      <Border.Background>
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+          <GradientStop Offset="0" Color="#5B34E0" />
+          <GradientStop Offset="1" Color="#3B1FA6" />
+        </LinearGradientBrush>
+      </Border.Background>
       <Grid ColumnDefinitions="Auto,*,Auto">
-        <Image Source="/Assets/flowdesk.png" Width="28" Height="28" VerticalAlignment="Center" />
-        <StackPanel Grid.Column="1" Margin="10,0" VerticalAlignment="Center">
+        <Border Width="38" Height="38" CornerRadius="10" Background="#26FFFFFF" VerticalAlignment="Center">
+          <Image Source="/Assets/flowdesk.png" Width="26" Height="26" />
+        </Border>
+        <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
           <TextBlock Text="FlowDesk" FontSize="18" FontWeight="SemiBold" Foreground="White" />
-          <TextBlock Text="Desktop agent" FontSize="11" Foreground="#D9CFFF" />
+          <TextBlock Text="Desktop agent" FontSize="12" Foreground="#D9CFFF" />
         </StackPanel>
-        <Border Grid.Column="2" Background="#33FFFFFF" CornerRadius="12" Padding="10,4" VerticalAlignment="Center"
+        <Border Grid.Column="2" Background="White" CornerRadius="14" Padding="12,5" VerticalAlignment="Center"
                 ToolTip.Tip="{Binding ConnectionDetail}">
-          <StackPanel Orientation="Horizontal" Spacing="6">
+          <StackPanel Orientation="Horizontal" Spacing="7">
             <Ellipse Width="9" Height="9" Fill="{Binding ConnectionColor}" VerticalAlignment="Center" />
-            <TextBlock Text="{Binding ConnectionText}" Foreground="White" FontSize="12" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding ConnectionText}" Foreground="#2C2640" FontSize="12" FontWeight="SemiBold"
+                       VerticalAlignment="Center" />
           </StackPanel>
         </Border>
       </Grid>
     </Border>
 
-    <Border DockPanel.Dock="Bottom" Padding="18,8" Background="#0A512BD4">
-      <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Text="Move the mouse at any time to take back control." FontSize="11" Opacity="0.7" />
-        <TextBlock Grid.Column="1" Text="{Binding Version}" FontSize="11" Opacity="0.5" />
+    <Border DockPanel.Dock="Bottom" Padding="20,9" Background="White" BorderBrush="#E6E3F0" BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Ellipse Width="6" Height="6" Fill="#512BD4" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <TextBlock Grid.Column="1" Text="Move the mouse at any time to take back control." FontSize="12"
+                   Foreground="#6E6A80" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="2" Text="{Binding Version}" FontSize="11" Foreground="#9E9AAE" VerticalAlignment="Center" />
       </Grid>
     </Border>
 
-    <TabControl SelectedIndex="{Binding SelectedTab}" Margin="12,4,12,0">
+    <TabControl SelectedIndex="{Binding SelectedTab}" Margin="20,6,20,0" Padding="0">
       <!-- Activity -->
       <TabItem Header="Activity">
-        <DockPanel Margin="0,8,0,8">
+        <DockPanel Margin="0,10,0,14">
+          <!-- What FlowDesk is doing now -->
           <Border DockPanel.Dock="Top" Classes="card">
-            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto">
-              <TextBlock Text="{Binding CurrentTaskTitle}" FontWeight="SemiBold" FontSize="15" />
-              <TextBlock Grid.Row="1" Text="{Binding CurrentTaskDetail}" TextWrapping="Wrap" Opacity="0.75" Margin="0,4,12,0" />
-              <TextBlock Grid.Row="2" Text="{Binding LastResult}" TextWrapping="Wrap" Margin="0,8,12,0"
-                         IsVisible="{Binding LastResult, Converter={x:Static ObjectConverters.IsNotNull}}" />
-              <Button Grid.Column="1" Grid.RowSpan="3" VerticalAlignment="Center"
-                      Content="Stop" Command="{Binding StopCommand}"
-                      Background="#C2413B" Foreground="White" Padding="18,8" />
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto">
+              <TextBlock Classes="eyebrow" Text="NOW" />
+              <TextBlock Grid.Row="1" Text="{Binding CurrentTaskTitle}" FontWeight="SemiBold" FontSize="16"
+                         Foreground="#1F1A33" TextWrapping="Wrap" Margin="0,4,12,0" />
+              <TextBlock Grid.Row="2" Classes="hint" Text="{Binding CurrentTaskDetail}" FontSize="13" Margin="0,4,12,0" />
+              <Border Grid.Row="3" Grid.ColumnSpan="2" Background="#F6F4FD" CornerRadius="8" Padding="10,8" Margin="0,12,0,0"
+                      IsVisible="{Binding LastResult, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <TextBlock Text="{Binding LastResult}" TextWrapping="Wrap" FontSize="13" Foreground="#2C2640" />
+              </Border>
+              <Button Grid.Column="1" Grid.Row="1" Grid.RowSpan="2" VerticalAlignment="Center"
+                      Classes="danger" Content="Stop" Command="{Binding StopCommand}"
+                      ToolTip.Tip="Stop the task FlowDesk is doing" />
             </Grid>
           </Border>
+          <ProgressBar DockPanel.Dock="Top" IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="3" MinHeight="3"
+                       Margin="12,-3,12,0" Foreground="#512BD4" Background="Transparent" />
 
-          <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="2,14,0,6">
-            <TextBlock Text="Log" FontWeight="SemiBold" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Content="Clear" Command="{Binding ClearActivityCommand}" Padding="10,2" FontSize="12" />
-          </Grid>
-
-          <ListBox ItemsSource="{Binding Activity}" Background="Transparent">
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:ActivityItem">
-                <Grid ColumnDefinitions="64,84,*">
-                  <TextBlock Text="{Binding TimeText}" FontSize="12" Opacity="0.6" />
-                  <TextBlock Grid.Column="1" Text="{Binding Kind}" FontSize="12" Foreground="#512BD4" />
-                  <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="12" TextWrapping="Wrap" />
-                </Grid>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
+          <!-- The log -->
+          <Border Classes="card" Margin="0,12,0,0" Padding="12,12,12,8">
+            <DockPanel>
+              <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="6,0,0,6">
+                <TextBlock Classes="section" Text="Log" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Classes="subtle" Content="Clear" Command="{Binding ClearActivityCommand}"
+                        Padding="12,4" FontSize="12" />
+              </Grid>
+              <Grid>
+                <TextBlock Classes="hint" Text="Nothing yet. Each step of a task is listed here, newest first."
+                           HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="20"
+                           IsVisible="{Binding !Activity.Count}" />
+                <ListBox Classes="log" ItemsSource="{Binding Activity}" Background="Transparent">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ActivityItem">
+                      <Grid ColumnDefinitions="62,Auto,*">
+                        <TextBlock Text="{Binding TimeText}" FontSize="12" Foreground="#9E9AAE" Margin="0,1,0,0" />
+                        <Border Grid.Column="1" Classes="chip" Margin="0,0,10,0" MinWidth="72">
+                          <TextBlock Text="{Binding Kind}" FontSize="11" FontWeight="SemiBold" Foreground="#4A2BC2"
+                                     HorizontalAlignment="Center" />
+                        </Border>
+                        <TextBlock Grid.Column="2" Text="{Binding Message}" FontSize="12.5" Foreground="#2C2640"
+                                   TextWrapping="Wrap" />
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </Grid>
+            </DockPanel>
+          </Border>
         </DockPanel>
       </TabItem>
 
       <!-- Settings -->
       <TabItem Header="Settings">
-        <ScrollViewer>
-          <StackPanel Margin="0,4,8,16">
-            <TextBlock Classes="label" Text="Pairing key (from the admin page of your FlowDesk server, /flowdesk/)" />
-            <TextBox Text="{Binding PairingKeyInput}" PasswordChar="●" PlaceholderText="flowdesk1.…" />
-            <TextBlock Text="{Binding PairedWith}" FontSize="12" Opacity="0.7" Margin="0,6,0,0" />
+        <DockPanel>
+          <!-- Always in view: save, and what happened -->
+          <Border DockPanel.Dock="Bottom" Padding="0,12,0,14">
+            <Grid ColumnDefinitions="Auto,*">
+              <Button Content="Save and connect" Command="{Binding SaveSettingsCommand}" Classes="primary" />
+              <TextBlock Grid.Column="1" Text="{Binding SettingsMessage}" VerticalAlignment="Center" TextWrapping="Wrap"
+                         FontSize="13" Foreground="#2C2640" Margin="12,0,0,0" />
+            </Grid>
+          </Border>
 
-            <Expander Header="Advanced: enter the address and token separately" Margin="0,12,0,0"
-                      HorizontalAlignment="Stretch">
-              <StackPanel>
-                <TextBlock Classes="label" Text="Server address" Margin="0,0,0,4" />
-                <TextBox Text="{Binding ServerUrl}" PlaceholderText="https://app.example.com" />
-                <TextBlock Classes="label" Text="Device token" />
-                <TextBox Text="{Binding DeviceToken}" PasswordChar="●" />
-              </StackPanel>
-            </Expander>
+          <ScrollViewer>
+            <StackPanel Classes="cards" Margin="0,10,10,4">
+              <!-- Connection -->
+              <Border Classes="card">
+                <StackPanel>
+                  <TextBlock Classes="section" Text="Connect to your FlowDesk server" />
+                  <TextBlock Classes="hint" Margin="0,4,0,0"
+                             Text="Paste the pairing key shown when this computer was added on the FlowDesk server's admin page (/flowdesk/) or in the FlowDesk menu." />
+                  <TextBlock Classes="label" Text="Pairing key" />
+                  <TextBox Text="{Binding PairingKeyInput}" PasswordChar="●" PlaceholderText="flowdesk1.…" />
+                  <TextBlock Classes="hint" Text="{Binding PairedWith}" Margin="0,6,0,0" />
 
-            <TextBlock Classes="label" TextWrapping="Wrap"
-                       Text="{Binding ApplicationsHelpText}" />
-            <TextBox Text="{Binding ApplicationsText}" AcceptsReturn="True" TextWrapping="NoWrap" Height="90"
-                     FontFamily="Consolas, Menlo, monospace" FontSize="12"
-                     PlaceholderText="{Binding ApplicationsPlaceholder}" />
-            <CheckBox Content="Only let FlowDesk open the applications listed here" IsChecked="{Binding OnlyListedApplications}" Margin="0,4,0,0" />
+                  <Expander Header="Advanced: enter the address and token separately" Margin="0,12,0,0"
+                            HorizontalAlignment="Stretch" CornerRadius="8">
+                    <StackPanel>
+                      <TextBlock Classes="label" Text="Server address" Margin="0,0,0,6" />
+                      <TextBox Text="{Binding ServerUrl}" PlaceholderText="https://app.example.com" />
+                      <TextBlock Classes="label" Text="Device token" />
+                      <TextBox Text="{Binding DeviceToken}" PasswordChar="●" />
+                    </StackPanel>
+                  </Expander>
+                </StackPanel>
+              </Border>
 
-            <CheckBox Content="{Binding StartAtLoginText}" IsChecked="{Binding StartWithWindows}" Margin="0,12,0,0" />
+              <!-- Applications -->
+              <Border Classes="card">
+                <StackPanel>
+                  <TextBlock Classes="section" Text="Applications" />
+                  <TextBlock Classes="hint" Margin="0,4,0,8" Text="{Binding ApplicationsHelpText}" />
+                  <TextBox Text="{Binding ApplicationsText}" AcceptsReturn="True" TextWrapping="NoWrap" Height="96"
+                           FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace" FontSize="12"
+                           PlaceholderText="{Binding ApplicationsPlaceholder}" />
+                  <CheckBox Content="Only let FlowDesk open the applications listed here"
+                            IsChecked="{Binding OnlyListedApplications}" Margin="0,6,0,0" />
+                </StackPanel>
+              </Border>
 
-            <CheckBox Content="Show a frame around the screen while FlowDesk controls it" IsChecked="{Binding ShowOverlay}" Margin="0,4,0,0" IsVisible="{Binding CanShowOverlay}" />
-            <StackPanel Orientation="Horizontal" Spacing="16" Margin="28,2,0,0" IsEnabled="{Binding ShowOverlay}" IsVisible="{Binding CanShowOverlay}">
-              <RadioButton GroupName="OverlayColor" Content="Green" IsChecked="{Binding !OverlayBlue}" />
-              <RadioButton GroupName="OverlayColor" Content="Blue" IsChecked="{Binding OverlayBlue}" />
+              <!-- On this computer -->
+              <Border Classes="card">
+                <StackPanel>
+                  <TextBlock Classes="section" Text="On this computer" />
+                  <CheckBox Content="{Binding StartAtLoginText}" IsChecked="{Binding StartWithWindows}" Margin="0,8,0,0" />
+                  <CheckBox Content="Show a frame around the screen while FlowDesk controls it" IsChecked="{Binding ShowOverlay}"
+                            Margin="0,2,0,0" IsVisible="{Binding CanShowOverlay}" />
+                  <StackPanel Orientation="Horizontal" Spacing="16" Margin="28,0,0,0" IsEnabled="{Binding ShowOverlay}"
+                              IsVisible="{Binding CanShowOverlay}">
+                    <RadioButton GroupName="OverlayColor" Content="Green" IsChecked="{Binding !OverlayBlue}" />
+                    <RadioButton GroupName="OverlayColor" Content="Blue" IsChecked="{Binding OverlayBlue}" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- Web routine downloads -->
+              <Border Classes="card">
+                <StackPanel>
+                  <TextBlock Classes="section" Text="Folder for web routine downloads" />
+                  <TextBlock Classes="hint" Margin="0,4,0,8"
+                             Text="Web routines save the files they download here, each run in a folder of its own. The server cannot choose a place outside it." />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBox Text="{Binding RoutineFolder}" PlaceholderText="{Binding RoutineFolderPlaceholder}" />
+                    <Button Grid.Column="1" Classes="subtle" Content="Open" Command="{Binding OpenRoutineFolderCommand}"
+                            Margin="8,0,0,0" VerticalAlignment="Stretch" />
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <!-- Recordings and logs -->
+              <Border Classes="card">
+                <StackPanel>
+                  <TextBlock Classes="section" Text="Recordings and logs" />
+                  <CheckBox Content="Record each task's screenshots and steps on this PC (kept 7 days)"
+                            IsChecked="{Binding RecordSessions}" Margin="0,8,0,0" />
+                  <TextBlock Classes="hint" Margin="28,0,0,0"
+                             Text="For audits and troubleshooting. Recordings show whatever was on screen, including customer data, and never leave this PC. API keys are never recorded." />
+                  <Button Classes="subtle" Content="Open recordings folder" Command="{Binding OpenRecordingsFolderCommand}"
+                          Margin="28,8,0,0" />
+
+                  <CheckBox Content="Detailed logging (for troubleshooting)" IsChecked="{Binding DetailedLogging}" Margin="0,14,0,0" />
+                  <TextBlock Classes="hint" Margin="28,0,0,0"
+                             Text="Normally the log leaves out what FlowDesk types, chat answers and the task's data. Detailed logging writes them in full, so turn it off again when you're done. API keys and tokens are never written." />
+                  <Grid ColumnDefinitions="Auto,*" Margin="28,8,0,0">
+                    <Button Classes="subtle" Content="Open log folder" Command="{Binding OpenLogFolderCommand}" />
+                    <TextBlock Grid.Column="1" Classes="hint" Text="{Binding LogFolder}" VerticalAlignment="Center"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" />
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <TextBlock Classes="hint" Margin="4,2,4,4"
+                         Text="LLM credentials are not stored here: the server sends them with each task, and FlowDesk keeps them in memory only for that task." />
             </StackPanel>
-
-            <CheckBox Content="Record each task's screenshots and steps on this PC (kept 7 days)" IsChecked="{Binding RecordSessions}" Margin="0,4,0,0" />
-            <TextBlock Margin="28,0,0,0" TextWrapping="Wrap" FontSize="12" Opacity="0.7"
-                       Text="For audits and troubleshooting. Recordings show whatever was on screen, including customer data, and never leave this PC. API keys are never recorded." />
-            <Button Content="Open recordings folder" Command="{Binding OpenRecordingsFolderCommand}" Padding="10,4" Margin="28,6,0,0" />
-
-            <TextBlock Text="Folder for web routine downloads" Margin="0,12,0,2" />
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <TextBox Text="{Binding RoutineFolder}" PlaceholderText="{Binding RoutineFolderPlaceholder}" Width="380" />
-              <Button Content="Open" Command="{Binding OpenRoutineFolderCommand}" Padding="10,4" />
-            </StackPanel>
-            <TextBlock TextWrapping="Wrap" FontSize="12" Opacity="0.7"
-                       Text="Web routines save the files they download here, each run in a folder of its own. The server cannot choose a place outside it." />
-
-            <CheckBox Content="Detailed logging (for troubleshooting)" IsChecked="{Binding DetailedLogging}" Margin="0,8,0,0" />
-            <TextBlock Margin="28,0,0,0" TextWrapping="Wrap" FontSize="12" Opacity="0.7"
-                       Text="Normally the log leaves out what FlowDesk types, chat answers and the task's data. Detailed logging writes them in full, so turn it off again when you're done. API keys and tokens are never written." />
-            <StackPanel Orientation="Horizontal" Spacing="8" Margin="28,6,0,0">
-              <Button Content="Open log folder" Command="{Binding OpenLogFolderCommand}" Padding="10,4" />
-              <TextBlock Text="{Binding LogFolder}" VerticalAlignment="Center" FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis" />
-            </StackPanel>
-
-            <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,16,0,0">
-              <Button Content="Save and connect" Command="{Binding SaveSettingsCommand}" Classes="accent" Padding="16,8" />
-              <TextBlock Text="{Binding SettingsMessage}" VerticalAlignment="Center" TextWrapping="Wrap" Opacity="0.8" />
-            </StackPanel>
-
-            <TextBlock Margin="0,20,0,0" TextWrapping="Wrap" FontSize="12" Opacity="0.7"
-                       Text="LLM credentials are not stored here: the server sends them with each task, and FlowDesk keeps them in memory only for that task." />
-          </StackPanel>
-        </ScrollViewer>
+          </ScrollViewer>
+        </DockPanel>
       </TabItem>
     </TabControl>
   </DockPanel>

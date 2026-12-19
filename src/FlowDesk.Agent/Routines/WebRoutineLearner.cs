@@ -48,7 +48,7 @@ internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory a
         };
         if (task.Length == 0) return Fail("Say what the routine should do, for example: on https://… choose Category = …, click Search, download every PDF.");
         if (task.Length > 4000) return Fail("Keep the description of the routine under 4000 characters.");
-        if (request.Llm is null) return Fail("Learning a routine needs FlowDesk's model: set one on the FlowDesk server's admin page.");
+        if (request.Llm is null) return Fail("Learning a routine needs FlowDesk's model: set FLOWDESK_LLM_MODEL (and its endpoint and key) on the FlowDesk server.");
 
         LearnTools? tools = null;
         var calls = 0;

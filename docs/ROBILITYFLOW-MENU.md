@@ -3,12 +3,15 @@
 This guide adds a **FlowDesk** menu to RobilityFlow, or to any other Langflow-based application. Clicking it opens
 FlowDesk inside RobilityFlow. There, each signed-in user can:
 
-- pair a computer and get its **pairing key**;
-- create, replace or remove a computer's **A2A key**, which the A2A component in their flows uses;
-- **Watch** what FlowDesk does on a computer, set its application **Names**, and **Unpair** it.
+- **add a computer**: type its name and get, in one step, its **pairing key** (for FlowDesk on that PC) and its
+  **A2A key** (for the A2A component in their flows), with the agent URLs to use;
+- make a **New A2A key** when one is lost, **Watch** what FlowDesk does on a computer, and **Remove** it.
 
-Users do not type the FlowDesk admin token. There is no "Langflow + preview" button. The model settings and the app
-tips stay on FlowDesk's own admin page.
+Then they go straight to the Playground and send tasks. Users do not type the FlowDesk admin token. There is no
+"Langflow + preview" button. FlowDesk's model is set in the FlowDesk server's environment (`FLOWDESK_LLM_*` in its
+`.env`), not on any page. With `FLOWDESK_ADMIN_ADVANCED=true` on the FlowDesk server, the menu also offers
+application **Names**; tips and web routines stay on FlowDesk's own admin page. How RobilityFlow is to provide the
+model later is described [at the end](#later-robilityflow-provides-the-model-and-the-traces).
 
 ## How it works, and why the admin token stays on the server
 
@@ -25,7 +28,7 @@ RobilityFlow page (FlowDesk menu)            RobilityFlow backend               
    ◄──────────────── {url} ──────────────────  ◄────────────────────────────────
 3. <iframe src=url>  ──────────────────────────────────────────────────────────►  4. page swaps the code
                                                                                      for an 8-hour session
-5. pair, A2A keys, watch, unpair  ─────────────────────────────────────────────►  only this user's computers
+5. add, A2A keys, watch, remove  ─────────────────────────────────────────────►  only this user's computers
 ```
 
 - The link's code is in the URL's `#fragment`. Browsers never send a fragment to a server, so the code does not
@@ -245,10 +248,11 @@ site:
 ## Step 8: Try it
 
 1. Sign in to RobilityFlow and click **FlowDesk**. You should see the Computers page, titled with your user name.
-2. Type a computer name and click **Create pairing key**. On that PC, paste the key into FlowDesk (tray icon →
-   Settings → Pairing key). Within a few seconds the row shows **online**.
-3. Click **A2A key** and copy the key. In your flow's **A2A** component, set the Agent URL shown under the key
-   (`…/flowdesk/a2a`) and paste the key.
+2. Type a computer name and click **Add computer**. The page shows two keys. On that PC, paste the **pairing key**
+   into FlowDesk (tray icon → Settings → Pairing key). Within a few seconds the row shows **online**.
+3. Copy the **A2A key**. In your flow's **A2A** component, set the Agent URL shown with it (`…/flowdesk/a2a` for
+   desktop tasks, `…/flowdesk/a2a/search` for web search, `…/flowdesk/a2a/routines` for web routines) and paste the
+   key. The A2A key is shown only once: if it is lost, click **New A2A key** (the old one stops working).
 4. Sign in as another RobilityFlow user. They should **not** see your computer, unless `FLOWDESK_EMBED_SHARED=true`.
 5. Copy the frame's address from the browser's developer tools and open it in a new tab. It should say "This link
    cannot be used", because the link was already used.
@@ -275,3 +279,37 @@ site:
 | `GET /flowdesk/embed/` | The frame | The menu page. |
 | `POST /flowdesk/embed/session` `{"code"}` | The menu page | Swaps a link's code, once, for an 8-hour session. |
 | `GET/POST /flowdesk/devices`, `PUT/DELETE /flowdesk/devices/{id}/…` | The menu page, with its session | The same computer APIs as the admin page, limited to the user's own computers. The model settings and the tips are not reachable with a session. |
+
+## Later: RobilityFlow provides the model and the traces
+
+Planned, not built yet. Today FlowDesk's three agents (desktop tasks, web search and web routines) use the one model
+in the FlowDesk server's `.env`, and RobilityFlow's traces show only the A2A call, not the model calls FlowDesk makes
+behind it. The plan is to let the RobilityFlow agent that calls FlowDesk decide the model, and to see FlowDesk's work
+in that agent's traces.
+
+```
+RobilityFlow agent (its model provider)          FlowDesk server                    FlowDesk on the PC
+───────────────────────────────────────          ───────────────                    ──────────────────
+1. A2A call, with a short-lived model token ──►  2. passes the token on ─────────►  3. calls the model through
+   (never the provider's real key)                                                     RobilityFlow's gateway
+4. RobilityFlow's model gateway  ◄──────────────────────────────────────────────────  (OpenAI-compatible)
+   checks the token, calls the agent's provider with the real key, and records
+   a trace for each call under the agent's session
+```
+
+- **A model gateway in RobilityFlow.** An OpenAI-compatible endpoint (`/v1/chat/completions`) that forwards to the
+  model provider configured on the calling agent. The provider's real key never leaves RobilityFlow: it is not put in
+  A2A messages, not sent to FlowDesk and not stored there.
+- **Short-lived tokens.** Each A2A call carries a token that is good only for that agent's task and expires soon
+  after it (minutes, not days). FlowDesk keeps it in memory only, like today's key, and never logs it.
+- **One provider for all three agents.** Desktop tasks, web search and web routines then use whichever provider the
+  RobilityFlow agent uses; the FlowDesk server's `.env` model stays as the fallback when no token is sent.
+- **Traces for FlowDesk too.** Every model call FlowDesk makes appears in RobilityFlow's traces under the same
+  session as the agent that called it: which FlowDesk agent and step, timing and token counts, and the model's text.
+  **Screenshots are never put in traces**: they can show anything on the user's screen.
+- **The model must fit the task.** Desktop tasks need a model that accepts images. With a text-only model a desktop
+  task stops at once with "The model … does not accept images" (FlowDesk already does this), while web search and web
+  routines work with any model.
+
+The details (token format, how the gateway names the session, how long a token lives) are to be agreed before it is
+built.

@@ -15,8 +15,9 @@ person would, using a computer-use agent built on
   whose agent has FlowDesk as a tool.
 * **Asks the person, never guesses.** Before FlowDesk saves anything, or when it needs a value, its question comes
   back to the chat with a picture of its screen, and the person's answer goes back to FlowDesk.
-* **One admin page.** The FlowDesk server serves `/flowdesk/`, where you pair computers, give each an A2A key, and
-  enter the model FlowDesk uses: any OpenAI-compatible endpoint (OpenAI, OpenRouter, vLLM, Ollama, LM Studio, ...).
+* **One simple admin page.** The FlowDesk server serves `/flowdesk/`, where you add a computer and get its pairing key
+  and A2A key. The model FlowDesk uses is set in the server's `.env`: any OpenAI-compatible endpoint (OpenAI,
+  OpenRouter, vLLM, Ollama, LM Studio, ...).
   OpenAI, Azure OpenAI and Anthropic can be set in the server's environment.
 * **Controls first, the screen last.** FlowDesk reads the active window's controls through Windows UI
   Automation and fills fields, ticks boxes, picks drop-down entries and presses buttons by reference.
@@ -41,7 +42,7 @@ person would, using a computer-use agent built on
   Temporary provider errors (rate limits, overload, dropped connections) are retried, by FlowDesk alone and
   never behind its back: a slow local model is waited for (up to 10 minutes a call) rather than sent the same
   call again.
-* **Web pages by pixels, if your model prefers.** On the admin page, "On web pages" can be set to Pixels: on a
+* **Web pages by pixels, if your model prefers.** With `FLOWDESK_WEB_PAGES=pixels` in the server's `.env`: on a
   web page FlowDesk then gives the model the screenshot and the page's text (as places to click) instead of the
   page's control list, which is often incomplete on web pages. Other windows keep their control list.
 * **Quick at forms, and checks what it typed.** FlowDesk fills the fields of a form in one step, reads each value
@@ -52,7 +53,7 @@ person would, using a computer-use agent built on
   it; after six steps that changed nothing, it asks you in the chat what to do (or stops, when nobody can be asked).
 * **Opens applications by name.** Ask for Excel, Outlook or Notepad and FlowDesk finds them in the PC's Start
   menu: there's nothing to set up per application. For in-house applications people call something else
-  ("the ERP"), map that name to the installed application once, on the server's admin page.
+  ("the ERP"), map that name to the installed application once, on the server's admin page (with `FLOWDESK_ADMIN_ADVANCED=true`).
 * **Stays inside your applications.** Once a task has opened an application, FlowDesk may only click and type
   in that application's windows and its dialogs. Not the taskbar, a browser or a terminal. Command shells
   and system tools are never opened by name.
@@ -103,17 +104,23 @@ elsewhere on the network connect, run `flowdesk-server --host 0.0.0.0` and set
 `FLOWDESK_PUBLIC_URL=http://<this machine's IP>:2024`. See [integrations/server](integrations/server/README.md)
 for every setting.
 
-### 2. Enter FlowDesk's model, pair the computer and get its A2A key
+### 2. Set FlowDesk's model, add the computer and get its keys
 
-Open <http://localhost:2024/flowdesk/> and sign in with your `FLOWDESK_ADMIN_TOKEN`.
+**The model** goes in `.env`: `FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_ENDPOINT`, `FLOWDESK_LLM_MODEL` and
+`FLOWDESK_LLM_API_KEY`, then restart the server. Desktop tasks need a model that accepts images (a vision model) and
+tool calls; web search and web routines also work with a text-only model. `localhost` here means the computer running
+FlowDesk, because FlowDesk calls the model itself.
 
-* **Model FlowDesk uses:** enter the OpenAI-compatible base URL, model and API key, then **Save**. The model must accept images and
-  tool calls. `localhost` here means the computer running FlowDesk, because FlowDesk
-  calls the model itself. This is kept in the server's memory, so after restarting the server enter it again, or put
-  it in `.env` as `FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_ENDPOINT`, `FLOWDESK_LLM_MODEL` and `FLOWDESK_LLM_API_KEY`.
-* **Computers:** type a name and click **Create pairing key**. Copy the key; it is shown only once.
-* Once the computer is paired, press **A2A key** on its row and copy that key too. It is also shown only once, and
-  lets an agent send tasks to that one computer.
+Open <http://localhost:2024/flowdesk/> and sign in with your `FLOWDESK_ADMIN_TOKEN`. The page shows the model in use
+and your computers. Type a name and click **Add computer**: you get two keys, each shown only once.
+
+* The **pairing key** goes into FlowDesk on that PC (next step).
+* The **A2A key** goes into RobilityFlow's (or Langflow's) A2A component, with one of the agent URLs shown under it:
+  desktop tasks, web search or web routines. It lets an agent send work to that one computer.
+
+Each computer's row has **Watch** (a live page of what FlowDesk does there), **New A2A key** and **Remove**. Tips about
+applications, saved web routines and application names are on the page too when the server runs with
+`FLOWDESK_ADMIN_ADVANCED=true`.
 
 ### 3. Start FlowDesk
 
@@ -130,7 +137,8 @@ brings its window to the front, and switches to it instead of starting a second 
 open. Nothing needs setting up per application:
 
 * **A name people use that isn't the installed name** (users say "ERP", the Start menu says "LegacyERP
-  Client 7"): on the admin page, click **Names** next to the computer and add `ERP = LegacyERP Client 7`.
+  Client 7"): on the admin page (with `FLOWDESK_ADMIN_ADVANCED=true`), click **Names** next to the computer and add
+  `ERP = LegacyERP Client 7`.
   The list beside it shows what FlowDesk found installed; click one to add it.
 * **A program that isn't in the Start menu** (a custom or portable `.exe`): on the same **Names** page, give
   its full path on that PC, for example `Billing = C:\Apps\Billing\billing.exe` (`%ProgramFiles%\...` works
@@ -220,7 +228,7 @@ Both links work for 24 hours.
 |---|---|
 | ![FlowDesk's steps and screenshots in the Langflow Playground](docs/images/langflow-steps.png) | ![FlowDesk's live task page](docs/images/flowdesk-task-page.png) |
 
-**Watch the screen next to the chat.** On the admin page, **Langflow + preview** beside a computer opens Langflow
+**Watch the screen next to the chat.** On the admin page (with `FLOWDESK_ADMIN_ADVANCED=true`), **Langflow + preview** beside a computer opens Langflow
 with a live preview of that computer on the right: its latest screen, what FlowDesk is doing, and every step below.
 Use Langflow there as usual (open the flow, then **Playground**). Drag the bar between them to resize the preview,
 or hide it with **›**. The preview follows whatever task the computer is on, so open it before you send the task.
@@ -257,7 +265,7 @@ read, with numbered sources and their links.
   where each search's time went ("Web search time: …").
 * The computer needs Microsoft Edge, Google Chrome or Chromium. FlowDesk uses its own browser profile there, never
   yours, and the searches come from that computer's own internet connection.
-* The model on the admin page writes the answer, from the pages only: if they do not say, the answer says so.
+* FlowDesk's model writes the answer, from the pages only: if they do not say, the answer says so.
   Without a model, you get the list of results.
 * The flow's agent is told to search for anything that can change over time (winners, results, news, prices,
   versions), even when it thinks it knows, and has the **Current Date** tool. Small models otherwise answer such
@@ -287,7 +295,7 @@ remembers how, so the next time it needs **no model call**, on any website.
 * The files go into **Folder for web routine downloads** in FlowDesk's window on that computer (default
   `Downloads/FlowDesk`), in a folder named after the routine. A file already there is not downloaded again.
 * A run that finds nothing fails at its step with the reason ("the list was not found on the page"), and its steps
-  are never kept. The admin page's **Web routines** section shows the routines, with their steps in words, to try,
+  are never kept. The admin page's **Web routines** section (with `FLOWDESK_ADMIN_ADVANCED=true`) shows the routines, with their steps in words, to try,
   edit or delete. `FLOWDESK_ROUTINE_AUTO_SAVE=false` makes new routines wait for approval there.
 * A routine is a list of steps from a fixed set (open, fill, choose, click, wait, collect links, download), never
   code. Routines never type passwords, and do not open addresses on the computer's own network. Pages behind a

@@ -2,7 +2,8 @@
 own instead, add them with `include_flowdesk_routes(app)`.
 
 Routes
-- GET  /flowdesk/                          The admin page: pair computers, set FlowDesk's model.
+- GET  /flowdesk/                          The admin page: pair computers and get their keys (FlowDesk's model is
+                                            set in the environment, FLOWDESK_LLM_*).
 - GET  /flowdesk/demo/                     A demo page: give FlowDesk tasks with a computer's A2A key: see demo.py
 - WS   /flowdesk/ws                        FlowDesk connects here with its device token.
 - GET  /flowdesk/screenshots/{id}          Signed screenshot links in FlowDesk's answers
@@ -60,7 +61,7 @@ from .routines import handle_routine_progress, handle_routine_result, reset_rout
 from .demo import routes as demo_routes
 from .taskpage import routes as task_page_routes
 from .broker import get_broker
-from .config import get_config
+from .config import get_config, mark_page
 from .devices import Device, DeviceStore, pairing_key, validate_app_names
 from . import embed
 from .notes import AppNoteStore, validate_note
@@ -507,7 +508,8 @@ async def admin_page(request: Request) -> Response:
     if not request.url.path.endswith("/"):
         # Relative, so it also works behind a proxy that adds a path prefix (…/api/flowdesk → …/api/flowdesk/).
         return RedirectResponse("flowdesk/", status_code=307)
-    return Response((_STATIC / "admin.html").read_bytes(), media_type="text/html; charset=utf-8", headers=_PAGE_HEADERS)
+    page = mark_page((_STATIC / "admin.html").read_text(encoding="utf-8"))
+    return Response(page, media_type="text/html; charset=utf-8", headers=_PAGE_HEADERS)
 
 
 async def legacy_admin_page(request: Request) -> Response:

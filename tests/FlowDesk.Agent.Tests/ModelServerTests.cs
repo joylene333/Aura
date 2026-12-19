@@ -55,6 +55,15 @@ internal sealed class TroubledModelServer : IDisposable
         await context.Response.OutputStream.WriteAsync(body);
     }
 
+    /// <summary>A model server's answer to a request with an image, from a model that takes only text.</summary>
+    public static async Task NoImages(HttpListenerContext context, int status, string message)
+    {
+        context.Response.StatusCode = status;
+        context.Response.ContentType = "application/json";
+        var body = Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new { error = new { message, type = "invalid_request_error" } }));
+        await context.Response.OutputStream.WriteAsync(body);
+    }
+
     public void Dispose()
     {
         _stop.Cancel();
@@ -94,6 +103,37 @@ public class ModelServerTests
 
         Assert.Equal(TaskOutcome.Failed, result.Outcome);
         Assert.Equal(3, server.Requests); // the first try and FlowDesk's 2 retries; nothing resent behind its back
+    }
+
+    [Theory]
+    [InlineData(400, "Invalid content type. image_url is only supported by certain models.")]
+    [InlineData(500, "test-model is not a multimodal model")]
+    public async Task A_model_that_does_not_take_images_is_named_as_the_cause_and_not_asked_again(int status, string message)
+    {
+        using var server = new TroubledModelServer((_, context, _) => TroubledModelServer.NoImages(context, status, message));
+        var result = await Agent(retries: 2).RunAsync(Task(server.Endpoint));
+
+        Assert.Equal(TaskOutcome.Failed, result.Outcome);
+        Assert.Equal("The model \"test-model\" does not accept images. Desktop tasks need a model that can see the screen (a vision " +
+                     "model): set one in FLOWDESK_LLM_MODEL on the FlowDesk server. Web search and web routines work with this model.",
+            result.Summary);
+        Assert.Equal(1, server.Requests); // asking again would get the same answer
+    }
+
+    [Theory]
+    [InlineData("Invalid content type. image_url is only supported by certain models.", true)]
+    [InlineData("Model does not support images. Please use a model that does.", true)]
+    [InlineData("image input is not supported - hint: if this is unexpected, you may need to provide the mmproj", true)]
+    [InlineData("At most 0 image(s) may be provided in one request.", true)]
+    [InlineData("this model is missing data required for image input", true)]
+    [InlineData("Vision is not enabled for this model", true)]
+    [InlineData("The model `x` does not exist or you do not have access to it.", false)]
+    [InlineData("Incorrect API key provided.", false)]
+    [InlineData("This model's maximum context length is 8192 tokens.", false)]
+    [InlineData("The image is too large: the limit is 20 MB.", false)]
+    public void A_refusal_of_images_is_told_from_other_model_errors(string message, bool refusesImages)
+    {
+        Assert.Equal(refusesImages, ModelErrors.RefusesImages(new InvalidOperationException("Service request failed.", new Exception(message))));
     }
 
     [Fact]

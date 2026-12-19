@@ -169,8 +169,20 @@
     /* ---- the key shown once ---- */
     #newKey { display: none; margin-top: 18px; padding: 16px 18px; border-radius: 12px; background: var(--green-soft);
               border: 1px solid color-mix(in srgb, var(--green) 30%, transparent); font-size: 13.5px; }
-    #newKey code { display: block; margin: 10px 0; padding: 10px 12px; font-size: 13px; background: var(--surface); user-select: all; }
-    #newKey .hint { display: block; margin: 0 0 10px; overflow-wrap: anywhere; }
+    #newKey .key { margin-top: 14px; }
+    #newKey .key-head { display: flex; align-items: center; gap: 10px; }
+    #newKey .key-head b { flex: 1; }
+    #newKey code { display: block; margin: 8px 0; padding: 10px 12px; font-size: 13px; background: var(--surface); user-select: all;
+                   overflow-wrap: anywhere; }
+    #newKey .hint { display: block; margin: 0; overflow-wrap: anywhere; }
+    #newKey ul { margin: 6px 0 0; padding-left: 18px; }
+    #newKey li { margin: 4px 0; }
+    #newKey li code { display: inline; margin: 0; padding: 2px 8px; font-size: 12.5px; }
+    #newKeyClose { margin-top: 14px; }
+    #newKey button.small { padding: 4px 12px; font-size: 12.5px; }
+
+    /* Shown only with FLOWDESK_ADMIN_ADVANCED=true (the server marks the page). */
+    body:not([data-advanced="true"]) .advanced { display: none !important; }
 
     /* ---- application names ---- */
     #names { margin-top: 20px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
@@ -220,8 +232,6 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M7 10l2.5 2.5L14 8"/></symbol>
-  <symbol id="i-model" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></symbol>
-  <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-pc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
   <symbol id="i-tip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></symbol>
   <symbol id="i-route" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H16a3.5 3.5 0 0 0 0-7H8a3.5 3.5 0 0 1 0-7h7.5"/></symbol>
@@ -235,11 +245,9 @@
       <span><b>FlowDesk</b><small>Server admin</small></span>
     </div>
     <nav id="nav">
-      <a href="#model" class="on"><svg width="18" height="18"><use href="#i-model"/></svg><span class="label">Model</span></a>
-      <a href="#vision"><svg width="18" height="18"><use href="#i-eye"/></svg><span class="label">Vision model</span></a>
-      <a href="#computers"><svg width="18" height="18"><use href="#i-pc"/></svg><span class="label">Computers</span><span class="count" id="navPcs">0</span></a>
-      <a href="#notes"><svg width="18" height="18"><use href="#i-tip"/></svg><span class="label">App tips</span><span class="count alert hidden" id="navTips" title="Tips waiting for approval">0</span></a>
-      <a href="#routines"><svg width="18" height="18"><use href="#i-route"/></svg><span class="label">Web routines</span><span class="count alert hidden" id="navRoutines" title="Routines waiting for approval">0</span></a>
+      <a href="#computers" class="on"><svg width="18" height="18"><use href="#i-pc"/></svg><span class="label">Computers</span><span class="count" id="navPcs">0</span></a>
+      <a href="#notes" class="advanced"><svg width="18" height="18"><use href="#i-tip"/></svg><span class="label">App tips</span><span class="count alert hidden" id="navTips" title="Tips waiting for approval">0</span></a>
+      <a href="#routines" class="advanced"><svg width="18" height="18"><use href="#i-route"/></svg><span class="label">Web routines</span><span class="count alert hidden" id="navRoutines" title="Routines waiting for approval">0</span></a>
     </nav>
     <div class="side-foot">
       <a class="side-link" href="demo/" target="_blank" rel="noopener" title="A chat page to give FlowDesk tasks with a computer's A2A key, for demos">Open the demo page ↗</a>
@@ -251,7 +259,7 @@
     <header class="topbar">
       <div class="grow">
         <h1>Admin</h1>
-        <p>Set up the model, pair computers and review what FlowDesk learns.</p>
+        <p>Add a computer, then use its A2A key in RobilityFlow.</p>
       </div>
       <div class="stats" aria-live="polite">
         <span class="stat"><span class="dot on"></span><b id="statOnline">0</b> online</span>
@@ -281,133 +289,31 @@
         <p class="hint" id="embedText"></p>
       </section>
 
-      <section id="model" class="hidden">
-        <div class="card-head">
-          <span class="icon"><svg width="19" height="19"><use href="#i-model"/></svg></span>
-          <div><h2>Model FlowDesk uses</h2><p class="sub">The model that sees the screen and decides each step.</p></div>
-        </div>
-        <div class="card-body">
-          <p class="status-line" id="llmStatus">Loading…</p>
-          <div class="fields">
-            <div>
-              <label for="llmProvider">Provider</label>
-              <select id="llmProvider"><option value="openai-compatible">OpenAI-compatible</option></select>
-            </div>
-            <div class="wide">
-              <label for="llmEndpoint">Base URL</label>
-              <input id="llmEndpoint" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false">
-            </div>
-            <div>
-              <label for="llmModel">Model</label>
-              <input id="llmModel" placeholder="gpt-4.1" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="wide">
-              <label for="llmKey">API key</label>
-              <input id="llmKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…">
-            </div>
-            <div class="wide">
-              <label for="llmMarks">Marks on its screenshots</label>
-              <select id="llmMarks">
-                <option value="controls">Numbered boxes on controls (recommended)</option>
-                <option value="grid">Boxes, and a grid where there are none</option>
-                <option value="off">None: plain screenshots</option>
-              </select>
-            </div>
-            <div class="wide">
-              <label for="llmWebPages">On web pages</label>
-              <select id="llmWebPages">
-                <option value="controls">Use the page's controls, like any other window (recommended)</option>
-                <option value="pixels">Pixels: the screenshot and the page's text only, no control list</option>
-              </select>
-            </div>
-          </div>
-          <label class="check"><input type="checkbox" id="llmNoKey"> This server needs no key (for example Ollama or LM Studio)</label>
-          <div class="actions">
-            <button id="llmSave">Save</button>
-            <button id="llmReset" class="secondary">Use the .env settings</button>
-            <span id="llmMsg" class="msg" role="status"></span>
-          </div>
-          <details>
-            <summary>Examples and notes</summary>
-            <ul>
-              <li>OpenAI <code>https://api.openai.com/v1</code> · OpenRouter <code>https://openrouter.ai/api/v1</code> ·
-                  Ollama <code>http://localhost:11434/v1</code> · LM Studio <code>http://localhost:1234/v1</code> ·
-                  vLLM <code>http://&lt;server&gt;:8000/v1</code></li>
-              <li>The computer running FlowDesk calls this address, not this server, so <code>localhost</code> means that computer.</li>
-              <li>The model must accept images (screenshots) and tool calls.</li>
-              <li>Marks help the model aim. FlowDesk draws them on the screenshots it sends this model only; the screenshots
-                  people see are never marked. Numbered boxes go on the controls FlowDesk can read (Windows); the grid, labelled
-                  with coordinates, goes on screens it can't (games, drawings, remote desktops) and on close-ups. Some models aim
-                  better with marks and some worse: try a few tasks before you change it for everyone.</li>
-              <li>Plain http is allowed only for localhost and the local network; anything else needs https.</li>
-              <li>Used for every task this server sends, instead of <code>FLOWDESK_LLM_*</code> in <code>.env</code>. Kept in this
-                  server's memory only: a restart forgets it, and the key is never shown again or written to disk.</li>
-            </ul>
-          </details>
-        </div>
-      </section>
-
-      <section id="vision" class="hidden">
-        <div class="card-head">
-          <span class="icon"><svg width="19" height="19"><use href="#i-eye"/></svg></span>
-          <div><h2>Vision model <span class="tag">Optional</span></h2>
-            <p class="sub">A second model that sees pictures better, used only for hard looks.</p></div>
-        </div>
-        <div class="card-body">
-          <p class="status-line" id="visionStatus">Loading…</p>
-          <p class="hint">Used for reading a game board or a chart, finding where to click when nothing there is listed, and checking
-            a result the main model is unsure of. Leave it empty to use the main model for everything.</p>
-          <div class="fields">
-            <div>
-              <label for="visionProvider">Provider</label>
-              <select id="visionProvider"><option value="openai-compatible">OpenAI-compatible</option></select>
-            </div>
-            <div class="wide">
-              <label for="visionEndpoint">Base URL</label>
-              <input id="visionEndpoint" placeholder="https://openrouter.ai/api/v1" autocomplete="off" spellcheck="false">
-            </div>
-            <div>
-              <label for="visionModel">Model</label>
-              <input id="visionModel" placeholder="a model that accepts images" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="wide">
-              <label for="visionKey">API key</label>
-              <input id="visionKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…">
-            </div>
-          </div>
-          <label class="check"><input type="checkbox" id="visionNoKey"> This server needs no key</label>
-          <div class="actions">
-            <button id="visionSave">Save</button>
-            <button id="visionReset" class="secondary">Remove</button>
-            <span id="visionMsg" class="msg" role="status"></span>
-          </div>
-        </div>
-      </section>
-
       <section id="computers" class="hidden">
         <div class="card-head">
           <span class="icon"><svg width="19" height="19"><use href="#i-pc"/></svg></span>
           <div><h2>Computers</h2>
-            <p class="sub">Pair a computer, then paste its key into FlowDesk on that PC (tray icon → Settings → Pairing key).</p></div>
+            <p class="sub">Add a computer to get its two keys: the pairing key goes into FlowDesk on that PC, the A2A key into
+              RobilityFlow's A2A component.</p></div>
         </div>
         <div class="card-body">
+          <p class="status-line hidden" id="modelLine"></p>
           <div class="row">
             <div>
               <label for="pcName">Computer name</label>
               <input id="pcName" placeholder="Front desk PC" maxlength="80">
             </div>
-            <button id="pairBtn"><svg width="16" height="16"><use href="#i-key"/></svg>Create pairing key</button>
+            <button id="pairBtn"><svg width="16" height="16"><use href="#i-key"/></svg>Add computer</button>
           </div>
           <div class="actions tight"><span id="pairMsg" class="msg" role="status"></span></div>
-          <div id="newKey">
-            <strong><span id="newKeyKind">Pairing key</span> for <span id="newKeyName"></span></strong>. Copy it now: it is shown only once.
-            <code id="newKeyValue"></code>
-            <span id="newKeyHint" class="hint"></span>
-            <button id="copyKey" class="secondary">Copy</button>
+          <div id="newKey" role="status">
+            <strong id="newKeyTitle"></strong> Copy the keys now: they are shown only once.
+            <div id="newKeyList"></div>
+            <button id="newKeyClose" class="secondary">Done</button>
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Computer</th><th>Status</th><th>Applications</th><th></th></tr></thead>
+              <thead><tr><th>Computer</th><th>Status</th><th class="advanced">Applications</th><th></th></tr></thead>
               <tbody id="pcs"><tr><td colspan="4" class="hint">Loading…</td></tr></tbody>
             </table>
           </div>
@@ -439,7 +345,7 @@
         </div>
       </section>
 
-      <section id="notes" class="hidden">
+      <section id="notes" class="hidden advanced">
         <div class="card-head">
           <span class="icon"><svg width="19" height="19"><use href="#i-tip"/></svg></span>
           <div><h2>Tips about applications</h2>
@@ -469,7 +375,7 @@
           </div>
         </div>
       </section>
-      <section id="routines" class="hidden">
+      <section id="routines" class="hidden advanced">
         <div class="card-head">
           <span class="icon"><svg width="19" height="19"><use href="#i-route"/></svg></span>
           <div><h2>Web routines</h2>

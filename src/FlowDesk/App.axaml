@@ -3,6 +3,11 @@
              x:Class="FlowDesk.App"
              RequestedThemeVariant="Light">
   <Application.Styles>
-    <FluentTheme />
+    <FluentTheme>
+      <!-- FlowDesk's purple for check boxes, focus rings, selections and the accent button -->
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Light" Accent="#512BD4" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
   </Application.Styles>
 </Application>

@@ -32,9 +32,18 @@ def vision_body(**overrides):
             "apiKey": "vision-key-456", **overrides}
 
 
-def test_the_admin_page_has_the_vision_model_and_tips():
+def test_the_admin_page_has_the_tips_as_an_advanced_section_and_no_vision_model():
     page = TestClient(app).get("/flowdesk/").text
-    assert 'id="vision"' in page and 'id="notes"' in page
+    assert 'id="vision"' not in page and '<section id="notes" class="hidden advanced">' in page
+
+
+def test_the_advanced_sections_are_shown_with_flowdesk_admin_advanced(monkeypatch):
+    client = TestClient(app)
+    assert "<body data-advanced" not in client.get("/flowdesk/").text
+    monkeypatch.setenv("FLOWDESK_ADMIN_ADVANCED", "true")
+    assert '<body data-advanced="true">' in client.get("/flowdesk/").text
+    menu = client.get("/flowdesk/embed/")
+    assert menu.status_code == 200 and '<body data-mode="embed" data-advanced="true">' in menu.text
 
 
 def test_vision_model_needs_the_admin_token_and_never_shows_its_key(caplog):

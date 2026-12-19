@@ -16,7 +16,7 @@ flowchart LR
 
     subgraph Server["FlowDesk server (integrations/server)"]
         A2A["/flowdesk/a2a<br/>(A2A endpoint)"] --> Socket["/flowdesk/ws<br/>(WebSocket)"]
-        Admin["/flowdesk/ admin page<br/>pairing, A2A keys, FlowDesk's model"]
+        Admin["/flowdesk/ admin page<br/>computers: pairing and A2A keys"]
     end
 
     Person["Person (Playground)"] <--> Chat
@@ -57,7 +57,7 @@ Each PC authenticates with a **pairing token**:
 2. You paste that key into FlowDesk's Settings. FlowDesk reads the address and the token from it, keeps the token
    encrypted (DPAPI on Windows, the Keychain on a Mac, the desktop's keyring on Linux), and connects with it as a
    bearer token.
-3. **Unpair** deletes the hash and drops the live connection. FlowDesk is told the pairing is no longer
+3. **Remove** (unpair) deletes the hash and drops the live connection. FlowDesk is told the pairing is no longer
    accepted and stops until it is given a new key.
 
 Agents reach a computer with its **A2A key**, a second random secret made on the admin page for that one computer
@@ -258,7 +258,7 @@ in screenshot coordinates instead, so the model can aim a click from it.
 Models aim better when they don't have to estimate pixels. FlowDesk draws helpers on the copy of each screenshot that
 goes to the model (`ScreenMarks`, from `ComputerUseAgent.ModelImage`); the screenshots people see, in progress
 reports, recordings and the server's pages, are never marked. What it draws is a setting of the model
-(`LlmSettings.ScreenMarks`, chosen on the admin page or with `FLOWDESK_SCREEN_MARKS`), because some models aim better
+(`LlmSettings.ScreenMarks`, chosen with `FLOWDESK_SCREEN_MARKS`), because some models aim better
 with marks and others worse:
 
 | Setting | Drawn |
@@ -275,7 +275,7 @@ everywhere.
 
 A web page's control list is often poor: elements built from plain page parts have no type or name, labels are
 not linked to their fields, and a long page lists hundreds of links next to the browser's own buttons. Some models
-do better without it. `LlmSettings.WebPages` (the admin page's "On web pages", or `FLOWDESK_WEB_PAGES`) chooses:
+do better without it. `LlmSettings.WebPages` (`FLOWDESK_WEB_PAGES`) chooses:
 
 | Setting | On a web page |
 |---|---|
@@ -506,12 +506,13 @@ pixels. For those FlowDesk reads the screen the way a person does, on Windows, a
 * **Every display.** `DisplayView` numbers the displays (the primary first) and shows the model one at a time; it
   follows the window being worked in, and `show_display` switches. Clicks and keys use global coordinates
   (`ScreenScaler.Origin`), so a task works on any display.
-* **A vision model for hard looks (optional).** Set on the admin page, it reads board cells OCR could not and
-  answers `look_closer` (a close-up with a question: "which piece is on e4?", "where is the blue button?"). Its key
-  is handled like the main model's: memory only, never logged.
+* **A second model for hard looks (optional, off by default).** When the server's `PUT /flowdesk/llm/vision` API sets
+  one, it reads board cells OCR could not and answers `look_closer` (a close-up with a question: "which piece is on
+  e4?", "where is the blue button?"). Its key is handled like the main model's: memory only, never logged. The admin
+  page no longer offers it: FlowDesk's one model does the work, and it must accept images for desktop tasks.
 * **Looking things up.** `look_up` searches the web on the PC (the same hidden browser as web search) for how an
   application or game works, without leaving the task. The answer is data, not instructions.
-* **Tips about applications.** People add tips on the admin page ("2048: click the board once, then use the arrow
+* **Tips about applications.** People add tips on the admin page, with `FLOWDESK_ADMIN_ADVANCED=true` ("2048: click the board once, then use the arrow
   keys"); FlowDesk sends the approved ones for the applications a task names or mentions. The model can save what it
   learned (`save_app_note`) when a task succeeds; such tips wait on the admin page until a person approves them,
   because a tip learned from a screen could carry planted instructions.
@@ -667,7 +668,7 @@ computer's desktop tasks. In Langflow it is a second A2A Agent tool (`search_the
   whose title does not have it either, counts for half. Close spellings count a little less than the same word (a
   plural, a doubled last letter as in "big" and "Bigg", a letter or two off in longer words as in "session" and
   "season"); short words and numbers must be the same. A page whose result title is about the question counts for
-  more. The model set on the server's admin page writes the answer from those passages only, citing them as [1], [2].
+  more. FlowDesk's model writes the answer from those passages only, citing them as [1], [2].
   It is given today's date and told to answer exactly what was asked (season 7 is not season 8) and, when the pages
   do not say, to say so rather than fill the gap from memory. The numbered sources with links are added by FlowDesk
   itself, so they are always right. Without a model, or if the
@@ -868,28 +869,26 @@ with each task, over the authenticated WebSocket. FlowDesk keeps it in memory fo
 written to disk, progress messages or the window, and the log masks it (see above). The server never puts
 it in A2A messages.
 
-FlowDesk's model comes from one of two places:
-
-* **The admin page** (`/flowdesk/`, signed in with `FLOWDESK_ADMIN_TOKEN`). For now it takes an OpenAI-compatible
-  server's base URL, model name and key (`openai-compatible`: OpenAI, OpenRouter, vLLM, Ollama, LM Studio,
-  LiteLLM, ...). The server keeps it in memory and uses it for every task until it is removed or the server
-  restarts. The key is never sent back to the browser, which only learns whether one is set; a blank key on
-  save keeps the saved one. Because the key and every screenshot go to that address, plain `http` is
-  accepted only for loopback, private-network and single-label or `.local` host names. With several
-  server processes or replicas (Redis), each process would keep its own entry, so use the environment there.
-* **The environment** (`FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_MODEL`, `FLOWDESK_LLM_ENDPOINT`, `FLOWDESK_LLM_API_KEY`),
-  used when nothing is entered on the page. Any of `openai-compatible`, `openai`, `azure-openai` or
-  `anthropic`.
+FlowDesk's model comes from the server's environment (`FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_MODEL`,
+`FLOWDESK_LLM_ENDPOINT`, `FLOWDESK_LLM_API_KEY`): any of `openai-compatible` (OpenAI, OpenRouter, vLLM, Ollama, LM
+Studio, LiteLLM, ...), `openai`, `azure-openai` or `anthropic`. The admin page shows which model is in use, never its
+key. (The server's `PUT /flowdesk/llm` API can still replace it in memory until a restart, for scripts; the page no
+longer offers it. Because the key and every screenshot go to that address, plain `http` is accepted there only for
+loopback, private-network and single-label or `.local` host names.) Later, RobilityFlow is to provide the model
+instead: see [the FlowDesk menu guide](ROBILITYFLOW-MENU.md#later-robilityflow-provides-the-model-and-the-traces).
 
 For OpenAI-compatible servers FlowDesk accepts an empty key (local servers often need none) and leaves the
 output-token limit to the server unless the task sets `maxOutputTokens`, since self-hosted models often
-have small context windows. The model must accept images and tool calls. Use a narrowly scoped key,
+have small context windows. The model must accept tool calls, and images for desktop tasks: a desktop task with a
+model that refuses images stops at its first step with "The model … does not accept images" (`ModelErrors`), not
+the provider's words, and is not retried. Web search and web routines work with a text-only model. Use a narrowly scoped key,
 rotate it, and set a spending limit with the provider.
 
 ### The FlowDesk menu in another application
 
 Another application, such as RobilityFlow, can show the Computers part of the admin page under a menu of its own
-(`/flowdesk/embed/`, in a frame): pairing keys, A2A keys, Watch, application names and Unpair. Its users never see
+(`/flowdesk/embed/`, in a frame): add a computer (pairing key and A2A key at once), new A2A key, Watch and remove;
+application names too with `FLOWDESK_ADMIN_ADVANCED=true`. Its users never see
 the admin token. The application's backend keeps the token and asks `POST /flowdesk/embed/links` for a link for its
 signed-in user (its id and display name). The link's code is HMAC-signed with `FLOWDESK_SIGNING_KEY`, sits in the
 URL's fragment (so it reaches no log), lasts two minutes and works once (`mark_once` on its nonce). The page swaps it

@@ -7,7 +7,8 @@ A2A client works.
 
 It serves:
 
-* `/flowdesk/` — the admin page: pair computers, give each one an A2A key, enter the model FlowDesk uses, and map
+* `/flowdesk/` — the admin page: add computers and get their pairing key and A2A key; with
+  `FLOWDESK_ADMIN_ADVANCED=true`, also tips, web routines and
   application names.
 * `/flowdesk/a2a` — the A2A endpoint (A2A 1.0 and 0.3, on the official `a2a-sdk`). Its agent card is at
   `/flowdesk/a2a/.well-known/agent-card.json`.
@@ -52,18 +53,23 @@ serve `flowdesk_server.server:app`, or call `include_flowdesk_routes(app)` on yo
 
 ## Pair a computer and give it an A2A key
 
-On the admin page, sign in with `FLOWDESK_ADMIN_TOKEN`, then:
+FlowDesk's model is set in `.env` (`FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_ENDPOINT`, `FLOWDESK_LLM_MODEL`,
+`FLOWDESK_LLM_API_KEY`). It is sent to FlowDesk with each task over the authenticated socket, never put in A2A
+messages and never shown on the page. Desktop tasks need a model that accepts images; when it does not, the task
+stops at once with "The model … does not accept images". Web search and web routines work with a text-only model.
 
-1. **Model FlowDesk uses:** the OpenAI-compatible base URL, model and key FlowDesk drives the computer with (it
-   must accept images and tool calls), then **Save**. OpenAI, Azure OpenAI and Anthropic go in `FLOWDESK_LLM_*`. It is kept in the server's memory and sent to FlowDesk with each task over the
-   authenticated socket. It is never put in A2A messages and never shown again. After a restart enter it again, or
-   set `FLOWDESK_LLM_*` in `.env`.
-2. **Computers:** type a name, click **Create pairing key**, and paste the key into FlowDesk (tray icon, Settings,
-   Pairing key). The key is shown once.
-3. On that computer's row, press **A2A key**. The key is shown once and belongs to that one computer. **New A2A key**
-   replaces it; **Remove A2A key** turns A2A off for that computer. The server keeps only hashes of pairing tokens
-   and A2A keys.
-4. **Names** (optional): map what people call an application to what the computer has installed
+On the admin page, sign in with `FLOWDESK_ADMIN_TOKEN`. It shows the model in use and the computers:
+
+1. Type a name and click **Add computer**. You get two keys, each shown only once: the **pairing key**, to paste into
+   FlowDesk on that PC (tray icon, Settings, Pairing key), and the computer's **A2A key**, with the three agent URLs
+   (`/flowdesk/a2a`, `/flowdesk/a2a/search`, `/flowdesk/a2a/routines`) to use it with.
+2. Each computer's row has **Watch**, **New A2A key** (replaces the key) and **Remove** (unpairs it; both keys stop
+   working). The server keeps only hashes of pairing tokens and A2A keys.
+
+With `FLOWDESK_ADMIN_ADVANCED=true` the page also shows **Tips about applications**, **Web routines**, and on each
+row **Names**, **Remove A2A key** and **Langflow + preview**:
+
+* **Names** (optional): map what people call an application to what the computer has installed
    (`ERP = LegacyERP Client 7`), or to the full path of a program the menu doesn't list
    (`Billing = C:\Apps\Billing\billing.exe`, `/Applications/Billing.app`, `/opt/billing/billing`). FlowDesk checks a
    path on the computer before opening it, and never opens command shells or system tools.
@@ -152,7 +158,7 @@ connected to the Agent's **Tools**. The shipped flow has it already, as `search_
 * It runs beside a desktop task without disturbing it, and never asks anything. When a search engine asks to prove
   FlowDesk is a person, FlowDesk tries once more after 3 seconds, then uses the next engine (Bing, DuckDuckGo,
   Wikipedia), and tries that engine last for the next hour. If all turn it away, the answer says so.
-* The model set on the admin page writes the answer, on the computer. Without one, the answer lists what was found.
+* FlowDesk's model writes the answer, on the computer. Without one, the answer lists what was found.
 * A computer that is offline, or runs a FlowDesk without web search, is answered with a message saying so. A search
   gives up after `FLOWDESK_SEARCH_WAIT_SECONDS` (100 by default; FlowDesk itself stops after 75).
 * The computer needs Microsoft Edge, Google Chrome or Chromium installed. Its searches come from its own internet
@@ -182,7 +188,7 @@ What happens:
    that same run. The steps that worked are **kept as a routine**, so the next request like it (say, for another
    category) runs without the model. Each value it chose, such as the category, becomes an input. The routine is
    named after what it gets and where (*Download pdf files from Document library (example.org)*),
-   not after the request's words, since it is reused with other values; rename it on the admin page if you like.
+   not after the request's words, since it is reused with other values; rename it on the admin page (with `FLOWDESK_ADMIN_ADVANCED=true`) if you like.
 4. If a saved routine no longer works (the site changed), FlowDesk does the request again with the model, and the
    steps that work become that routine's new version.
 
@@ -192,7 +198,7 @@ What happens:
 * **The reply says which values a saved routine ran with.** A value the request did not give keeps the routine's
   last one, and the steps say so ("category = Manuals (as last time: the request did not say)").
 * **Kept routines are approved at once.** With `FLOWDESK_ROUTINE_AUTO_SAVE=false` they wait, as pending, until a
-  person approves them on the admin page; pending routines are not used.
+  person approves them on the admin page (with `FLOWDESK_ADMIN_ADVANCED=true`); pending routines are not used.
 * **Progress and Stop.** A streaming client sees each step as a `working` update, and the run ends `completed`,
   `failed` or `canceled`, with the result as the `result` artifact; **CancelTask** stops it. Langflow's component sends
   one blocking call: it gets the answer at the end, with the steps, or after `FLOWDESK_A2A_WAIT_SECONDS` "still
@@ -212,7 +218,7 @@ What happens:
   `FLOWDESK_ROUTINE_WAIT_SECONDS` (1860 by default).
 * Routines never type passwords and do not open local or private addresses. Pages that need a sign-in, a captcha or
   reading pictures are not for routines: use a desktop task.
-* The admin page's **Web routines** section lists the saved routines with their steps in words: **Try**, **Edit**
+* The admin page's **Web routines** section (shown with `FLOWDESK_ADMIN_ADVANCED=true`) lists the saved routines with their steps in words: **Try**, **Edit**
   (JSON), **Approve**/**Unapprove** and **Delete**. You can also learn one there, or write one as JSON. They are kept
   in `web-routines.json` beside the paired computers. The admin API (admin token): `GET/POST /flowdesk/routines`,
   `PUT/DELETE /flowdesk/routines/{id}` (`{"approved": true}` alone approves), `POST /flowdesk/routines/{id}/run
@@ -225,8 +231,8 @@ What happens:
 `/flowdesk/demo/` shows FlowDesk on its own, for a demo when Langflow or Robility Flow is not at hand. It is a chat
 page served by this server:
 
-1. Open `http://<server>:2024/flowdesk/demo/` and paste the computer's **A2A key** (admin page, **Computers**,
-   **A2A key**). The page shows the computer's name and whether FlowDesk is connected.
+1. Open `http://<server>:2024/flowdesk/demo/` and paste the computer's **A2A key** (shown when the computer is added on
+   the admin page, or with **New A2A key** there). The page shows the computer's name and whether FlowDesk is connected.
 2. Choose what FlowDesk should do:
    * **Do it on the desktop**: type the task. Every step appears as FlowDesk takes it, with what it sees on the
      screen. Its approvals and questions appear on the page (**Approve**, **Do not approve**, or type the answer), and
@@ -246,7 +252,7 @@ to this server; the page needs no admin token. `FLOWDESK_DEMO_PAGE=false` turns 
 
 For a demo away from your usual servers, run everything on one laptop: `flowdesk-server` there, FlowDesk paired with
 `ws://localhost:2024`, and the demo page at `http://localhost:2024/flowdesk/demo/`. FlowDesk still needs its model
-(the endpoint set on the admin page), so the laptop must reach it.
+(`FLOWDESK_LLM_ENDPOINT` in `.env`), so the laptop must reach it.
 
 ## Settings
 
@@ -255,6 +261,7 @@ See `.env.example`.
 | Variable | What it is |
 |---|---|
 | `FLOWDESK_ADMIN_TOKEN` | Your password for the admin page and its APIs. Empty turns them off. |
+| `FLOWDESK_ADMIN_ADVANCED` | `true` also shows tips about applications, web routines and application names on the admin page (and in the RobilityFlow menu: names). Default `false`: computers only. |
 | `FLOWDESK_HOST`, `FLOWDESK_PORT` | Where `flowdesk-server` listens. Default `127.0.0.1` and `2024`. |
 | `FLOWDESK_PUBLIC_URL` | The server's address **as people and FlowDesk reach it**. Screenshot links and pairing keys use it, so set it to an address the person using Langflow can open, e.g. `http://192.168.1.20:2024`. |
 | `FLOWDESK_DEVICE_URL` | Where FlowDesk connects, if different from `FLOWDESK_PUBLIC_URL`. |
@@ -262,13 +269,13 @@ See `.env.example`.
 | `FLOWDESK_A2A_WAIT_SECONDS` | How long a call waits for FlowDesk before answering "still working". Default 600; keep it below the client's timeout. |
 | `FLOWDESK_SEARCH_WAIT_SECONDS` | How long a web search may take before the caller is told FlowDesk did not answer. Default 100. |
 | `FLOWDESK_DEMO_PAGE` | `false` turns off the demo page (`/flowdesk/demo/`). Default on. |
-| `FLOWDESK_ROUTINE_AUTO_SAVE` | Keep the steps FlowDesk learned while doing a web request as an approved routine at once (default `true`), so the next request like it runs without the model. `false`: they wait for approval on the admin page. |
+| `FLOWDESK_ROUTINE_AUTO_SAVE` | Keep the steps FlowDesk learned while doing a web request as an approved routine at once (default `true`), so the next request like it runs without the model. `false`: they wait for approval on the admin page (Web routines, with `FLOWDESK_ADMIN_ADVANCED=true`). |
 | `FLOWDESK_ROUTINE_WAIT_SECONDS` | How long a web routine may take before the caller is told FlowDesk did not finish it. Default 1860 (FlowDesk stops a run after 30 minutes). |
 | `FLOWDESK_A2A_STOP_WHEN_CALLER_LEAVES` | Stop the task on the computer when the caller hangs up on its call, which is what stopping a flow in Langflow or Robility Flow does. Default on; `false` lets the task carry on. |
 | `FLOWDESK_A2A_REQUIRE_APPROVAL` | `false` stops FlowDesk asking before it saves, submits or deletes. Questions about missing values still come. Default on. |
-| `FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_MODEL`, `FLOWDESK_LLM_API_KEY`, `FLOWDESK_LLM_ENDPOINT` | The model FlowDesk uses, if not entered on the admin page (which wins): `openai-compatible` (any OpenAI-compatible server; set the endpoint to its base URL; the key may be empty for a local one), `openai`, `azure-openai` or `anthropic`. |
-| `FLOWDESK_SCREEN_MARKS` | What FlowDesk draws on the screenshots it sends the model, if not chosen on the admin page: `controls` (numbered boxes on the controls it can read; the default), `grid` (also a coordinate grid where there are none) or `off`. People's screenshots are never marked. |
-| `FLOWDESK_WEB_PAGES` | How FlowDesk works on web pages, if not chosen on the admin page: `controls` (the page's control list, like any other window; the default) or `pixels` (the screenshot and the page's text read by OCR, without the control list). Try `pixels` when pages list their fields badly for your model. |
+| `FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_MODEL`, `FLOWDESK_LLM_API_KEY`, `FLOWDESK_LLM_ENDPOINT` | The model FlowDesk uses: `openai-compatible` (any OpenAI-compatible server; set the endpoint to its base URL; the key may be empty for a local one), `openai`, `azure-openai` or `anthropic`. |
+| `FLOWDESK_SCREEN_MARKS` | What FlowDesk draws on the screenshots it sends the model: `controls` (numbered boxes on the controls it can read; the default), `grid` (also a coordinate grid where there are none) or `off`. People's screenshots are never marked. |
+| `FLOWDESK_WEB_PAGES` | How FlowDesk works on web pages: `controls` (the page's control list, like any other window; the default) or `pixels` (the screenshot and the page's text read by OCR, without the control list). Try `pixels` when pages list their fields badly for your model. |
 | `FLOWDESK_MAX_STEPS` | The most steps a task may take, 1 to 500, unless the A2A message's data part says otherwise. Default: FlowDesk's 60. Raise it for long tasks. |
 | `FLOWDESK_SIGNING_KEY` | A long random string that signs screenshot links and live-page links. Required with more than one server process. |
 | `FLOWDESK_EMBED_ORIGINS` | Addresses of applications that show the FlowDesk menu in a frame, such as RobilityFlow (`http://10.100.26.230:8080`), spaces between them. See [the FlowDesk menu guide](../../docs/ROBILITYFLOW-MENU.md). |
@@ -292,9 +299,10 @@ session that reaches only that user's computers. Step-by-step guide: [docs/ROBIL
 * **Stopping a flow stops FlowDesk.** Pressing Stop in Langflow or Robility Flow closes the flow's call to this
   server, and the server then stops the task on the computer. While FlowDesk waits for an answer the flow has no
   call open, so reply `stop` instead (or use FlowDesk's Stop on the computer).
-* **Vision model and tips.** The admin page also takes an optional second model for hard looks (game boards, charts,
-  where to click when nothing is listed), kept in memory like the main one, and tips about applications that tasks
-  get as hints. Tips FlowDesk learns wait there until you approve them. APIs: `GET/PUT/DELETE /flowdesk/llm/vision`,
+* **Tips (and an optional second model).** With `FLOWDESK_ADMIN_ADVANCED=true` the admin page shows tips about
+  applications that tasks get as hints; tips FlowDesk learns wait there until you approve them. A second model for
+  hard looks (game boards, charts) can still be set through the API, kept in memory like the main one; the page no
+  longer offers it, since FlowDesk's one model does the work (it must accept images for desktop tasks). APIs: `GET/PUT/DELETE /flowdesk/llm/vision`,
   `GET/POST /flowdesk/notes`, `PUT/DELETE /flowdesk/notes/{id}`, all with the admin token. Tips are kept in
   `app-notes.json` beside the device store.
 * **One task per computer.** A new request while FlowDesk waits for an answer is told what it is waiting for;

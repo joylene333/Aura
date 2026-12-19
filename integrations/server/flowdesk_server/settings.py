@@ -109,16 +109,16 @@ def llm_settings_problem(llm: dict) -> str | None:
     endpoint = str(llm.get("endpoint") or "")
     provider = str(llm.get("provider") or "")
     if looks_like_url(model):
-        where = ("the Model box on the admin page (/flowdesk/), or FLOWDESK_LLM_MODEL in the server's environment")
+        where = "FLOWDESK_LLM_MODEL in the server's environment"
         if not endpoint:
             return (f"FlowDesk's model name is set to a web address ({_shown_address(model)}) and its base URL is empty. "
-                    "Put the address in Base URL on the admin page (/flowdesk/), or in FLOWDESK_LLM_ENDPOINT, and the "
+                    "Put the address in FLOWDESK_LLM_ENDPOINT, and the "
                     f"model's name (for example qwen2.5-vl:7b, as the server's /v1/models lists it) in {where}.")
         return (f"FlowDesk's model name is set to a web address ({_shown_address(model)}). Enter the model's name instead "
                 f"(for example qwen2.5-vl:7b, as the server's /v1/models lists it) in {where}.")
     if provider == OPENAI_COMPATIBLE and not endpoint:
-        return ("FlowDesk's model is on an OpenAI-compatible server, but its base URL is empty. Enter it as Base URL on "
-                "the admin page (/flowdesk/), or set FLOWDESK_LLM_ENDPOINT, for example http://localhost:11434/v1.")
+        return ("FlowDesk's model is on an OpenAI-compatible server, but its base URL is empty. Set "
+                "FLOWDESK_LLM_ENDPOINT in the server's environment, for example http://localhost:11434/v1.")
     return None
 
 
