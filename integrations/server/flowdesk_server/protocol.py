@@ -9,6 +9,7 @@ INPUT_REQUEST = "task.input_request"
 RESULT = "task.result"
 SEARCH_RESULT = "search.result"
 ROUTINE_RESULT = "routine.result"
+ROUTINE_PROGRESS = "routine.progress"
 
 # server -> FlowDesk
 START = "task.start"
@@ -16,6 +17,7 @@ CANCEL = "task.cancel"
 REPLY = "task.reply"
 SEARCH_START = "search.start"
 ROUTINE_START = "routine.start"
+ROUTINE_CANCEL = "routine.cancel"
 
 # internal: asks the process holding the socket to close it (after unpairing)
 SERVER_CLOSE = "server.close"
@@ -23,6 +25,7 @@ SERVER_CLOSE = "server.close"
 # what a FlowDesk can do, listed in its status's `features` (older versions list none)
 FEATURE_WEB_SEARCH = "webSearch"
 FEATURE_WEB_ROUTINES = "webRoutines"
+FEATURE_WEB_ROUTINE_PROMPTS = "webRoutinePrompts"
 
 # enum values
 OUTCOME_SUCCEEDED = "succeeded"

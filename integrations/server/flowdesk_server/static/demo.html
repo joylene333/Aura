@@ -168,6 +168,8 @@
     .compose-box textarea { border: 0; padding: 6px 0; resize: none; min-height: 28px; max-height: 180px; box-shadow: none; background: transparent; }
     .compose-box textarea:focus { box-shadow: none; }
     .compose-hint { margin-top: 6px; font-size: 12px; color: var(--faint); }
+    #savedRoutines { margin-top: 10px; }
+    #savedRoutines summary { cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--muted); }
     .routine-form { background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px; padding: 14px; box-shadow: var(--shadow); }
     .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
     .routine-desc { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
@@ -229,8 +231,9 @@
       </div>
       <div class="compose-hint" id="hint">Ctrl+Enter to send. FlowDesk asks here before it saves or submits anything.</div>
     </div>
-    <div id="routineComposer" class="routine-form hidden">
-      <div class="fields" id="routineFields">
+    <details id="savedRoutines" class="routine-form hidden">
+      <summary>Or run a saved routine</summary>
+      <div class="fields" id="routineFields" style="margin-top:10px">
         <div>
           <label for="routineName">Routine</label>
           <select id="routineName"></select>
@@ -238,7 +241,7 @@
       </div>
       <p id="routineDesc" class="routine-desc"></p>
       <div class="actions"><button id="routineRun"><svg width="16" height="16"><use href="#i-send"/></svg>Run the routine</button></div>
-    </div>
+    </details>
   </footer>
 </section>
 <script src="demo.js"></script>

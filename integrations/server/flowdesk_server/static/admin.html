@@ -477,10 +477,13 @@
         </div>
         <div class="card-body">
           <p class="hint">A routine runs in FlowDesk's own browser on the computer and saves its files in the download folder set in
-            FlowDesk there. A2A clients run approved routines at <code>/flowdesk/a2a/routines</code> with the computer's A2A key, for
-            example <code>Run "Legislation PDFs" with category = Excise Tax</code>. FlowDesk learns a routine by doing the task once
-            with the model; a learned routine waits here until you approve it, because its steps come from web pages. Routines
-            never type passwords.</p>
+            FlowDesk there. A2A clients (an A2A Agent in Langflow) send work at <code>/flowdesk/a2a/routines</code> with the computer's
+            A2A key, in plain words: <code>Open https://…, choose Excise Tax as the category, click Search and download the
+            PDFs</code>. FlowDesk runs the approved routine that does it, without the model; when none does, it does the work with
+            the model and keeps the steps as a routine for next time (approved at once, unless
+            <code>FLOWDESK_ROUTINE_AUTO_SAVE</code> is off: then it waits here for you). A run that found nothing is never kept.
+            You can also run one by name: <code>Run "Legislation PDFs" with category = Excise Tax</code>. Routines never type
+            passwords.</p>
           <div class="fields">
             <div>
               <label for="routineDevice">Computer</label>

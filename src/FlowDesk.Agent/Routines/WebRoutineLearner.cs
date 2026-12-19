@@ -35,11 +35,12 @@ internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory a
         - FlowDesk never types passwords and never signs in.
         """;
 
-    public async Task<WebRoutineResult> LearnAsync(WebRoutineRequest request, CancellationToken cancellationToken)
+    /// <param name="progress">Called with each action's line as it is done.</param>
+    public async Task<WebRoutineResult> LearnAsync(WebRoutineRequest request, CancellationToken cancellationToken, Action<string>? progress = null)
     {
         var timer = Stopwatch.StartNew();
         var task = request.Learn?.Trim() ?? "";
-        var name = Clean(request.Name) is { Length: > 0 } given ? given[..Math.Min(given.Length, 100)] : NameFrom(task);
+        var given = Clean(request.Name) is { Length: > 0 } named ? named[..Math.Min(named.Length, 100)] : null;
         WebRoutineResult Fail(string message, LearnTools? tools = null, int calls = 0) => new()
         {
             RunId = request.RunId, Outcome = WebRoutineOutcome.Failed, Message = message, Log = tools?.Log ?? [], ModelCalls = calls,
@@ -49,13 +50,12 @@ internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory a
         if (task.Length > 4000) return Fail("Keep the description of the routine under 4000 characters.");
         if (request.Llm is null) return Fail("Learning a routine needs FlowDesk's model: set one on the FlowDesk server's admin page.");
 
-        var folder = WebRoutineRules.FolderFor(options.DownloadFolder, request.Folder, name);
         LearnTools? tools = null;
         var calls = 0;
         try
         {
             await using var page = await WebPage.OpenAsync(browser, options, logger, cancellationToken);
-            tools = new LearnTools(page, options, folder, logger);
+            tools = new LearnTools(page, options, given, name => WebRoutineRules.FolderFor(options.DownloadFolder, request.Folder, name), logger, progress);
             var agent = agentFactory.Create(request.Llm, new ChatClientAgentOptions
             {
                 Name = "FlowDeskRoutines",
@@ -96,18 +96,21 @@ internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory a
             switch (tools.Outcome)
             {
                 case LearnOutcome.Finished:
+                    var name = tools.Name;
                     var routine = tools.Routine(name, task);
                     if (WebRoutineRules.Problem(routine) is { } problem)
                         return Fail($"The routine could not be recorded: {problem}", tools, calls);
-                    var summary = WebRoutinePlayer.Summary(name, tools.Files, tools.Collected, folder, []);
+                    if (NothingGot(routine, tools.Files, tools.Collected, tools.WantedFiles) is { } nothing)
+                        return Fail($"The model said it was done, but {nothing}, so the steps are not kept as a routine." +
+                                    (string.IsNullOrWhiteSpace(tools.OutcomeMessage) ? "" : $" The model's summary: {tools.OutcomeMessage.Trim()}"), tools, calls);
+                    var summary = WebRoutinePlayer.Summary(name, tools.Files, tools.Collected, tools.Folder, []);
                     return new WebRoutineResult
                     {
                         RunId = request.RunId, Outcome = WebRoutineOutcome.Succeeded, Learned = routine, ModelCalls = calls, Log = tools.Log,
-                        Files = tools.Files, Folder = tools.Files.Count > 0 ? folder : null, Duration = timer.Elapsed,
+                        Files = tools.Files, Folder = tools.Files.Count > 0 ? tools.Folder : null, Duration = timer.Elapsed,
                         Links = tools.Collected.Take(500).Select(l => new WebRoutineLink { Url = l.Url, Title = l.Title }).ToList(),
-                        Message = $"Learned \"{name}\" in {routine.Steps.Count} steps. {summary} " +
-                                  (string.IsNullOrWhiteSpace(tools.OutcomeMessage) ? "" : $"The model's summary: {tools.OutcomeMessage.Trim()} ") +
-                                  "It waits for approval on the FlowDesk server's admin page before it can be run.",
+                        Message = $"Learned \"{name}\" in {routine.Steps.Count} steps. {summary}" +
+                                  (string.IsNullOrWhiteSpace(tools.OutcomeMessage) ? "" : $" The model's summary: {tools.OutcomeMessage.Trim()}"),
                     };
                 case LearnOutcome.GaveUp:
                     return Fail($"The routine could not be learned: {tools.OutcomeMessage}", tools, calls);
@@ -126,9 +129,26 @@ internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory a
         catch (Exception ex) when (ex is PlaywrightException or InvalidOperationException or ArgumentException or NotSupportedException or IOException
                                        || TransientErrors.IsTransient(ex, cancellationToken))
         {
-            logger.LogWarning(ex, "Learning routine {Name} failed", name);
+            logger.LogWarning(ex, "Learning routine {Name} failed", given ?? "unnamed");
             return Fail($"Learning the routine failed: {ex.Message.Split('\n')[0]}", tools, calls);
         }
+    }
+
+    /// <summary>
+    /// Why a learned routine did not do its job (it collects or downloads, and got no link or no file), or null. Such a
+    /// routine is never kept: replayed later, it would fail the same way.
+    /// </summary>
+    internal static string? NothingGot(WebRoutine routine, IReadOnlyList<WebRoutineFile> files, IReadOnlyList<CollectedLink> links, bool wantedFiles = false)
+    {
+        if (wantedFiles && files.Count == 0 && links.Count == 0)
+            return "nothing was collected or downloaded";
+        var downloads = routine.Steps.Any(s => s.Action is WebRoutineActions.Download or WebRoutineActions.ClickDownload ||
+                                               (s.Action == WebRoutineActions.Click && files.Count > 0));
+        if (downloads && !files.Any(f => f.Status != WebRoutineFileStatus.Failed))
+            return files.Count == 0 ? "no file was downloaded" : $"none of the {files.Count} file(s) could be downloaded";
+        if (routine.Steps.Any(s => s.Action == WebRoutineActions.Collect) && links.Count == 0)
+            return "nothing was collected from the page";
+        return null;
     }
 
     private async Task<AgentResponse> RunModelAsync(AIAgent agent, List<ChatMessage> history, CancellationToken cancellationToken)
@@ -169,12 +189,21 @@ internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory a
 
     private static string Clean(string? text) => string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
-    /// <summary>A name from the task's first words, when none was given.</summary>
-    internal static string NameFrom(string task)
+    /// <summary>
+    /// A name for a routine none was given to: what it gets and the page and site it gets it from, as FlowDesk saw them.
+    /// It leaves out the words of the request, such as the category chosen, because the same routine is reused with
+    /// other values.
+    /// </summary>
+    internal static string NameFrom(string? title, string? address, IEnumerable<string> fileTypes)
     {
-        var words = Clean(task).Split(' ').Where(w => !w.Contains("://", StringComparison.Ordinal)).Take(8);
-        var name = string.Join(' ', words).Trim(' ', '.', ',', ':');
-        return name.Length == 0 ? "Web routine" : name[..Math.Min(name.Length, 60)];
+        var types = fileTypes.Select(t => t.Trim().ToLowerInvariant()).Where(t => t.Length > 0).Distinct().Take(3).ToList();
+        var what = types.Count > 0 ? $"Download {string.Join(", ", types)} files" : "Web routine";
+        var host = Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Host.Length > 0
+            ? (uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.Host[4..] : uri.Host) : "";
+        var page = Clean(title);
+        if (page.Length > 50) page = page[..50].TrimEnd() + "…";
+        var where = page.Length > 0 && host.Length > 0 ? $"{page} ({host})" : page.Length > 0 ? page : host;
+        return where.Length == 0 ? what : $"{what} from {where}";
     }
 }
 
@@ -186,7 +215,8 @@ internal enum LearnOutcome
 }
 
 /// <summary>The learning run's tools. Every action that works adds a step to the routine.</summary>
-internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string folder, ILogger logger)
+internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string? name, Func<string, string> folderFor, ILogger logger,
+    Action<string>? progress = null)
 {
     public const string ViewHeading = "--- The page now ---";
     private static readonly string[] KnownTypes = ["pdf", "xls", "xlsx", "xlsm", "csv", "doc", "docx", "ppt", "pptx", "zip", "rar", "7z", "txt", "xml", "json", "rtf", "odt", "ods", "jpg", "jpeg", "png", "tif", "tiff", "file", "page"];
@@ -198,10 +228,34 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
     private readonly Dictionary<string, string> _names = new(StringComparer.OrdinalIgnoreCase);
     private int _actions;
 
-    public string Folder { get; } = folder;
+    private string? _name = name;
+    private string? _folder;
+    private string? _title;
+    private string? _address;
+
+    /// <summary>
+    /// The routine's name: the one given, or one made from the page FlowDesk is on, fixed the first time it is needed
+    /// (when the first file is saved, or at the end), so that the files are in the folder the routine's runs use.
+    /// </summary>
+    public string Name => _name ??= WebRoutineLearner.NameFrom(_title, _address,
+        Collected.Select(c => c.Type).Concat(Files.Select(f => Path.GetExtension(f.Name).TrimStart('.'))));
+
+    /// <summary>The folder for the routine's files, named after the routine.</summary>
+    public string Folder => _folder ??= folderFor(Name);
     public List<string> Log { get; } = [];
+
+    /// <summary>Adds a line to the log, and reports it while the run goes on.</summary>
+    private void Note(string line)
+    {
+        Log.Add(line);
+        progress?.Invoke(line);
+    }
+
     public List<CollectedLink> Collected { get; } = [];
     public List<WebRoutineFile> Files { get; } = [];
+    /// <summary>Whether the model tried to collect or download: such a run that got nothing did not do its job.</summary>
+    public bool WantedFiles { get; private set; }
+
     public LearnOutcome Outcome { get; private set; }
     public string? OutcomeMessage { get; private set; }
 
@@ -284,7 +338,7 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
         var again = _steps.FindIndex(s => s.Action == WebRoutineActions.Open && s.Url == address);
         if (again >= 0) _steps.RemoveRange(again, _steps.Count - again);
         _steps.Add(new WebRoutineStep { Action = WebRoutineActions.Open, Url = address });
-        Log.Add($"Opened {address}");
+        Note($"Opened {address}");
         return $"Opened {address}.";
     });
 
@@ -326,7 +380,7 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
         var f = Field(field, "dropdown");
         var chosen = await page.ChooseAsync(f.Css, f.Label, option, CancellationToken.None);
         Record(new WebRoutineStep { Action = WebRoutineActions.Choose, Target = f.Css, Label = f.Label, Kind = "dropdown", Value = InputFor(f, chosen) });
-        Log.Add($"Chose \"{chosen}\" in \"{f.Label}\"");
+        Note($"Chose \"{chosen}\" in \"{f.Label}\"");
         return $"Chose \"{chosen}\" in \"{f.Label}\".";
     });
 
@@ -339,7 +393,7 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
         if (f.Kind == "password") throw new RoutineStepException("FlowDesk's routines never type passwords.");
         await page.FillAsync(f.Css, f.Label, text, CancellationToken.None);
         Record(new WebRoutineStep { Action = WebRoutineActions.Fill, Target = f.Css, Label = f.Label, Kind = "textbox", Value = InputFor(f, text) });
-        Log.Add($"Typed \"{text}\" in \"{f.Label}\"");
+        Note($"Typed \"{text}\" in \"{f.Label}\"");
         return $"Typed \"{text}\" in \"{f.Label}\".";
     });
 
@@ -354,11 +408,11 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
             foreach (var download in result.Downloads) saved.Add(await page.SaveAsync(download, Folder, _names));
             Files.AddRange(saved);
             _steps.Add(new WebRoutineStep { Action = WebRoutineActions.ClickDownload, Target = f.Css, Label = f.Label, Kind = f.Kind });
-            Log.Add($"Clicked \"{f.Label}\", which downloaded {string.Join(", ", saved.Select(s => s.Name))}");
+            Note($"Clicked \"{f.Label}\", which downloaded {string.Join(", ", saved.Select(s => s.Name))}");
             return $"Clicked \"{f.Label}\": it downloaded {string.Join(", ", saved.Select(s => s.Status == WebRoutineFileStatus.Failed ? $"{s.Name} (failed: {s.Error})" : s.Name))}.";
         }
         _steps.Add(new WebRoutineStep { Action = WebRoutineActions.Click, Target = f.Css, Label = f.Label, Kind = f.Kind });
-        Log.Add($"Clicked \"{f.Label}\"");
+        Note($"Clicked \"{f.Label}\"");
         var text = $"Clicked \"{f.Label}\". " + (result.Changed ? "The page changed." : "The page did not change.");
         if (result.NewTab is { } tab)
             text += $" It also opened a new tab ({tab}); routines stay in this tab. To save files from links, use collect and download.";
@@ -379,8 +433,17 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
         if (types.FirstOrDefault(t => !KnownTypes.Contains(t)) is { } unknown)
             throw new RoutineStepException($"\"{unknown}\" is not a kind of file FlowDesk knows. Use one of: {string.Join(", ", KnownTypes)}.");
         var where = only_rows_with.Trim();
-        var result = await page.CollectAsync(l.RowsCss, null, where, types, all_pages, options.MaxPages, line => Log.Add(line), CancellationToken.None);
+        WantedFiles = true;
+        var result = await page.CollectAsync(l.RowsCss, null, where, types, all_pages, options.MaxPages, line => Note(line), CancellationToken.None);
         foreach (var link in result.Links.Where(n => Collected.All(c => c.Url != n.Url))) Collected.Add(link);
+        if (WebRoutinePlayer.EmptyList(result, where, types, options) is { } empty)
+        {
+            // Not recorded: a replay of a list that gives nothing would fail.
+            var why = $"Nothing was collected: {empty} This step is not recorded. Look at the page again and use the list " +
+                      "that holds the results" + (where.Length > 0 ? ", or check only_rows_with matches the rows' text exactly" : "") + ".";
+            Note(why);
+            return why;
+        }
         // The value the rows are kept by follows the value chosen or typed for it, on later runs.
         var input = _inputs.FirstOrDefault(i => string.Equals(i.Default, where, StringComparison.OrdinalIgnoreCase));
         _steps.Add(new WebRoutineStep
@@ -395,13 +458,14 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
         if (result.Links.Count > 0) text.Append(" The first: ").Append(string.Join("; ", result.Links.Take(3).Select(c => c.Title ?? c.Url))).Append('.');
         else if (l.Links.Count > 0) text.Append(" The list's rows have links to: ").Append(string.Join(", ", l.Links.Select(p => $"{p.Value} {p.Key}"))).Append('.');
         if (result.Note is { } note) text.Append(' ').Append(note);
-        Log.Add(text.ToString());
+        Note(text.ToString());
         return text.ToString();
     });
 
     [Description("Downloads every collected file into this computer's folder for the routine.")]
     private Task<string> Download() => Act(async () =>
     {
+        WantedFiles = true;
         if (Collected.Count == 0) throw new RoutineStepException("Nothing has been collected yet: use collect on a list first.");
         var got = await page.DownloadAsync(Collected, Folder, _names, _ => { }, CancellationToken.None);
         Files.AddRange(got);
@@ -410,7 +474,7 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
         var text = $"Downloaded into {Folder}: {got.Count(f => f.Status == WebRoutineFileStatus.Saved)} saved, " +
                    $"{got.Count(f => f.Status == WebRoutineFileStatus.AlreadyThere)} already there, {failed.Count} failed" +
                    (failed.Count > 0 ? ": " + string.Join("; ", failed.Take(3).Select(f => $"{f.Name} ({f.Error})")) : "") + ".";
-        Log.Add(text);
+        Note(text);
         return text;
     });
 
@@ -437,6 +501,8 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
     {
         _fields.Clear();
         _lists.Clear();
+        _title = view.Title;
+        _address = view.Url;
         var text = new StringBuilder(ViewHeading).Append('\n');
         text.Append("Page: ").Append(view.Title).Append('\n').Append("Address: ").Append(view.Url).Append('\n');
         if (view.Fields.Count > 0)

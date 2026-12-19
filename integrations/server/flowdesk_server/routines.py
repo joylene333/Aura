@@ -1,41 +1,46 @@
-"""Web routines: website tasks a paired computer repeats without a model, such as "choose a category, search, and
-download every PDF in the list".
+"""Web routines: work on websites that a paired computer does in its own browser, and repeats without a model, such
+as "open this page, choose a category, search, and download every PDF in the list".
 
 A routine is data, never code: a short list of steps from a fixed set (open, fill, choose, click, waitFor, collect,
 download, clickDownload), with named inputs such as {category}. FlowDesk replays it in its own hidden Edge or Chrome
 on the computer, with Playwright, and saves the files in the download folder set in FlowDesk on that computer. A run
 makes no model call.
 
-Where routines come from:
-- A person writes one on the admin page (/flowdesk/), as JSON. It is approved at once.
-- FlowDesk learns one: it is told the task in words ("choose Corporate Tax as the category, search, and download every
-  PDF"), does it once with the model and records the steps. A learned routine waits, as pending, until a person
-  approves it on the admin page: the steps come from web pages, which are data, not instructions.
-Only approved routines run from A2A. The admin page can also try a pending one on a computer before approving it.
+How agents use it, as they use desktop tasks: a request in plain words ("Open https://…, choose Corporate Tax as the
+category, click Search and download the PDF files"). The server sends it with the approved routines of that site; on
+the computer, one model call picks the routine that does the job and its inputs, and FlowDesk replays it. When none
+does (or the one it picked no longer works), FlowDesk does the request with the model, downloads the files in that
+run, and returns the steps that worked, which are kept as a routine: approved at once (FLOWDESK_ROUTINE_AUTO_SAVE,
+default on), or pending until a person approves it on the admin page. Only runs that did the job return steps: a list
+that gives nothing fails at its step with the reason.
 
 Routes (see server.py for the others):
 - GET  /flowdesk/a2a/routines/.well-known/agent-card.json  The agent card (also at .../agent.json); its description
                                                            lists the approved routines and their inputs
-- POST /flowdesk/a2a/routines                              JSON-RPC: SendMessage and SendStreamingMessage (A2A 1.0),
-                                                           message/send and message/stream (0.3)
+- POST /flowdesk/a2a/routines                              JSON-RPC: SendMessage, SendStreamingMessage, GetTask and
+                                                           CancelTask (A2A 1.0), and their 0.3 names
 - GET/POST /flowdesk/routines                              The routines (admin token)
 - PUT/DELETE /flowdesk/routines/{id}                       Change, approve or delete one (admin token)
 - POST /flowdesk/routines/{id}/run {deviceId, inputs, folder}  Try one on a computer; returns a runId (admin token)
 - POST /flowdesk/routines/learn {deviceId, instructions, name} Learn one on a computer; returns a runId (admin token)
-- GET  /flowdesk/routines/runs/{runId}                     How that run went (admin token)
+- GET  /flowdesk/routines/runs/{runId}                     How that run goes, with its steps so far (admin token)
 
-The same A2A key as the computer's desktop tasks chooses the computer. A message runs a routine with
-`Run "Tax legislation" with category = Excise Tax`, or a data part {"routine": name, "inputs": {...}, "folder": ...};
-`Learn: <what to do on which site>` (or {"learn": ..., "name": ...}) learns one. The answer is one Message (text: what
-happened and the files saved; data: outcome, message, folder, files, links, log, failedStep, modelCalls,
-durationSeconds, learnedRoutineId). FlowDesk's model and key never appear in A2A messages; only a learning run sends
-the model to the computer.
+The same A2A key as the computer's desktop tasks chooses the computer. Besides a request in plain words (text, or a
+data part {"prompt": ...}), `Run "Tax legislation" with category = Excise Tax` (or a data part {"routine": name,
+"inputs": {...}, "folder": ...}) runs a saved routine by name, and `Learn: <what to do on which site>` only learns.
+`stop` stops the running routine. A blocking SendMessage is answered with one Message (text: what happened, the files
+and the steps; data: outcome, message, folder, files, links, log, failedStep, modelCalls, durationSeconds,
+usedRoutine, usedInputs, learnedRoutineId, learnedRoutineName, learnedRoutineApproved), or, after
+FLOWDESK_A2A_WAIT_SECONDS, with word that FlowDesk is still working (the next message gets the result). A stream is a
+task whose id is the run's: each step is a `working` update, and it ends `completed`, `failed` or `canceled` with the
+`result` artifact. FlowDesk's model and key never appear in A2A messages.
 
 The routines are kept in a JSON file beside the paired computers (web-routines.json). They hold no keys.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -61,12 +66,24 @@ from a2a.utils.errors import (
     ExtendedAgentCardNotConfiguredError,
     InvalidParamsError,
     PushNotificationNotSupportedError,
+    TaskNotCancelableError,
     TaskNotFoundError,
     UnsupportedOperationError,
 )
 
 from . import protocol as p
-from .a2a import A2A_PATH, CARD_PATHS, _api_key, _ContextBuilder
+from .a2a import (
+    A2A_PATH,
+    CANCEL_WAIT_SECONDS,
+    CARD_PATHS,
+    STOP_WORDS,
+    _api_key,
+    _caller_left,
+    _ContextBuilder,
+    _is_blocking_send,
+    stop_when_caller_leaves,
+)
+from .a2a import wait_seconds as a2a_wait_seconds
 from .broker import get_broker
 from .config import env, get_config
 from .desktop_task import model_problem
@@ -91,6 +108,9 @@ MAX_INSTRUCTIONS = 4000
 MAX_FOLDER = 200
 MAX_ROUTINES = 300
 MAX_CARD_ROUTINES = 40
+MAX_CANDIDATES = 15
+MAX_PROGRESS = 2000
+_URL = re.compile(r"https?://[^\s\"'<>()\[\]]+", re.IGNORECASE)
 TEXT_FIELDS = ("url", "target", "label", "kind", "value", "text", "where", "links")
 INPUT_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,39}$")
 PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]{0,39})\}")
@@ -103,6 +123,14 @@ def wait_seconds() -> float:
         return max(10.0, float(env("ROUTINE_WAIT_SECONDS") or 1860))
     except ValueError:
         return 1860.0
+
+
+def auto_save() -> bool:
+    """FLOWDESK_ROUTINE_AUTO_SAVE (default on): the steps FlowDesk learned while doing a request are kept as an
+    approved routine at once, so the next request like it runs them without the model. Only runs that did what was
+    asked are kept (FlowDesk does not return the steps of a run that found nothing). Off: they wait, as pending, until
+    a person approves them on the admin page."""
+    return (env("ROUTINE_AUTO_SAVE") or "true").strip().lower() not in ("0", "false", "no", "off")
 
 
 def _now() -> str:
@@ -429,9 +457,48 @@ async def _computer(device_id: str) -> tuple[dict | None, str]:
     return status, (status or {}).get("name") or (device.name if device else device_id)
 
 
+def _host(url: str) -> str:
+    try:
+        return (urlsplit(url.strip()).hostname or "").lower().removeprefix("www.")
+    except ValueError:
+        return ""
+
+
+def candidates_for(prompt: str, routines: list[WebRoutine]) -> list[WebRoutine]:
+    """The approved routines a request may be: those on the sites its addresses name (all of them when it names
+    none), the most recently used first."""
+    hosts = {_host(u) for u in _URL.findall(prompt)} - {""}
+    found = [r for r in routines if r.approved]
+    if hosts:
+        found = [r for r in found
+                 if hosts & {_host(s.get("url") or "") for s in r.steps if s.get("action") == "open"}]
+    found.sort(key=lambda r: (r.last_run or {}).get("at") or r.updated_at, reverse=True)
+    return found[:MAX_CANDIDATES]
+
+
+def supports_prompts(status: dict | None) -> bool:
+    return p.FEATURE_WEB_ROUTINE_PROMPTS in ((status or {}).get("features") or [])
+
+
+def _current_key(device_id: str) -> str:
+    return f"routine-current:{device_id}"
+
+
+def _waiting_key(device_id: str) -> str:
+    """The run a blocking caller was last told is still going, on this computer."""
+    return f"routine-waiting:{device_id}"
+
+
+CHECK_WORDS = {"", "status", "check", "update", "any update", "progress", "how is it going", "is it done", "done",
+               "continue", "go on", "wait", "check again", "and now", "still working"}
+
+
 async def start_run(device_id: str, *, routine: WebRoutine | None = None, inputs: dict | None = None,
-                    folder: str | None = None, learn: str | None = None, name: str | None = None) -> str:
-    """Sends a routine (or a learning run) to the computer and returns the run's id; raises RunRefused."""
+                    folder: str | None = None, learn: str | None = None, name: str | None = None,
+                    prompt: str | None = None) -> str:
+    """Sends a routine, a learning run, or a request in plain words (`prompt`: the saved routine it matches runs,
+    else FlowDesk does it with the model and keeps the steps) to the computer and returns the run's id; raises
+    RunRefused."""
     broker = get_broker()
     status, computer = await _computer(device_id)
     if status is None:
@@ -448,7 +515,22 @@ async def start_run(device_id: str, *, routine: WebRoutine | None = None, inputs
     request: dict = {"runId": run_id}
     if folder and folder.strip():
         request["folder"] = folder.strip()
-    if learn is not None:
+    if prompt is not None:
+        prompt = prompt.strip()
+        if not prompt or len(prompt) > MAX_INSTRUCTIONS:
+            raise RunRefused(f"Say what FlowDesk should do, and on which web address, in at most {MAX_INSTRUCTIONS} "
+                             "characters.")
+        llm = current_llm_settings(get_config())
+        if problem := model_problem(llm):
+            raise RunRefused(f"Doing this needs FlowDesk's model: {problem}")
+        if supports_prompts(status):
+            request.update({"prompt": prompt, "llm": llm,
+                            "candidates": [r.routine() for r in candidates_for(prompt, get_routine_store().list())]})
+        else:  # an older FlowDesk: it learns (and does) the request
+            request.update({"learn": prompt, "llm": llm})
+        if name and _clean(name):
+            request["name"] = _clean(name)[:MAX_NAME]
+    elif learn is not None:
         learn = learn.strip()
         if not learn or len(learn) > MAX_INSTRUCTIONS:
             raise RunRefused(f"Say what FlowDesk should do, and on which site, in at most {MAX_INSTRUCTIONS} characters.")
@@ -467,13 +549,33 @@ async def start_run(device_id: str, *, routine: WebRoutine | None = None, inputs
 
     info = {"deviceId": device_id, "computer": computer, "sentAt": time.time(), "routineId": routine.id if routine else None,
             "name": routine.name if routine else (request.get("name") or None), "learn": learn is not None,
-            "instructions": learn}
+            "prompt": prompt is not None, "instructions": learn if learn is not None else prompt}
     await broker.set_value(_info_key(run_id), json.dumps(info))
     await broker.set_task_device(_key(run_id), device_id)
     if not await broker.send_to_device(device_id, {"type": p.ROUTINE_START, "routine": request}):
         raise RunRefused(f"FlowDesk on {computer} went offline before the routine could start. Try again once it is back.")
-    logger.info("Web routine %s (%s) sent to %s", run_id, "learning" if learn is not None else routine.name, computer)
+    await broker.set_value(_current_key(device_id), run_id)
+    logger.info("Web routine %s (%s) sent to %s", run_id,
+                "a request" if prompt is not None else "learning" if learn is not None else routine.name, computer)
     return run_id
+
+
+async def cancel_run(run_id: str) -> bool:
+    """Asks the computer to stop a run; False when the run is unknown or has ended."""
+    info = await _info(run_id)
+    if info is None or _result_event(await get_broker().read_events(_key(run_id), 0)) is not None:
+        return False
+    await get_broker().send_to_device(info["deviceId"], {"type": p.ROUTINE_CANCEL, "runId": run_id})
+    logger.info("Asked FlowDesk on %s to stop web routine %s", info.get("computer"), run_id)
+    return True
+
+
+def _result_event(events: list[dict]) -> dict | None:
+    return next((e for e in events if e.get("type") == p.ROUTINE_RESULT), None)
+
+
+def _progress(events: list[dict]) -> list[str]:
+    return [str(e.get("text") or "") for e in events if e.get("type") == p.ROUTINE_PROGRESS]
 
 
 async def _info(run_id: str) -> dict | None:
@@ -491,9 +593,11 @@ async def check_run(run_id: str, wait: float = 0.0) -> dict | None:
     info = await _info(run_id)
     if info is None:
         return None
-    events = await broker.wait_events(_key(run_id), 0, timeout=wait)
-    if events:
-        return {"state": "done", "result": events[0].get("result") or {}}
+    events = await broker.read_events(_key(run_id), 0)
+    if _result_event(events) is None and wait > 0:
+        events += await broker.wait_events(_key(run_id), len(events), timeout=wait)
+    if (done := _result_event(events)) is not None:
+        return {"state": "done", "result": done.get("result") or {}, "progress": _progress(events)}
     status, computer = await _computer(info["deviceId"])
     # FlowDesk drops a run when it disconnects: give a late result a moment, then say so.
     gone = status is None or (status.get("connectedAt") or 0) > info["sentAt"]
@@ -510,20 +614,23 @@ async def check_run(run_id: str, wait: float = 0.0) -> dict | None:
     if failure is None and time.time() - info["sentAt"] > wait_seconds():
         failure = f"FlowDesk on {computer} did not finish the routine within {int(wait_seconds() // 60)} minutes."
     if failure is None:
-        return {"state": "running"}
+        return {"state": "running", "progress": _progress(events)}
     result = {"runId": run_id, "outcome": p.ROUTINE_FAILED, "message": failure}
     await broker.append_event(_key(run_id), {"type": p.ROUTINE_RESULT, "result": result, "at": time.time()})
-    return {"state": "done", "result": result}
+    return {"state": "done", "result": result, "progress": _progress(events)}
 
 
-async def wait_run(run_id: str) -> dict:
-    """Waits for a run's result."""
+async def wait_run(run_id: str, limit: float | None = None) -> dict | None:
+    """Waits for a run's result; None when `limit` seconds pass first."""
+    deadline = None if limit is None else time.monotonic() + limit
     while True:
         state = await check_run(run_id, wait=POLL_SECONDS)
         if state is None:
             return {"runId": run_id, "outcome": p.ROUTINE_FAILED, "message": "The run was lost on the server."}
         if state["state"] == "done":
             return state["result"]
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
 
 
 def _seconds(value) -> float | None:
@@ -551,13 +658,63 @@ def public_result(result: dict) -> dict:
             "log": [str(line) for line in result.get("log") or []][:200], "failedStep": result.get("failedStep"),
             "modelCalls": result.get("modelCalls") if isinstance(result.get("modelCalls"), int) else None,
             "durationSeconds": _seconds(result.get("duration")), "learnedRoutineId": result.get("learnedRoutineId"),
-            "learnedRoutineName": result.get("learnedRoutineName")}
+            "learnedRoutineName": result.get("learnedRoutineName"),
+            "learnedRoutineApproved": result.get("learnedRoutineApproved"),
+            "usedRoutine": result.get("usedRoutine"), "usedInputs": result.get("usedInputs")}
     return {k: v for k, v in data.items() if v is not None}
 
 
+async def handle_routine_progress(device, message: dict) -> None:
+    """A line of what a run is doing (routine.progress), from the computer the run was sent to."""
+    broker = get_broker()
+    progress = message.get("routineProgress") or {}
+    run_id, text = progress.get("runId"), progress.get("text")
+    if not isinstance(run_id, str) or not isinstance(text, str) or not text.strip():
+        return
+    if await broker.get_task_device(_key(run_id)) != device.id:
+        return
+    events = await broker.read_events(_key(run_id), 0)
+    if len(events) >= MAX_PROGRESS or _result_event(events) is not None:
+        return
+    await broker.append_event(_key(run_id), {"type": p.ROUTINE_PROGRESS, "text": text.strip()[:1000], "at": time.time()})
+
+
+def _keep_learned(learned: dict, result: dict, info: dict, device) -> None:
+    """Keeps the steps FlowDesk learned: approved at once (FLOWDESK_ROUTINE_AUTO_SAVE), or pending. Steps learned
+    again because a saved routine failed become that routine's new version."""
+    routine, problem = validate_routine(learned)
+    if routine is None:
+        logger.warning("FlowDesk on %s learned a routine that cannot be kept: %s", device.name, problem)
+        result["outcome"] = p.ROUTINE_FAILED
+        result["message"] = f"FlowDesk learned steps that cannot be kept as a routine: {problem}"
+        return
+    store, save = get_routine_store(), auto_save()
+    replaced = store.find(result.get("usedRoutine") or "") if result.get("replaces") else None
+    if replaced is not None and save:
+        item, problem = store.update(replaced.id, {**routine, "name": replaced.name}, approved=True)
+    else:
+        item, problem = store.add(routine, approved=save, source="learned", computer=device.name,
+                                  instructions=info.get("instructions"), rename=True)
+    if item is None:
+        result["outcome"] = p.ROUTINE_FAILED
+        result["message"] = f"FlowDesk learned the routine, but it could not be kept: {problem}"
+        return
+    result["learnedRoutineId"], result["learnedRoutineName"] = item.id, item.name
+    result["learnedRoutineApproved"] = item.approved
+    if item.approved:
+        note = (f' The routine "{item.name}" now has these new steps.' if replaced is not None else
+                f' The steps are saved as the routine "{item.name}": next time FlowDesk runs them without the model.')
+    else:
+        note = (f' The steps are saved as the routine "{item.name}". It waits for approval on the FlowDesk server\'s '
+                "admin page before it is reused.")
+    result["message"] = (str(result.get("message") or "") + note).strip()
+    logger.info("FlowDesk on %s learned the web routine %r (%s)", device.name, item.name,
+                "saved" if item.approved else "waiting for approval")
+
+
 async def handle_routine_result(device, message: dict) -> None:
-    """A run's result from FlowDesk (routine.result). A computer may only answer runs sent to it, once. A routine it
-    learned is kept as pending, for a person to approve."""
+    """A run's result from FlowDesk (routine.result). A computer may only answer runs sent to it, once. The steps it
+    learned are kept as a routine: approved at once, or pending for a person to approve (FLOWDESK_ROUTINE_AUTO_SAVE)."""
     broker = get_broker()
     result = dict(message.get("routineResult") or {})
     run_id = result.get("runId")
@@ -568,24 +725,23 @@ async def handle_routine_result(device, message: dict) -> None:
         return
     info = await _info(run_id) or {}
     learned = result.pop("learned", None)
+    used = result.pop("used", None)
+    used_inputs = result.pop("usedInputs", None)
+    replaces = result.pop("replaces", False) is True
+    if isinstance(used, str) and used:
+        result["usedRoutine"] = used
+        if isinstance(used_inputs, dict):
+            result["usedInputs"] = {str(k): str(v) for k, v in used_inputs.items()}
     if learned is not None:
-        routine, problem = validate_routine(learned)
-        if routine is None:
-            logger.warning("FlowDesk on %s learned a routine that cannot be kept: %s", device.name, problem)
-            result["outcome"] = p.ROUTINE_FAILED
-            result["message"] = f"FlowDesk learned steps that cannot be kept as a routine: {problem}"
-        else:
-            item, problem = get_routine_store().add(routine, approved=False, source="learned", computer=device.name,
-                                                    instructions=info.get("instructions"), rename=True)
-            if item is None:
-                result["outcome"] = p.ROUTINE_FAILED
-                result["message"] = f"FlowDesk learned the routine, but it could not be kept: {problem}"
-            else:
-                result["learnedRoutineId"], result["learnedRoutineName"] = item.id, item.name
-                logger.info("FlowDesk on %s learned the web routine %r; it waits for approval on the admin page",
-                            device.name, item.name)
-    if info.get("routineId"):
-        get_routine_store().record_run(info["routineId"], {
+        result["replaces"] = replaces
+        _keep_learned(learned, result, info, device)
+        result.pop("replaces", None)
+    routine_id = info.get("routineId")
+    if not routine_id and result.get("usedRoutine"):
+        used_item = get_routine_store().find(result["usedRoutine"])
+        routine_id = used_item.id if used_item else None
+    if routine_id:
+        get_routine_store().record_run(routine_id, {
             "at": _now(), "computer": device.name, "outcome": result.get("outcome"),
             "files": len(result.get("files") or []), "message": str(result.get("message") or "")[:300]})
     await broker.append_event(_key(run_id), {"type": p.ROUTINE_RESULT, "result": result, "at": time.time()})
@@ -618,11 +774,20 @@ def parse_inputs(text: str, names) -> dict[str, str]:
 
 
 def parse_request(text: str, data: dict, routines: list[WebRoutine]) -> dict:
-    """What a message asks for: {"learn": ..., "name": ...}, or {"routine": WebRoutine | None, "asked": name,
-    "inputs": {...}, "folder": ...}, or {} when it names no routine."""
+    """What a message asks for:
+    - {"learn": ..., "name": ...} for `Learn: …` or a data part {"learn": …};
+    - {"routine": WebRoutine | None, "asked": name, "inputs": {...}, "folder": ...} for `Run "<name>" with …` or a data
+      part {"routine": name, …};
+    - {"prompt": text, "folder": ...} for anything else: a request in plain words, which FlowDesk matches to a saved
+      routine or does with the model. It may also carry "routine" (a routine the text names, with the inputs written
+      `name = value`), for a FlowDesk too old to take a request in plain words.
+    - {} for an empty message."""
     folder = data.get("folder") if isinstance(data.get("folder"), str) else None
     if isinstance(data.get("learn"), str):
         return {"learn": data["learn"], "name": data.get("name") if isinstance(data.get("name"), str) else None}
+    if isinstance(data.get("prompt"), str) and data["prompt"].strip():
+        return {"prompt": data["prompt"].strip(), "folder": folder,
+                "name": data.get("name") if isinstance(data.get("name"), str) else None}
     by_name = {r.name.lower(): r for r in routines}
     if isinstance(data.get("routine"), str):
         routine = by_name.get(_clean(data["routine"]).lower())
@@ -631,8 +796,10 @@ def parse_request(text: str, data: dict, routines: list[WebRoutine]) -> dict:
         return {"routine": routine, "asked": data["routine"], "inputs": inputs, "folder": folder}
     if m := _LEARN.match(text):
         return {"learn": m.group(1), "name": data.get("name") if isinstance(data.get("name"), str) else None}
+    if not text:
+        return {}
 
-    routine, asked, rest = None, None, text
+    routine, asked, rest, explicit = None, None, text, False
     if m := _RUN.match(text):
         quoted = next((g for g in m.groups()[:3] if g), None)
         asked = _clean(quoted or m.group(4))
@@ -644,18 +811,19 @@ def parse_request(text: str, data: dict, routines: list[WebRoutine]) -> dict:
                 if asked.lower().startswith(r.name.lower()):
                     routine, rest = r, asked[len(r.name):] + " " + rest
                     break
+        # A quoted name with no web address asks for that routine and nothing else.
+        explicit = routine is not None or (quoted is not None and not _URL.search(text))
     if routine is None:
         # A routine named anywhere in the text, when exactly one is.
         named = [r for r in routines if re.search(rf"(?<![\w]){re.escape(r.name)}(?![\w])", text, re.IGNORECASE)]
         if len(named) == 1:
             routine, rest = named[0], text
-    if routine is None and asked is None:
-        return {}
     names = [i["name"] for i in routine.inputs] if routine else []
     if folder is None and "folder" not in {n.lower() for n in names}:
         folder = parse_inputs(rest, ["folder"]).get("folder")
     inputs = data.get("inputs") if data.get("inputs") is not None else parse_inputs(rest, names)
-    return {"routine": routine, "asked": asked or (routine.name if routine else None), "inputs": inputs, "folder": folder}
+    asked_for = {"routine": routine, "asked": asked or (routine.name if routine else None), "inputs": inputs, "folder": folder}
+    return asked_for if explicit else {"prompt": text, **asked_for}
 
 
 def _routine_line(r: WebRoutine) -> str:
@@ -669,7 +837,7 @@ def _routine_line(r: WebRoutine) -> str:
 def routines_text(routines: list[WebRoutine]) -> str:
     approved = [r for r in routines if r.approved]
     if not approved:
-        return "No web routines are approved yet. A person adds or approves them on the FlowDesk server's admin page."
+        return "No web routines are saved yet: the first request for a site teaches FlowDesk one."
     lines = [_routine_line(r) for r in approved[:MAX_CARD_ROUTINES]]
     if len(approved) > MAX_CARD_ROUTINES:
         lines.append(f"…and {len(approved) - MAX_CARD_ROUTINES} more.")
@@ -692,9 +860,19 @@ def result_text(result: dict) -> str:
             lines.append(f"…and {len(files) - 25} more (all are in the data part).")
     elif result.get("links"):
         lines.append(f"Links found: {len(result['links'])} (in the data part).")
-    if result.get("learnedRoutineName"):
-        lines.append(f'The routine is saved as "{result["learnedRoutineName"]}". It waits for approval on the FlowDesk '
-                     "server's admin page; once approved, run it by that name.")
+    # Only when the saved routine did the job: when it failed, the message says so and what was done instead.
+    if result.get("usedRoutine") and not result.get("learnedRoutineName") and result.get("outcome") == p.ROUTINE_SUCCEEDED:
+        inputs = ", ".join(f"{k} = {v}" for k, v in (result.get("usedInputs") or {}).items())
+        calls = result.get("modelCalls") or 0
+        picked = f"{calls} model call picked it" if calls == 1 else f"{calls} model calls picked it" if calls else "it was named"
+        lines.append(f'Ran the saved routine "{result["usedRoutine"]}"' + (f" with {inputs}" if inputs else "") +
+                     f": {picked}, and its steps ran without the model.")
+    log = result.get("log") or []
+    if log:
+        lines.append("What FlowDesk did:")
+        lines.extend(f"- {line}" for line in log[:40])
+        if len(log) > 40:
+            lines.append(f"…and {len(log) - 40} more (in the data part).")
     return "\n".join(lines)
 
 
@@ -707,13 +885,13 @@ def agent_card(url: str):
     return pb.AgentCard(
         name="FlowDesk web routines",
         description=(
-            "Runs saved website routines on one paired computer, such as choosing a category on a site, searching, "
-            "and downloading every file in the list, across all its pages. A routine runs in the computer's browser "
-            "without any model, and saves its files in the download folder set in FlowDesk there. Ask with: "
-            'Run "<routine name>" with <input> = <value>, <input> = <value>. Inputs you leave out use their '
-            "defaults. The answer says what was saved, where, and what failed.\n\n" + routines_text(routines) +
-            "\n\nTo teach a new routine, send: Learn: <what to do, on which web address>. FlowDesk does it once with "
-            "its model and saves the steps; a person approves the routine before it can run."
+            "Does work on websites on one paired computer, in its own browser: open a web address, choose values, "
+            "search, collect the links of a list across all its pages and download the files, saved in the download "
+            "folder set in FlowDesk there. Say what to do in plain words, with the web address, for example: Open "
+            "https://…, choose Corporate Tax as the category, click Search and download the PDF files. FlowDesk runs "
+            "the saved routine that does it, without the model; when none does, it does the work with its model once "
+            "and keeps the steps for next time. The answer says what was saved, where, and what failed. A saved "
+            "routine can also be run by name: Run \"<routine name>\" with <input> = <value>.\n\n" + routines_text(routines)
         ),
         version="1.0.0",
         supported_interfaces=[
@@ -730,9 +908,11 @@ def agent_card(url: str):
         skills=[pb.AgentSkill(
             id="web-routine",
             name="Run a web routine",
-            description="Runs an approved website routine by name with its inputs, and reports the files it saved.",
+            description="Does a website task said in plain words (or a saved routine by name), and reports the files it "
+                        "saved.",
             tags=["web", "routine", "download", "automation"],
-            examples=[f'Run "{r.name}"' for r in routines if r.approved][:3] or ['Run "Monthly reports" with month = March'],
+            examples=(["Open https://example.org/reports, choose March as the month, click Search and download the PDF "
+                       "files"] + [f'Run "{r.name}"' for r in routines if r.approved][:2]),
         )],
     )
 
@@ -757,10 +937,36 @@ def _answer(message, text: str, data: dict) -> "pb.Message":
                       parts=[new_text_part(text), new_data_part(data)])
 
 
-class RoutineRequestHandler(RequestHandler):
-    """Runs (or learns) a web routine on the computer whose key the request carries, and answers with one Message."""
+_TERMINAL = {p.ROUTINE_SUCCEEDED: pb.TaskState.TASK_STATE_COMPLETED, p.ROUTINE_CANCELLED: pb.TaskState.TASK_STATE_CANCELED}
 
-    async def _run(self, params, context) -> "pb.Message":
+
+def _agent_message(run_id: str, context_id: str, index, text: str, data: dict | None = None) -> "pb.Message":
+    parts = [new_text_part(text)] + ([new_data_part(data)] if data is not None else [])
+    return pb.Message(message_id=f"{run_id}-{index}", role=pb.Role.ROLE_AGENT, task_id=run_id, context_id=context_id,
+                      parts=parts)
+
+
+def _final(run_id: str, context_id: str, result: dict) -> tuple["pb.Artifact", "pb.TaskStatus"]:
+    """A finished run as A2A has it: the `result` artifact, and the end state with FlowDesk's answer."""
+    public = {"runId": run_id, **public_result(result)}
+    text = result_text(public)
+    artifact = pb.Artifact(artifact_id=f"{run_id}-result", name="result",
+                           parts=[new_text_part(text), new_data_part(public)])
+    state = _TERMINAL.get(public["outcome"], pb.TaskState.TASK_STATE_FAILED)
+    return artifact, pb.TaskStatus(state=state, message=_agent_message(run_id, context_id, "end", text))
+
+
+class _Started:
+    def __init__(self, run_id: str | None = None, reply: "pb.Message | None" = None, context_id: str = ""):
+        self.run_id, self.reply, self.context_id = run_id, reply, context_id
+
+
+class RoutineRequestHandler(RequestHandler):
+    """Does web work on the computer whose key the request carries: a request in plain words (the saved routine it
+    matches, or with the model), a saved routine by name, or learning one. A blocking send is answered with one
+    Message; a stream is a task whose steps are `working` updates, ending `completed`, `failed` or `canceled`."""
+
+    async def _start(self, params, context) -> _Started:
         device_id = context.state["flowdesk_device_id"]
         message = params.message
         data: dict = {}
@@ -772,18 +978,31 @@ class RoutineRequestHandler(RequestHandler):
             raise InvalidParamsError(message=f"Keep the message under {MAX_INSTRUCTIONS} characters.")
         routines = get_routine_store().list()
 
-        def reply(words: str, outcome: str = p.ROUTINE_FAILED, **extra) -> "pb.Message":
-            return _answer(message, words, {"outcome": outcome, "message": words, **extra})
+        def reply(words: str, outcome: str = p.ROUTINE_FAILED, **extra) -> _Started:
+            return _Started(reply=_answer(message, words, {"outcome": outcome, "message": words, **extra}))
+
+        if text.lower().rstrip(".!") in STOP_WORDS or data.get("stop") is True:
+            current = await get_broker().get_value(_current_key(device_id))
+            await get_broker().set_value(_waiting_key(device_id), "")
+            if current and await cancel_run(current):
+                return reply("Stopping the web routine FlowDesk is running.", p.ROUTINE_CANCELLED, runId=current)
+            return reply("FlowDesk is not running a web routine on this computer.", p.ROUTINE_CANCELLED)
 
         asked = parse_request(text, data, routines)
         if not asked:
-            return reply("Say which routine to run, for example: Run \"<name>\" with <input> = <value>.\n\n"
+            return reply("Say what FlowDesk should do on which web address, for example: Open https://…, choose "
+                         "Corporate Tax as the category, click Search and download the PDF files.\n\n"
                          + routines_text(routines))
+        status = (await get_broker().list_statuses()).get(device_id)
         try:
             if "learn" in asked:
                 run_id = await start_run(device_id, learn=asked["learn"], name=asked.get("name"))
+            elif "prompt" in asked and (supports_prompts(status) or asked.get("routine") is None):
+                # A FlowDesk too old to match a request to the saved routines learns and does it.
+                run_id = await start_run(device_id, prompt=asked["prompt"], folder=asked.get("folder"),
+                                         name=asked.get("name"))
             else:
-                routine = asked["routine"]
+                routine = asked.get("routine")
                 if routine is None:
                     return reply(f'There is no web routine named "{asked["asked"]}".\n\n' + routines_text(routines))
                 if not routine.approved:
@@ -793,27 +1012,112 @@ class RoutineRequestHandler(RequestHandler):
                                          folder=asked.get("folder"))
         except RunRefused as refused:
             return reply(str(refused))
-        result = public_result(await wait_run(run_id))
-        return _answer(message, result_text(result), {"runId": run_id, **result})
+        return _Started(run_id, context_id=message.context_id or run_id)
 
-    async def on_message_send(self, params, context):
-        return await self._run(params, context)
+    async def on_message_send(self, params, context) -> "pb.Message":
+        broker, device_id = get_broker(), context.state["flowdesk_device_id"]
+        # A run a blocking caller was told is still going: the next message is answered with how it goes.
+        text = "\n".join(t for t in get_text_parts(params.message.parts) if t).strip()
+        waiting = await broker.get_value(_waiting_key(device_id))
+        if waiting and text.lower().rstrip(".!") not in STOP_WORDS:
+            note = "" if text.lower().rstrip(".!?") in CHECK_WORDS else (
+                "This is how the earlier request went; your new message did not start anything: send it again. ")
+            return await self._follow(params.message, device_id, waiting, note)
+        started = await self._start(params, context)
+        if started.reply is not None:
+            return started.reply
+        return await self._follow(params.message, device_id, started.run_id)
+
+    async def _follow(self, message, device_id: str, run_id: str, note: str = "") -> "pb.Message":
+        """The run's result, or (after FLOWDESK_A2A_WAIT_SECONDS, below the caller's own time limit) word that it is
+        still going, with the steps so far."""
+        broker = get_broker()
+        result = await wait_run(run_id, a2a_wait_seconds())
+        if result is None:
+            await broker.set_value(_waiting_key(device_id), run_id)
+            state = await check_run(run_id) or {}
+            steps = state.get("progress") or []
+            words = ("FlowDesk is still working on it." +
+                     (" Its latest steps:\n" + "\n".join(f"- {line}" for line in steps[-8:]) if steps else "") +
+                     "\n\nSend another message to check on it, or stop to end it.")
+            return _answer(message, note + words, {"runId": run_id, "state": "working", "outcome": "running",
+                                                   "message": words})
+        await broker.set_value(_waiting_key(device_id), "")
+        public = public_result(result)
+        return _answer(message, note + result_text(public), {"runId": run_id, **public})
 
     async def on_message_send_stream(self, params, context) -> AsyncGenerator:
-        yield await self._run(params, context)
+        started = await self._start(params, context)
+        if started.reply is not None:
+            yield started.reply
+            return
+        run_id, context_id = started.run_id, started.context_id
+        task = pb.Task(id=run_id, context_id=context_id, status=pb.TaskStatus(
+            state=pb.TaskState.TASK_STATE_WORKING,
+            message=_agent_message(run_id, context_id, "start", "FlowDesk is on it.")))
+        task.history.append(params.message)
+        yield task
+        done, shown = False, 0
+        try:
+            while True:
+                state = await check_run(run_id, wait=POLL_SECONDS)
+                if state is None:
+                    state = {"state": "done", "result": {"runId": run_id, "outcome": p.ROUTINE_FAILED,
+                                                         "message": "The run was lost on the server."}}
+                for line in (state.get("progress") or [])[shown:]:
+                    shown += 1
+                    yield pb.TaskStatusUpdateEvent(task_id=run_id, context_id=context_id, status=pb.TaskStatus(
+                        state=pb.TaskState.TASK_STATE_WORKING, message=_agent_message(run_id, context_id, shown, line)))
+                if state["state"] == "done":
+                    artifact, status = _final(run_id, context_id, state["result"])
+                    yield pb.TaskArtifactUpdateEvent(task_id=run_id, context_id=context_id, artifact=artifact,
+                                                     last_chunk=True)
+                    yield pb.TaskStatusUpdateEvent(task_id=run_id, context_id=context_id, status=status)
+                    done = True
+                    return
+        finally:
+            if not done and stop_when_caller_leaves():
+                # The caller closed the stream before the run ended: its flow was stopped.
+                asyncio.ensure_future(cancel_run(run_id))
 
-    async def on_subscribe_to_task(self, params, context) -> AsyncGenerator:
-        raise TaskNotFoundError(message="A web routine is answered in one message and is not a task.")
-        yield  # pragma: no cover - makes this a generator
+    async def _own(self, run_id: str, context) -> dict:
+        if not run_id or await get_broker().get_task_device(_key(run_id)) != context.state["flowdesk_device_id"]:
+            raise TaskNotFoundError()
+        state = await check_run(run_id)
+        if state is None:
+            raise TaskNotFoundError()
+        return state
+
+    def _task(self, run_id: str, state: dict) -> "pb.Task":
+        if state["state"] == "done":
+            artifact, status = _final(run_id, run_id, state["result"])
+            task = pb.Task(id=run_id, context_id=run_id, status=status)
+            task.artifacts.append(artifact)
+            return task
+        lines = state.get("progress") or []
+        return pb.Task(id=run_id, context_id=run_id, status=pb.TaskStatus(
+            state=pb.TaskState.TASK_STATE_WORKING,
+            message=_agent_message(run_id, run_id, len(lines), lines[-1] if lines else "FlowDesk is on it.")))
 
     async def on_get_task(self, params, context):
-        raise TaskNotFoundError(message="A web routine is answered in one message and is not a task.")
+        return self._task(params.id, await self._own(params.id, context))
 
     async def on_cancel_task(self, params, context):
-        raise TaskNotFoundError(message="A web routine is answered in one message and is not a task.")
+        state = await self._own(params.id, context)
+        if state["state"] == "done":
+            raise TaskNotCancelableError(message=f"Task {params.id} has already ended.")
+        await cancel_run(params.id)
+        deadline = time.monotonic() + CANCEL_WAIT_SECONDS
+        while state["state"] != "done" and time.monotonic() < deadline:
+            state = await check_run(params.id, wait=1.0) or state
+        return self._task(params.id, state)
+
+    async def on_subscribe_to_task(self, params, context) -> AsyncGenerator:
+        raise UnsupportedOperationError(message="Follow a web routine with a stream when you start it, or read it with GetTask.")
+        yield  # pragma: no cover - makes this a generator
 
     async def on_list_tasks(self, params, context):
-        raise UnsupportedOperationError(message="Web routines are not tasks.")
+        raise UnsupportedOperationError(message="Listing tasks is not supported; read one with GetTask.")
 
     async def on_create_task_push_notification_config(self, params, context):
         raise PushNotificationNotSupportedError()
@@ -851,7 +1155,21 @@ async def routines_route(request: Request) -> Response:
             "code": -32600, "message": "Send this computer's A2A key from the FlowDesk admin page in the x-api-key header "
                                        "(or as a bearer token)."}}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
     request.scope["flowdesk.device_id"] = device.id
-    return await _get_dispatcher().handle_requests(request)
+    # Read first: watching for the caller hanging up reads the same stream, and the dispatcher reuses the body.
+    body = await request.body()
+    if not stop_when_caller_leaves() or not _is_blocking_send(body):
+        return await _get_dispatcher().handle_requests(request)
+    handling = asyncio.ensure_future(_get_dispatcher().handle_requests(request))
+    leaving = asyncio.ensure_future(_caller_left(request))
+    await asyncio.wait({handling, leaving}, return_when=asyncio.FIRST_COMPLETED)
+    if handling.done():
+        leaving.cancel()
+        return handling.result()
+    handling.cancel()
+    # The caller has gone (its flow was stopped): so does the run it started.
+    if current := await get_broker().get_value(_current_key(device.id)):
+        await cancel_run(current)
+    return Response(status_code=499)
 
 
 # ---- the admin API -------------------------------------------------------------------------

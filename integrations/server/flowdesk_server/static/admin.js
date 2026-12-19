@@ -274,7 +274,9 @@ async function followRun(runId, title) {
       loadRoutines();
       return;
     }
-    message('routineMsg', `${title}: working on the computer… ${Math.round((Date.now() - started) / 1000)} s`, true);
+    const steps = r.data.progress || [];
+    message('routineMsg', `${title}: working on the computer… ${Math.round((Date.now() - started) / 1000)} s` +
+      (steps.length ? ` · ${steps[steps.length - 1]}` : ''), true);
     routinePoll = setTimeout(tick, 3000);
   };
   tick();
