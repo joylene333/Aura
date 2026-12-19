@@ -97,7 +97,9 @@ public sealed class ScreenTextReader(ITextEngine engine, ILogger? logger = null)
     private async Task<IReadOnlyList<TextLine>> ReadDarkPatchesAsync(RawScreenshot shot, ScreenRect? area, CancellationToken cancellationToken)
     {
         var part = area is { } a ? ImageEncoder.Crop(shot, a) : shot;
-        if (DarkPatches.Combine(part) is not var (picture, slots)) return [];
+        var combined = DarkPatches.Combine(part);
+        if (combined is null) return [];
+        var (picture, slots) = combined.Value;
         var read = DarkPatches.Place(await ReadAsync(picture, null, inverted: false, cancellationToken), slots);
         if (area is not { } at) return read;
         ScreenRect Move(ScreenRect r) => new(r.Left + at.Left, r.Top + at.Top, r.Width, r.Height);

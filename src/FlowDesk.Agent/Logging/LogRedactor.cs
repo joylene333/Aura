@@ -15,6 +15,12 @@ public static partial class LogRedactor
     public static string RedactSecrets(string? text)
     {
         if (string.IsNullOrEmpty(text)) return text ?? "";
+        // A line that could not be checked in time is not written as it is: it might hold a secret.
+        return RegexLimits.Or(() => Redact(text), $"[a line of {text.Length} characters, not shown: it could not be checked for secrets]");
+    }
+
+    private static string Redact(string text)
+    {
 
         foreach (var secret in LogSecrets.Current)
             text = text.Replace(secret, SecretMask, StringComparison.Ordinal);
@@ -42,6 +48,12 @@ public static partial class LogRedactor
     public static string MaskText(string? text)
     {
         if (string.IsNullOrEmpty(text)) return text ?? "";
+        // Text that could not be checked in time is described by its length only.
+        return RegexLimits.Or(() => Mask(text), Describe(text));
+    }
+
+    private static string Mask(string text)
+    {
         text = Email().Replace(text, "[email]");
         text = Quoted().Replace(text, m =>
         {
@@ -62,29 +74,29 @@ public static partial class LogRedactor
         _ => $"[{value.Length} characters]",
     };
 
-    [GeneratedRegex(@"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{16,}")]
+    [GeneratedRegex(@"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{16,}", RegexOptions.None, RegexLimits.Milliseconds)]
     private static partial Regex ProviderKey();
 
-    [GeneratedRegex(@"\beyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]*")]
+    [GeneratedRegex(@"\beyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]*", RegexOptions.None, RegexLimits.Milliseconds)]
     private static partial Regex Jwt();
 
-    [GeneratedRegex(@"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=\-]{8,}", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=\-]{8,}", RegexOptions.IgnoreCase, RegexLimits.Milliseconds)]
     private static partial Regex AuthorizationScheme();
 
     [GeneratedRegex(@"\b(access_token|api[_-]?key|x-api-key|apikey|token|password|passwd|pwd|secret|client_secret|authorization)(""?\s*[:=]\s*""?)(?!\[secret\])[^\s""'&,;}]+",
-        RegexOptions.IgnoreCase)]
+        RegexOptions.IgnoreCase, RegexLimits.Milliseconds)]
     private static partial Regex NamedCredential();
 
-    [GeneratedRegex(@"(?<![A-Za-z0-9_\-])[A-Za-z0-9_\-]{32,}={0,2}")]
+    [GeneratedRegex(@"(?<![A-Za-z0-9_\-])[A-Za-z0-9_\-]{32,}={0,2}", RegexOptions.None, RegexLimits.Milliseconds)]
     private static partial Regex OpaqueToken();
 
-    [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}")]
+    [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}", RegexOptions.None, RegexLimits.Milliseconds)]
     private static partial Regex Email();
 
     // "…", “…”, ‘…’ and '…' (but not the apostrophes in don't or the user's).
-    [GeneratedRegex(@"""[^""\r\n]+""|“[^”\r\n]+”|‘[^’\r\n]+’|(?<![\p{L}\p{N}])'[^'\r\n]+'(?![\p{L}\p{N}])")]
+    [GeneratedRegex(@"""[^""\r\n]+""|“[^”\r\n]+”|‘[^’\r\n]+’|(?<![\p{L}\p{N}])'[^'\r\n]+'(?![\p{L}\p{N}])", RegexOptions.None, RegexLimits.Milliseconds)]
     private static partial Regex Quoted();
 
-    [GeneratedRegex(@"\+?\d[\d \-./()]*\d")]
+    [GeneratedRegex(@"\+?\d[\d \-./()]*\d", RegexOptions.None, RegexLimits.Milliseconds)]
     private static partial Regex LongNumber();
 }

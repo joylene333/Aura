@@ -698,7 +698,8 @@ internal sealed partial class ComputerTools
         var cells = new string[board.Rows, board.Columns];
         for (var r = 0; r < board.Rows; r++)
         {
-            var parts = Regex.Replace(rows[r], @"^row\s*\d+\s*:\s*", "", RegexOptions.IgnoreCase).Split('|').Select(p => p.Trim()).ToArray();
+            var row = rows[r];
+            var parts = RegexLimits.Or(() => Regex.Replace(row, @"^row\s*\d+\s*:\s*", "", RegexOptions.IgnoreCase, RegexLimits.Timeout), row).Split('|').Select(p => p.Trim()).ToArray();
             if (parts.Length != board.Columns) return null;
             for (var c = 0; c < board.Columns; c++) cells[r, c] = parts[c].Length == 0 ? "." : Abbreviate(parts[c], 20);
         }
@@ -837,12 +838,13 @@ internal sealed partial class ComputerTools
         }
         // Its positions, in the picture's pixels, become screenshot pixels.
         var (ox, oy) = area is { } b ? (b.Left, b.Top) : (0, 0);
-        var converted = Regex.Replace(answer, @"\(\s*(\d{1,5})\s*,\s*(\d{1,5})\s*\)", m =>
+        // Positions it gives are moved to screenshot pixels; an answer too odd to go through in time is kept as it is.
+        var converted = RegexLimits.Or(() => Regex.Replace(answer, @"\(\s*(\d{1,5})\s*,\s*(\d{1,5})\s*\)", m =>
         {
             var px = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) / factor;
             var py = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) / factor;
             return Scaled(new ScreenPoint(ox + (int)Math.Round(px), oy + (int)Math.Round(py)));
-        });
+        }, RegexOptions.None, RegexLimits.Timeout), answer);
         _log.LogInformation("Asked the vision model about {Where}", Where(area));
         report(ProgressKind.Action, $"Asked the vision model: {Abbreviate(question, 100)}");
         return $"The vision model says (positions are in screenshot pixels; it can be wrong, so check the screenshot): {Abbreviate(converted.Trim(), 2000)}";

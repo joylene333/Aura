@@ -13,10 +13,10 @@ public static partial class WebRoutineRules
     public const int MaxInputValue = 500;
     public const int MaxFileName = 150;
 
-    [GeneratedRegex(@"\{([A-Za-z_][A-Za-z0-9_]{0,39})\}")]
+    [GeneratedRegex(@"\{([A-Za-z_][A-Za-z0-9_]{0,39})\}", RegexOptions.None, RegexLimits.Milliseconds)]
     private static partial Regex Placeholder();
 
-    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]{0,39}$")]
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]{0,39}$", RegexOptions.None, RegexLimits.Milliseconds)]
     private static partial Regex InputName();
 
     /// <summary>What is wrong with a routine, or null when it can run.</summary>
@@ -30,7 +30,7 @@ public static partial class WebRoutineRules
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var input in routine.Inputs ?? [])
         {
-            if (input is null || !InputName().IsMatch(input.Name ?? "")) return "Input names are letters, digits and underscores, such as category.";
+            if (input is null || !RegexLimits.Or(() => InputName().IsMatch(input.Name ?? ""), false)) return "Input names are letters, digits and underscores, such as category.";
             if (!names.Add(input.Name!)) return $"The input {input.Name} is named twice.";
             if ((input.Default?.Length ?? 0) > MaxInputValue) return $"The default of {input.Name} is too long.";
         }
@@ -41,8 +41,11 @@ public static partial class WebRoutineRules
             if (step is null || !WebRoutineActions.All.Contains(step.Action)) return $"{at}: the action must be one of {string.Join(", ", WebRoutineActions.All)}.";
             foreach (var text in new[] { step.Url, step.Target, step.Label, step.Kind, step.Value, step.Text, step.Where, step.Links })
                 if (text?.Length > MaxText) return $"{at} is too long.";
-            foreach (Match m in Placeholder().Matches(string.Join("\n", step.Url, step.Value, step.Where, step.Text)))
-                if (!names.Contains(m.Groups[1].Value)) return $"{at} uses {{{m.Groups[1].Value}}}, which is not one of the routine's inputs.";
+            var used = RegexLimits.Or(() => Placeholder().Matches(string.Join("\n", step.Url, step.Value, step.Where, step.Text))
+                .Select(m => m.Groups[1].Value).ToList(), null);
+            if (used is null) return $"{at} could not be checked in time.";
+            foreach (var name in used)
+                if (!names.Contains(name)) return $"{at} uses {{{name}}}, which is not one of the routine's inputs.";
             switch (step.Action)
             {
                 case WebRoutineActions.Open when !IsWebAddress(Fill(step.Url ?? "", Defaults(routine))):
@@ -94,7 +97,7 @@ public static partial class WebRoutineRules
 
     /// <summary>The text with each {name} replaced by its value.</summary>
     public static string Fill(string text, IReadOnlyDictionary<string, string> values) =>
-        Placeholder().Replace(text, m => values.TryGetValue(m.Groups[1].Value, out var v) ? v : m.Value);
+        RegexLimits.Or(() => Placeholder().Replace(text, m => values.TryGetValue(m.Groups[1].Value, out var v) ? v : m.Value), text);
 
     /// <summary>An input's name made from a field's label: "Category" → category, "From date" → from_date.</summary>
     public static string NameFor(string? label, ICollection<string> taken)
@@ -174,13 +177,15 @@ public static partial class WebRoutineRules
     public static string? NameFromDisposition(string? disposition)
     {
         if (string.IsNullOrWhiteSpace(disposition)) return null;
-        var star = Regex.Match(disposition, @"filename\*\s*=\s*(?:UTF-8|utf-8)?''([^;]+)", RegexOptions.IgnoreCase);
+        var star = RegexLimits.Or(() => Regex.Match(disposition, @"filename\*\s*=\s*(?:UTF-8|utf-8)?''([^;]+)", RegexOptions.IgnoreCase,
+            RegexLimits.Timeout), Match.Empty);
         if (star.Success)
         {
             try { return SafeName(Uri.UnescapeDataString(star.Groups[1].Value.Trim().Trim('"'))); }
             catch (UriFormatException) { }
         }
-        var plain = Regex.Match(disposition, "filename\\s*=\\s*\"?([^\";]+)\"?", RegexOptions.IgnoreCase);
+        var plain = RegexLimits.Or(() => Regex.Match(disposition, "filename\\s*=\\s*\"?([^\";]+)\"?", RegexOptions.IgnoreCase,
+            RegexLimits.Timeout), Match.Empty);
         return plain.Success ? SafeName(Path.GetFileName(plain.Groups[1].Value.Trim().Replace('\\', '/'))) : null;
     }
 

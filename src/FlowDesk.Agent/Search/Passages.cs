@@ -20,13 +20,14 @@ public static partial class Passages
         "will", "with", "you", "your", "tell", "about", "find", "search", "please", "show", "give", "latest",
     };
 
-    [GeneratedRegex(@"[\p{L}\p{N}]+")]
+    [GeneratedRegex(@"[\p{L}\p{N}]+", RegexOptions.None, RegexLimits.Milliseconds)]
     private static partial Regex WordPattern();
 
     /// <summary>The words that tell passages apart: lower case, without the common ones. Numbers are kept, even one digit
     /// ("season 8", "Windows 11"): they are often what the question is about.</summary>
     public static IReadOnlyList<string> Words(string text) =>
-        WordPattern().Matches(text.ToLowerInvariant()).Select(m => m.Value)
+        RegexLimits.Or(() => WordPattern().Matches(text.ToLowerInvariant()).Select(m => m.Value).ToList(),
+                text.ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ToList())
             .Where(w => (w.Length > 1 || char.IsDigit(w[0])) && !Common.Contains(w)).ToList();
 
     private static bool IsNumber(string word) => word.All(char.IsDigit);
@@ -81,7 +82,7 @@ public static partial class Passages
             if (line.Length > TargetLength * 2)
             {
                 // One long block: cut it at sentence ends.
-                foreach (var piece in Regex.Split(line, @"(?<=[.!?])\s+"))
+                foreach (var piece in RegexLimits.Or(() => Regex.Split(line, @"(?<=[.!?])\s+", RegexOptions.None, RegexLimits.Timeout), [line]))
                     Add(piece);
                 continue;
             }
