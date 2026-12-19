@@ -294,7 +294,8 @@ remembers how, so the next time it needs **no model call**, on any website.
   sign-in or a captcha are not for routines: use a desktop task.
 
 See [integrations/server](integrations/server/README.md#web-routines) and
-[How FlowDesk works](docs/ARCHITECTURE.md#web-routines).
+[How FlowDesk works](docs/ARCHITECTURE.md#web-routines). To use web routines from an agent in RobilityFlow, see
+[Agent instructions: web routines](docs/WEB-ROUTINE-AGENT.md): the tool settings and instructions to paste.
 
 ### Show FlowDesk without Langflow: the demo page
 
