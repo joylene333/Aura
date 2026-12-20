@@ -89,6 +89,10 @@ public sealed class AgentRuntime : IAsyncDisposable
     /// <summary>The running task asked the web app's chat something (null once it has the answer).</summary>
     public event Action<UserInputRequest?>? WaitingForUser;
 
+    /// <summary>The server sent this computer's settings (on every connect, and when the admin page changes them).
+    /// Raised on the connection's thread.</summary>
+    public event Action<ComputerSettings>? SettingsReceived;
+
     public bool IsBusy => _host?.CurrentTask is not null;
 
     public async Task ApplyAsync(FlowDeskSettings settings)
@@ -149,8 +153,11 @@ public sealed class AgentRuntime : IAsyncDisposable
         {
             ServerUrl = serverUrl,
             DeviceToken = settings.DeviceToken,
+            LocalSettings = ManagedSettings.Local(settings),
+            SettingsProblem = settings.SettingsProblem,
         }, agent, launcher, _loggers.CreateLogger<SocketAgentHost>(), Searcher(), Routines(settings));
         socketHost.WaitingForUser += r => WaitingForUser?.Invoke(r);
+        socketHost.SettingsReceived += s => SettingsReceived?.Invoke(s);
         _host = socketHost;
 
         _host.ConnectionStateChanged += (s, m) => ConnectionStateChanged?.Invoke(s, m);
@@ -199,7 +206,7 @@ public sealed class AgentRuntime : IAsyncDisposable
         }, _loggers.CreateLogger<WebSearcher>());
     }
 
-    /// <summary>Web routines, in the same hidden browser as web search, saving into the folder set on this PC.</summary>
+    /// <summary>Web routines, in the same hidden browser as web search, saving into the folder set for this computer.</summary>
     private WebRoutineRunner Routines(FlowDeskSettings settings)
     {
         _browser ??= new PlaywrightBrowser(logger: _loggers.CreateLogger<PlaywrightBrowser>());

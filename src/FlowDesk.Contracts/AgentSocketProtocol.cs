@@ -42,6 +42,7 @@ public static class AgentSocketProtocol
         public const string SearchStart = "search.start";
         public const string RoutineStart = "routine.start";
         public const string RoutineCancel = "routine.cancel";
+        public const string SettingsApply = "settings.apply";
     }
 
     /// <summary>What a FlowDesk can do besides running tasks, listed in <see cref="AgentStatus.Features"/>.</summary>
@@ -58,6 +59,12 @@ public static class AgentSocketProtocol
         /// <see cref="MessageTypes.RoutineProgress"/> while a routine runs, and stops one on <see cref="MessageTypes.RoutineCancel"/>.
         /// </summary>
         public const string WebRoutinePrompts = "webRoutinePrompts";
+
+        /// <summary>
+        /// It takes its settings from the server (<see cref="MessageTypes.SettingsApply"/>). Until it first has, its
+        /// hello carries the settings changed on the computer itself, which the server then keeps as that computer's own.
+        /// </summary>
+        public const string ManagedSettings = "managedSettings";
     }
 
     public static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
@@ -110,4 +117,8 @@ public sealed class SocketMessage
 
     /// <summary>For routine.cancel: the run to stop.</summary>
     public string? RunId { get; init; }
+
+    /// <summary>For settings.apply; in a hello, the settings changed on the computer before the server set any
+    /// (only what differs from FlowDesk's own defaults).</summary>
+    public ComputerSettings? Settings { get; init; }
 }

@@ -65,7 +65,7 @@ person would, using a computer-use agent built on
   with a tab at the top saying "FlowDesk is controlling this computer", much like the border a meeting app
   draws when you share your screen. It turns amber when FlowDesk is waiting for an answer from the chat. The
   frame lets clicks through and stays out of FlowDesk's own screenshots. You can turn it off or change its
-  colour in Settings.
+  colour on the server's admin page (**Computers → Settings**).
 
 ![The frame FlowDesk draws while it works](docs/images/overlay-working-green.png)
 
@@ -132,21 +132,37 @@ dotnet run --project src/FlowDesk
 opens. Paste the pairing key and click **Save and connect**: the badge turns green and the admin page shows the
 computer as online, with the number of applications FlowDesk found installed.
 
+**Set up from the server, not on each computer.** FlowDesk usually runs on a VM or a PC nobody sits at, so the only
+thing done there is pairing, once. FlowDesk's window has the pairing, **Open log folder** and **Open recordings
+folder**, the Activity tab with **Stop**, and a read-only list of the settings it got. Everything else is on the
+server's admin page:
+
+* **Computers → Settings** (top right of the Computers card): allowed applications, recording each task, detailed
+  logging, the screen frame and its colour, start at sign-in, and names for applications. **For** picks *All
+  computers (defaults)* or one computer. A computer uses the defaults except in a section where you untick **Same
+  as all computers** and give it its own. New computers start with the defaults.
+* **Folder for web routine downloads**: set when adding a computer, and changed with **Edit** on its row. Empty
+  means that computer's `Downloads/FlowDesk`. FlowDesk refuses system, program and start-up folders, hidden
+  folders, whole drives and network folders; it then uses `Downloads/FlowDesk` and the row says why.
+* FlowDesk gets changes at once, or when it next connects, and keeps the last settings it got, so it works the
+  same while the server is away. A computer whose settings were changed in FlowDesk's own window before this
+  keeps them: the first time it connects they become its own settings on the admin page.
+
 **Applications.** FlowDesk opens what is in the PC's Start menu by name ("Excel", "Notepad", "Tally Prime"),
 brings its window to the front, and switches to it instead of starting a second copy if it is already
 open. Nothing needs setting up per application:
 
 * **A name people use that isn't the installed name** (users say "ERP", the Start menu says "LegacyERP
-  Client 7"): on the admin page (with `FLOWDESK_ADMIN_ADVANCED=true`), click **Names** next to the computer and add
-  `ERP = LegacyERP Client 7`.
-  The list beside it shows what FlowDesk found installed; click one to add it.
-* **A program that isn't in the Start menu** (a custom or portable `.exe`): on the same **Names** page, give
+  Client 7"): on the admin page, **Computers → Settings → Names for applications**, add
+  `ERP = LegacyERP Client 7`, for all computers or for one. With a computer picked, the list beside it shows what
+  FlowDesk found installed there; click one to add it.
+* **A program that isn't in the Start menu** (a custom or portable `.exe`): in the same names, give
   its full path on that PC, for example `Billing = C:\Apps\Billing\billing.exe` (`%ProgramFiles%\...` works
   too). FlowDesk opens it only if the program is there; it refuses network paths, arguments, programs in the
-  Windows folder, and command shells and system tools. A program on a network share goes in FlowDesk's own
-  Settings on that PC instead, for example `Billing = \\server\apps\billing.exe`.
-* **To lock a PC down,** tick **Only let FlowDesk open the applications listed here** in FlowDesk's Settings. Names
-  and program paths from the admin page then lead nowhere.
+  Windows folder, and command shells and system tools. A program on a network share, or one that needs arguments,
+  goes in **Allowed applications** instead, for example `Billing = \\server\apps\billing.exe | --fast`.
+* **To lock a PC down,** tick **Only let FlowDesk open the applications listed here** under **Allowed applications**.
+  Names and program paths then lead nowhere.
 * **If an application is already open with a document in it,** FlowDesk leaves that document alone and starts a
   new document, tab or record for the task, unless the task says to use the open one.
 
@@ -294,8 +310,8 @@ remembers how, so the next time it needs **no model call**, on any website.
    model**: one small model call picks the routine and its inputs. If the site has changed and the routine no
    longer works, FlowDesk does it with the model again and keeps the new steps.
 
-* The files go into **Folder for web routine downloads** in FlowDesk's window on that computer (default
-  `Downloads/FlowDesk`), in a folder named after the routine. A file already there is not downloaded again.
+* The files go into that computer's **folder for web routine downloads**, set on the admin page's Computers card
+  (default `Downloads/FlowDesk`), in a folder named after the routine. A file already there is not downloaded again.
 * A run that finds nothing fails at its step with the reason ("the list was not found on the page"), and its steps
   are never kept. The admin page's **Web routines** section (with `FLOWDESK_ADMIN_ADVANCED=true`) shows the routines, with their steps in words, to try,
   edit or delete. `FLOWDESK_ROUTINE_AUTO_SAVE=false` makes new routines wait for approval there.
@@ -336,8 +352,8 @@ these differences:
 * **Permissions.** On first start macOS asks for **Screen Recording** and **Accessibility** for FlowDesk. Turn both
   on in **System Settings → Privacy & Security**, then quit and reopen FlowDesk. Until then tasks fail with a message
   that says which permission is missing.
-* **Settings** are in `~/.config/FlowDesk`; the device token is kept in your login Keychain. **Start FlowDesk when
-  I log in to this Mac** adds a launch agent (`~/Library/LaunchAgents/com.flowdesk.agent.plist`). Logs are in
+* **Settings** are in `~/.config/FlowDesk`; the device token is kept in your login Keychain. **Start at sign-in**
+  (on the admin page, on by default) adds a launch agent (`~/Library/LaunchAgents/com.flowdesk.agent.plist`). Logs are in
   **Settings → Open log folder**.
 
 To build the app from Visual Studio on Windows:
@@ -396,8 +412,8 @@ like the Windows version, with these differences:
   Chromium and Electron apps support it. LibreOffice does with its GTK look (the `libreoffice-gtk3` package, which
   GNOME and Xfce installs have); with its plain X11 look it describes nothing, and FlowDesk then works from the screen.
 * **Settings** are in `~/.config/FlowDesk` (readable only by you). The device token is kept in the desktop's keyring
-  (GNOME Keyring, KWallet) when there is one, else in the settings file. **Start FlowDesk when I log in to this
-  desktop** adds `~/.config/autostart/flowdesk.desktop`. Logs are in `~/.local/share/FlowDesk/logs`.
+  (GNOME Keyring, KWallet) when there is one, else in the settings file. **Start at sign-in** (on the admin page,
+  on by default) adds `~/.config/autostart/flowdesk.desktop`. Logs are in `~/.local/share/FlowDesk/logs`.
 * **The tray icon** needs a desktop that shows tray icons (StatusNotifier). KDE, Xfce, Cinnamon and MATE do, and so
   does Ubuntu's GNOME; on other GNOME desktops install the *AppIndicator and KStatusNotifierItem Support* extension.
 
@@ -452,13 +468,13 @@ What is left out:
   In the model's own messages and questions, the task's values are removed wherever they appear, along
   with quoted text, email addresses and long numbers. A detail the model reads off the screen and
   repeats in its own words can still show up.
-* **Detailed logging** (Settings) writes customer data in full and adds timings for each step, for
+* **Detailed logging** (admin page, **Computers → Settings**) writes customer data in full and adds timings for each step, for
   troubleshooting. Secrets are still masked. Turn it off again when you're done.
 
 ## Task recordings
 
-Recordings are off by default. Turn on **Settings → Record each task's screenshots and steps on this PC**
-and each task gets a folder under `%LocalAppData%\FlowDesk\recordings` with the task (never the API key), a
+Recordings are off by default. Turn on **Record each task's screenshots and steps on the computer** (admin page,
+**Computers → Settings**, for all computers or one) and each task gets a folder under `%LocalAppData%\FlowDesk\recordings` with the task (never the API key), a
 line per step, the screenshot the model saw at each step, and the result. **Open recordings folder** takes
 you there. Recordings older than 7 days are deleted. They show customer data as the screen did and never
 leave the PC.

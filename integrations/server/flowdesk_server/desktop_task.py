@@ -26,11 +26,15 @@ VIA_A2A = "a2a"
 
 
 def app_names(device_id: str) -> dict[str, str] | None:
-    """The names mapped on the admin page for this computer (names only, never paths)."""
-    from .server import get_device_store
+    """The names for applications set on the admin page: this computer's own, or else those for all computers."""
+    from .computer_settings import effective
+    from .server import get_device_store, get_settings_defaults
 
     device = get_device_store().get(device_id)
-    return dict(device.app_names) if device and device.app_names else None
+    if device is None:
+        return None
+    names = effective(get_settings_defaults().get(), device).get("appNames")
+    return dict(names) if names else None
 
 
 def approved_notes() -> list[dict]:

@@ -21,14 +21,18 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly AgentRuntime _runtime;
     private readonly SettingsStore _store;
     private readonly ILogger _log = AppLogging.For<MainWindowViewModel>();
+    private FlowDeskSettings _settings;
+    private bool _restartWhenIdle;
 
     public MainWindowViewModel(AgentRuntime runtime, SettingsStore store, FlowDeskSettings settings)
     {
         _runtime = runtime;
         _store = store;
+        _settings = settings;
         LoadSettingsIntoForm(settings);
         SelectedTab = settings.IsPaired ? 0 : 1;
 
+        _runtime.SettingsReceived += s => Dispatcher.UIThread.Post(() => _ = ApplyServerSettingsAsync(s));
         _runtime.ConnectionStateChanged += (state, message) => Dispatcher.UIThread.Post(() => OnConnectionChanged(state, message));
         _runtime.TaskStarted += task => Dispatcher.UIThread.Post(() => OnTaskStarted(task));
         _runtime.ProgressReported += p =>
@@ -68,36 +72,21 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private string _pairedWith = "Not paired yet.";
     [ObservableProperty] private string _serverUrl = "";
     [ObservableProperty] private string _deviceToken = "";
-    [ObservableProperty] private string _applicationsText = "";
-    [ObservableProperty] private bool _startWithWindows = true;
-    [ObservableProperty] private bool _showOverlay = true;
-    [ObservableProperty] private bool _overlayBlue;
-    [ObservableProperty] private bool _detailedLogging;
-    [ObservableProperty] private bool _recordSessions;
-    [ObservableProperty] private string _routineFolder = "";
-
-    /// <summary>Shown when no folder is set: where routines save files by default.</summary>
-    public string RoutineFolderPlaceholder { get; } = FlowDesk.Agent.Routines.WebRoutineOptions.DefaultDownloadFolder();
-    [ObservableProperty] private bool _onlyListedApplications;
     [ObservableProperty] private string? _settingsMessage;
 
-    public string LogFolder => AppLogging.Directory;
+    // What the server's admin page set for this computer, shown read-only.
+    [ObservableProperty] private string _managedHeading = "";
+    [ObservableProperty] private string _managedApplications = "";
+    [ObservableProperty] private string _managedRecording = "";
+    [ObservableProperty] private string _managedOverlay = "";
+    [ObservableProperty] private string _managedStart = "";
+    [ObservableProperty] private string _managedFolder = "";
+    [ObservableProperty] private string? _managedProblem;
 
-    // Wording that differs on a Mac or Linux. On Windows each is the original text.
-    private static bool IsMac => OperatingSystem.IsMacOS();
-    private static bool IsLinux => OperatingSystem.IsLinux();
-    public bool CanShowOverlay => !IsMac && !IsLinux;
-    public string StartAtLoginText => IsMac ? "Start FlowDesk when I log in to this Mac"
-        : IsLinux ? "Start FlowDesk when I log in to this desktop"
-        : "Start FlowDesk when I sign in to Windows";
-    public string ApplicationsHelpText => IsMac
-        ? "FlowDesk opens the applications in the Applications folder by name (Terminal and system tools excepted). Add others here, one per line:  Name = /Applications/App.app | optional arguments"
-        : IsLinux
-        ? "FlowDesk opens the applications in the applications menu by name (terminals and system tools excepted). Add others here, one per line:  Name = /usr/bin/app or /path/app.desktop | optional arguments"
-        : "FlowDesk opens the applications in the Start menu by name (command shells and system tools excepted). Add others here, one per line:  Name = C:\\path\\app.exe | optional arguments";
-    public string ApplicationsPlaceholder => IsMac ? "Billing = /Applications/Billing.app"
-        : IsLinux ? "Billing = /opt/billing/billing"
-        : "Billing = C:\\Tools\\billing.exe";
+    /// <summary>Where web routines save files when no folder is set.</summary>
+    private static string DefaultRoutineFolder => FlowDesk.Agent.Routines.WebRoutineOptions.DefaultDownloadFolder();
+
+    public string LogFolder => AppLogging.Directory;
 
     public string Version => $"v{AgentInfo.Version.Split('+')[0]}";
 
@@ -125,12 +114,6 @@ public partial class MainWindowViewModel : ViewModelBase
             DeviceToken = keyToken;
         }
 
-        if (!TryParseApplications(ApplicationsText, out var apps, out var error))
-        {
-            SettingsMessage = error;
-            return;
-        }
-
         if (!string.IsNullOrWhiteSpace(ServerUrl) &&
             (!Uri.TryCreate(ServerUrl.Trim(), UriKind.Absolute, out var uri) || !PairingKey.IsSupportedScheme(uri.Scheme)))
         {
@@ -144,18 +127,21 @@ public partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
+        // Only the pairing is set here; everything else comes from the server's admin page.
         var settings = new FlowDeskSettings
         {
             ServerUrl = ServerUrl.Trim(),
             DeviceToken = DeviceToken.Trim(),
-            Applications = apps,
-            StartWithWindows = StartWithWindows,
-            ShowOverlay = ShowOverlay,
-            OverlayColor = OverlayBlue ? OverlayColor.Blue : OverlayColor.Green,
-            DetailedLogging = DetailedLogging,
-            RecordSessions = RecordSessions,
-            RoutineFolder = RoutineFolder.Trim(),
-            OnlyListedApplications = OnlyListedApplications,
+            Applications = _settings.Applications,
+            StartWithWindows = _settings.StartWithWindows,
+            ShowOverlay = _settings.ShowOverlay,
+            OverlayColor = _settings.OverlayColor,
+            DetailedLogging = _settings.DetailedLogging,
+            RecordSessions = _settings.RecordSessions,
+            RoutineFolder = _settings.RoutineFolder,
+            OnlyListedApplications = _settings.OnlyListedApplications,
+            ManagedByServer = _settings.ManagedByServer,
+            SettingsProblem = _settings.SettingsProblem,
         };
 
         try
@@ -173,6 +159,7 @@ public partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
+        _settings = settings;
         PairingKeyInput = "";
         PairedWith = settings.IsPaired ? $"Paired with {settings.ServerUrl}" : "Not paired yet.";
         SettingsMessage = "Saved. Connecting…";
@@ -208,22 +195,6 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void OpenRoutineFolder()
-    {
-        var folder = string.IsNullOrWhiteSpace(RoutineFolder) ? RoutineFolderPlaceholder : RoutineFolder.Trim();
-        try
-        {
-            Directory.CreateDirectory(folder);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            _log.LogWarning(ex, "Could not open the folder for web routine downloads");
-            SettingsMessage = $"Could not open {folder}: {ex.Message}";
-        }
-    }
-
-    [RelayCommand]
     private void OpenRecordingsFolder()
     {
         try
@@ -249,51 +220,57 @@ public partial class MainWindowViewModel : ViewModelBase
         ServerUrl = settings.ServerUrl;
         DeviceToken = settings.DeviceToken;
         PairedWith = settings.IsPaired ? $"Paired with {settings.ServerUrl}" : "Not paired yet.";
-        StartWithWindows = settings.StartWithWindows;
-        ShowOverlay = settings.ShowOverlay;
-        OverlayBlue = settings.OverlayColor == OverlayColor.Blue;
-        DetailedLogging = settings.DetailedLogging;
-        RecordSessions = settings.RecordSessions;
-        RoutineFolder = settings.RoutineFolder;
-        OnlyListedApplications = settings.OnlyListedApplications;
-        ApplicationsText = string.Join(Environment.NewLine, settings.Applications.Select(a =>
-            string.IsNullOrWhiteSpace(a.Arguments) ? $"{a.Name} = {a.Path}" : $"{a.Name} = {a.Path} | {a.Arguments}"));
+        ShowManaged(settings);
     }
 
-    /// <summary>Parses lines of "Name = C:\path\app.exe | optional arguments".</summary>
-    internal static bool TryParseApplications(string text, out List<AllowedApplication> apps, out string? error)
+    /// <summary>Shows what the admin page set (or, before it has, what this computer uses).</summary>
+    private void ShowManaged(FlowDeskSettings settings)
     {
-        apps = [];
-        error = null;
-        var lineNumber = 0;
-        foreach (var raw in (text ?? "").Split('\n'))
+        ManagedHeading = settings.ManagedByServer
+            ? "Set on the FlowDesk server's admin page (Computers → Settings)."
+            : "These come from the FlowDesk server's admin page once this computer is paired and connected.";
+        var names = settings.Applications.Select(a => a.Name).ToList();
+        ManagedApplications = settings.OnlyListedApplications
+            ? $"Applications: only {(names.Count == 0 ? "the listed ones (none listed)" : string.Join(", ", names))}"
+            : names.Count == 0 ? "Applications: the installed ones" : $"Applications: the installed ones, and {string.Join(", ", names)}";
+        ManagedRecording = $"Recording each task: {(settings.RecordSessions ? "on" : "off")} · Detailed logging: {(settings.DetailedLogging ? "on" : "off")}";
+        ManagedOverlay = !OperatingSystem.IsWindows() ? "" :
+            settings.ShowOverlay ? $"Screen frame: {settings.OverlayColor.ToString().ToLowerInvariant()}" : "Screen frame: off";
+        ManagedStart = $"Starts at sign-in: {(settings.StartWithWindows ? "yes" : "no")}";
+        ManagedFolder = $"Web routine downloads: {(string.IsNullOrWhiteSpace(settings.RoutineFolder) ? DefaultRoutineFolder : settings.RoutineFolder)}";
+        ManagedProblem = settings.SettingsProblem;
+    }
+
+    /// <summary>Uses the settings the server sent: saves them, applies what needs no reconnection at once, and sets up
+    /// the connection again for the rest (after the running task, if there is one).</summary>
+    private async Task ApplyServerSettingsAsync(ComputerSettings received)
+    {
+        try
         {
-            lineNumber++;
-            var line = raw.Trim();
-            if (line.Length == 0 || line.StartsWith('#')) continue;
-
-            var eq = line.IndexOf('=');
-            if (eq <= 0)
-            {
-                error = $"Line {lineNumber}: use the form  Name = C:\\path\\to\\app.exe";
-                return false;
-            }
-
-            var name = line[..eq].Trim();
-            var rest = line[(eq + 1)..].Trim();
-            var bar = rest.IndexOf('|');
-            var path = (bar >= 0 ? rest[..bar] : rest).Trim().Trim('"');
-            var args = bar >= 0 ? rest[(bar + 1)..].Trim() : null;
-
-            if (path.Length == 0)
-            {
-                error = $"Line {lineNumber}: the path for '{name}' is empty.";
-                return false;
-            }
-
-            apps.Add(new AllowedApplication(name, path, string.IsNullOrEmpty(args) ? null : args));
+            var next = ManagedSettings.Apply(_settings, received);
+            if (!ManagedSettings.Differ(_settings, next)) return;
+            var restart = ManagedSettings.NeedsRestart(_settings, next);
+            _store.Save(next);
+            WindowsStartup.Apply(next.StartWithWindows);
+            MacStartup.Apply(next.StartWithWindows);
+            LinuxStartup.Apply(next.StartWithWindows);
+            AppLogging.Apply(next);
+            _settings = next;
+            ShowManaged(next);
+            AddActivity("Settings", next.SettingsProblem is null
+                ? "Received this computer's settings from the server."
+                : $"Received this computer's settings from the server. {next.SettingsProblem}");
+            if (next.SettingsProblem is not null) _log.LogWarning("Settings from the server: {Problem}", next.SettingsProblem);
+            if (!restart) return;
+            if (_runtime.IsBusy) { _restartWhenIdle = true; return; }
+            await _runtime.ApplyAsync(next);
         }
-        return true;
+        catch (Exception ex)
+        {
+            // A handler's error would otherwise end the app: keep the settings FlowDesk has and say what failed.
+            _log.LogError(ex, "Could not apply the settings from the server");
+            AddActivity("Settings", $"Could not apply the settings from the server: {ex.Message}");
+        }
     }
 
     private void OnConnectionChanged(ConnectionState state, string? message)
@@ -330,6 +307,16 @@ public partial class MainWindowViewModel : ViewModelBase
         LastResult = $"{Describe(result.Outcome)}: {result.Summary}";
         AddActivity("Result", $"{result.Outcome} after {result.StepsTaken} steps in {result.Duration:mm\\:ss}. {result.Summary}");
         RaiseStatus();
+        if (_restartWhenIdle)
+        {
+            // Settings from the server that came during the task: use them now it is over.
+            _restartWhenIdle = false;
+            Dispatcher.UIThread.Post(async () =>
+            {
+                try { await _runtime.ApplyAsync(_settings); }
+                catch (Exception ex) { _log.LogError(ex, "Could not apply the settings from the server"); }
+            });
+        }
     }
 
     private void AddActivity(string kind, string message)

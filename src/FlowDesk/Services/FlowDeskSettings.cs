@@ -31,6 +31,12 @@ public sealed class FlowDeskSettings
     /// <summary>Where web routines save files (each run in a folder inside it); empty for Downloads/FlowDesk.</summary>
     public string RoutineFolder { get; set; } = "";
 
+    /// <summary>The settings above came from the server's admin page (not set on this computer).</summary>
+    public bool ManagedByServer { get; set; }
+
+    /// <summary>A setting from the server FlowDesk could not use, and what it did instead (null when none).</summary>
+    public string? SettingsProblem { get; set; }
+
     public bool IsPaired => !string.IsNullOrWhiteSpace(ServerUrl) && !string.IsNullOrWhiteSpace(DeviceToken);
 }
 
@@ -47,6 +53,11 @@ public sealed class SettingsStore
     private static readonly byte[] LegacyEntropy = "Aura.DeviceToken.v1"u8.ToArray(); // the app's name before FlowDesk
 
     private readonly ILogger _logger;
+
+    // The token as last read or written, and how it is kept in the file: saving settings again with the same token keeps
+    // it as it is, so the keyring (or DPAPI) is not asked again each time the server sends settings.
+    private string? _knownToken;
+    private string _knownProtected = "";
 
     public SettingsStore(string? directory = null, ILogger<SettingsStore>? logger = null)
     {
@@ -98,7 +109,13 @@ public sealed class SettingsStore
                 DetailedLogging = stored.DetailedLogging,
                 RecordSessions = stored.RecordSessions,
                 RoutineFolder = stored.RoutineFolder ?? "",
+                ManagedByServer = stored.ManagedByServer,
+                SettingsProblem = stored.SettingsProblem,
             };
+            // Kept as it is on the next save, unless it changes. DPAPI is not remembered: it asks nobody, and a token saved
+            // before the rename is encrypted again on the next save.
+            if (settings.DeviceToken.Length > 0 && !stored.ProtectedDeviceToken.StartsWith("dpapi:", StringComparison.Ordinal))
+                (_knownToken, _knownProtected) = (settings.DeviceToken, stored.ProtectedDeviceToken);
             if (settings.DeviceToken.Length == 0 && stored.ProtectedDeviceToken.Length > 0)
                 _logger.LogWarning("{Problem}", PairingTokenProblem.Unreadable(
                     OperatingSystem.IsMacOS() ? DesktopPlatform.MacOS : OperatingSystem.IsLinux() ? DesktopPlatform.Linux : DesktopPlatform.Windows));
@@ -123,7 +140,7 @@ public sealed class SettingsStore
         var stored = new StoredSettings
         {
             ServerUrl = settings.ServerUrl.Trim(),
-            ProtectedDeviceToken = Protect(settings.DeviceToken.Trim()),
+            ProtectedDeviceToken = ProtectOnce(settings.DeviceToken.Trim()),
             Applications = settings.Applications,
             OnlyListedApplications = settings.OnlyListedApplications,
             StartWithWindows = settings.StartWithWindows,
@@ -132,6 +149,8 @@ public sealed class SettingsStore
             DetailedLogging = settings.DetailedLogging,
             RecordSessions = settings.RecordSessions,
             RoutineFolder = settings.RoutineFolder.Trim(),
+            ManagedByServer = settings.ManagedByServer,
+            SettingsProblem = settings.SettingsProblem,
         };
         WritePrivately(FilePath, JsonSerializer.Serialize(stored, Json));
         _logger.LogInformation("Saved settings to {Path}: server {Server}, {Paired}, {AppCount} allowed applications ({Apps}), " +
@@ -167,6 +186,14 @@ public sealed class SettingsStore
 
     private const string KeychainMarker = "keychain:";
     private const string KeyringMarker = "secret-service:";
+
+    private string ProtectOnce(string token)
+    {
+        if (_knownToken is not null && token == _knownToken) return _knownProtected;
+        var stored = Protect(token);
+        (_knownToken, _knownProtected) = (token, stored);
+        return stored;
+    }
 
     private static string Protect(string value)
     {
@@ -217,5 +244,7 @@ public sealed class SettingsStore
         public bool DetailedLogging { get; set; }
         public bool RecordSessions { get; set; }
         public string? RoutineFolder { get; set; }
+        public bool ManagedByServer { get; set; }
+        public string? SettingsProblem { get; set; }
     }
 }
