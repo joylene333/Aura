@@ -31,6 +31,15 @@ public sealed class SocketAgentHostOptions
 
     /// <summary>Test hook for socket options (proxy, certificates, ...).</summary>
     public Action<ClientWebSocketOptions>? ConfigureSocket { get; init; }
+
+    /// <summary>
+    /// Settings changed on this computer before the server sent any, carried in each hello until it does (so the
+    /// server can keep them as this computer's own). Null once the server has sent settings, or when nothing changed.
+    /// </summary>
+    public ComputerSettings? LocalSettings { get; init; }
+
+    /// <summary>A setting from the server that could not be used, reported in the status (null when none).</summary>
+    public string? SettingsProblem { get; init; }
 }
 
 /// <summary>
@@ -89,6 +98,10 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
 
     /// <summary>Raised when the agent asks the chat something, and with null when it has its answer.</summary>
     public event Action<UserInputRequest?>? WaitingForUser;
+
+    /// <summary>Raised when the server sends the settings this computer should use (on every connect, and on each
+    /// change on the admin page). Raised on the connection's thread: handlers must not wait for this host.</summary>
+    public event Action<ComputerSettings>? SettingsReceived;
 
     public static Uri BuildUri(string serverUrl, string machineName)
     {
@@ -161,7 +174,10 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
             var closeStatus = default(WebSocketCloseStatus?);
             try
             {
-                await SendAsync(socket, new SocketMessage { Type = AgentSocketProtocol.MessageTypes.Hello, Status = BuildStatus() }, ct);
+                await SendAsync(socket, new SocketMessage
+                {
+                    Type = AgentSocketProtocol.MessageTypes.Hello, Status = BuildStatus(), Settings = _options.LocalSettings,
+                }, ct);
                 // Web search's browser starts now, in the background, so the first search does not wait for it.
                 if (_searcher is not null) _ = Task.Run(() => _searcher.WarmUpAsync(_lifetime.Token));
 
@@ -296,6 +312,10 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
                     _logger.LogInformation("The server stopped web routine {RunId}", frame.RunId);
                     run.Cancel();
                 }
+                break;
+            case AgentSocketProtocol.MessageTypes.SettingsApply when frame.Settings is not null:
+                _logger.LogInformation("Received this computer's settings from the server");
+                Guard.Raise(SettingsReceived, frame.Settings, _logger, "Applying the settings from the server");
                 break;
             case AgentSocketProtocol.MessageTypes.Reply when frame.Reply is not null:
                 if (_pending.TryGetValue(frame.Reply.RequestId, out var pending) && pending.Request.TaskId == frame.Reply.TaskId)
@@ -535,7 +555,9 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
             OnlyListedApplications = _launcher.OnlyListed,
             Platform = OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : "other",
             Features = [.. _searcher is null ? Array.Empty<string>() : [AgentSocketProtocol.Features.WebSearch],
-                        .. _routines is null ? Array.Empty<string>() : [AgentSocketProtocol.Features.WebRoutines, AgentSocketProtocol.Features.WebRoutinePrompts]],
+                        .. _routines is null ? Array.Empty<string>() : [AgentSocketProtocol.Features.WebRoutines, AgentSocketProtocol.Features.WebRoutinePrompts],
+                        .. SettingsReceived is null ? Array.Empty<string>() : [AgentSocketProtocol.Features.ManagedSettings]],
+            SettingsProblem = _options.SettingsProblem,
         };
     }
 

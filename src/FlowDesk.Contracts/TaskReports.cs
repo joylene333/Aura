@@ -129,4 +129,7 @@ public sealed class AgentStatus
 
     /// <summary>What it can do besides tasks (<see cref="AgentSocketProtocol.Features"/>); empty from older versions.</summary>
     public IReadOnlyList<string> Features { get; init; } = [];
+
+    /// <summary>A setting from the server that FlowDesk could not use, and what it did instead (null when none).</summary>
+    public string? SettingsProblem { get; init; }
 }

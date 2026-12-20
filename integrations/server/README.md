@@ -60,19 +60,33 @@ stops at once with "The model … does not accept images". Web search and web ro
 
 On the admin page, sign in with `FLOWDESK_ADMIN_TOKEN`. It shows the model in use and the computers:
 
-1. Type a name and click **Add computer**. You get two keys, each shown only once: the **pairing key**, to paste into
+1. Type a name (and, if you like, the **folder for web routine downloads** on that computer) and click **Add
+   computer**. You get two keys, each shown only once: the **pairing key**, to paste into
    FlowDesk on that PC (tray icon, Settings, Pairing key), and the computer's **A2A key**, with the three agent URLs
    (`/flowdesk/a2a`, `/flowdesk/a2a/search`, `/flowdesk/a2a/routines`) to use it with.
-2. Each computer's row has **Watch**, **New A2A key** (replaces the key) and **Remove** (unpairs it; both keys stop
-   working). The server keeps only hashes of pairing tokens and A2A keys.
+2. Each computer's row has its download folder (**Edit** changes it), **Watch**, **New A2A key** (replaces the key)
+   and **Remove** (unpairs it; both keys stop working). The server keeps only hashes of pairing tokens and A2A keys.
+3. **Settings** (top right of the Computers card) sets how FlowDesk behaves, so nobody has to open FlowDesk on the
+   computer: **Allowed applications** (and "Only let FlowDesk open the applications listed here"), **Recordings and
+   logs**, the **Screen frame** and its colour, **Start at sign-in**, and **Names for applications**. **For** picks
+   *All computers (defaults)* or one computer; a computer follows the defaults except in a section where **Same as
+   all computers** is unticked. FlowDesk gets the settings when it connects and whenever they are saved
+   (`settings.apply` on its socket), and keeps the last ones it got.
 
-With `FLOWDESK_ADMIN_ADVANCED=true` the page also shows **Tips about applications**, **Web routines**, and on each
-row **Names**, **Remove A2A key** and **Langflow + preview**:
-
-* **Names** (optional): map what people call an application to what the computer has installed
+* **Names for applications**: map what people call an application to what the computer has installed
    (`ERP = LegacyERP Client 7`), or to the full path of a program the menu doesn't list
    (`Billing = C:\Apps\Billing\billing.exe`, `/Applications/Billing.app`, `/opt/billing/billing`). FlowDesk checks a
    path on the computer before opening it, and never opens command shells or system tools.
+* **The download folder** must be a folder of the user's own on that computer. The page refuses system, program
+  and start-up folders, hidden folders, whole drives and network folders, and FlowDesk checks again on the computer
+  (it knows the real folders there): if it refuses one, it saves to `Downloads/FlowDesk` and the computer's row
+  says why.
+* In the FlowDesk menu of another application, a user changes the settings of their own computers only; the
+  settings for all computers are the admin's. The defaults are kept in `computer-settings.json` beside the paired
+  computers.
+
+With `FLOWDESK_ADMIN_ADVANCED=true` the page also shows **Tips about applications**, **Web routines**, and on each
+row **Remove A2A key** and **Langflow + preview**.
 
 The same from a shell:
 
@@ -218,7 +232,7 @@ What happens:
 * A saved routine can also be run by name: `Run "Document library" with category = Manuals, folder = manuals/2026`,
   or a data part `{"routine": "Document library", "inputs": {"category": "Manuals"}, "folder": "manuals/2026"}`.
   `Learn: <what to do, on which address>` only learns. A request in plain words can also come as `{"prompt": "..."}`.
-* Files go into the folder set in FlowDesk on the computer (**Folder for web routine downloads**, default
+* Files go into the computer's folder for web routine downloads (set on the admin page, default
   `Downloads/FlowDesk`), in a folder named after the routine or `folder`. A file already there is not fetched again.
   A run stops after 30 minutes on the computer, learning alone after 20; the server waits
   `FLOWDESK_ROUTINE_WAIT_SECONDS` (1860 by default).

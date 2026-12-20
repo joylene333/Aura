@@ -36,6 +36,11 @@ class Device:
     the device token: FlowDesk connects with the token, A2A clients send tasks with the key, and neither works as
     the other."""
     a2a_key_created_at: str = ""
+    settings: dict | None = None
+    """The settings this computer has its own values for (the rest follow the settings for all computers): see
+    computer_settings.py. None until the admin page or FlowDesk first set them."""
+    download_folder: str = ""
+    """Where web routines save files on this computer (empty: its Downloads/FlowDesk)."""
 
 
 MAX_APP_NAMES = 200
@@ -143,7 +148,7 @@ class DeviceStore:
         os.replace(tmp, self._path)
         self._mtime = self._path.stat().st_mtime
 
-    def pair(self, name: str, owner: str | None = None) -> tuple[Device, str]:
+    def pair(self, name: str, owner: str | None = None, download_folder: str = "") -> tuple[Device, str]:
         """Adds a device and returns it with its token. The token is shown once and never stored."""
         name = name.strip()
         if not name:
@@ -157,6 +162,7 @@ class DeviceStore:
                 owner=(owner or None),
                 token_hash=hash_token(token),
                 created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                download_folder=download_folder,
             )
             self._devices.append(device)
             self._save()
@@ -190,6 +196,20 @@ class DeviceStore:
             if device is None:
                 return None
             device.app_names = dict(names)
+            self._save()
+            return device
+
+    def update(self, device_id: str, **changes) -> Device | None:
+        """Changes fields of a computer (its settings, its download folder) and saves."""
+        with self._lock:
+            self._load()
+            device = next((d for d in self._devices if d.id == device_id), None)
+            if device is None:
+                return None
+            for key, value in changes.items():
+                if not hasattr(device, key):
+                    raise AttributeError(key)
+                setattr(device, key, value)
             self._save()
             return device
 

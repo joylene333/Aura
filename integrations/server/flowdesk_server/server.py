@@ -26,6 +26,11 @@ Routes
 - POST /flowdesk/a2a/routines              Web work on that computer in plain words, or a saved web routine by name
                                            (A2A, same key): see routines.py
 - PUT /flowdesk/devices/{id}/applications  Names people use for its applications, or program paths (same)
+- GET /flowdesk/settings, PUT /flowdesk/settings  The settings for all computers (read: admin token or a menu session;
+                                           change: admin token): see computer_settings.py
+- GET/PUT /flowdesk/devices/{id}/settings  A computer's own settings, section by section (admin token, or a menu
+                                           session for its own)
+- PUT /flowdesk/devices/{id}/download-folder  Where web routines save files on that computer (same)
 - GET/PUT/DELETE /flowdesk/llm             The model FlowDesk uses, never the key (admin token)
 - GET/PUT/DELETE /flowdesk/llm/vision      The optional vision model, for hard looks, never the key (admin token)
 - GET/POST /flowdesk/notes, PUT/DELETE /flowdesk/notes/{id}  Tips about using applications (admin token): see notes.py
@@ -63,6 +68,7 @@ from .taskpage import routes as task_page_routes
 from .broker import get_broker
 from .config import get_config, mark_page
 from .devices import Device, DeviceStore, pairing_key, validate_app_names
+from . import computer_settings
 from . import embed
 from .notes import AppNoteStore, validate_note
 from . import settings as llm_settings
@@ -83,10 +89,37 @@ def get_device_store() -> DeviceStore:
 
 
 def set_device_store(store: DeviceStore | None) -> None:
-    global _store, _notes
+    global _store, _notes, _defaults
     _store = store
     _notes = None
+    _defaults = None
     reset_routine_store()
+
+
+_defaults: computer_settings.SettingsDefaults | None = None
+_defaults_lock = threading.Lock()
+
+
+def get_settings_defaults() -> computer_settings.SettingsDefaults:
+    """The settings for all computers, kept beside the paired computers."""
+    global _defaults
+    with _defaults_lock:
+        if _defaults is None:
+            _defaults = computer_settings.SettingsDefaults(
+                os.path.join(os.path.dirname(os.path.abspath(get_device_store().path)), "computer-settings.json"))
+        return _defaults
+
+
+async def send_settings(device_id: str) -> bool:
+    """Sends a computer the settings it should use now, if it is connected and takes them."""
+    device = get_device_store().get(device_id)
+    if device is None:
+        return False
+    status = (await get_broker().list_statuses()).get(device_id) or {}
+    if p.FEATURE_MANAGED_SETTINGS not in (status.get("features") or []):
+        return False
+    return await get_broker().send_to_device(device_id, {
+        "type": p.SETTINGS_APPLY, "settings": computer_settings.message_for(get_settings_defaults().get(), device)})
 
 
 _notes: AppNoteStore | None = None
@@ -160,6 +193,8 @@ async def handle_device_message(device: Device, machine: str, message: dict) -> 
         previous = None if kind == p.HELLO else (await broker.list_statuses()).get(device.id)
         status["connectedAt"] = (previous or {}).get("connectedAt") or time.time()
         await broker.set_status(device.id, status)
+        if kind == p.HELLO and p.FEATURE_MANAGED_SETTINGS in (status.get("features") or []):
+            await _settings_on_connect(device.id, message.get("settings"))
         return
 
     if kind == p.SEARCH_RESULT:
@@ -207,6 +242,26 @@ async def handle_device_message(device: Device, machine: str, message: dict) -> 
             payload["screenshotId"] = blob_id
 
     await broker.append_event(task_id, {"type": kind, payload_key: payload, "at": time.time()})
+
+
+async def _settings_on_connect(device_id: str, local) -> None:
+    """FlowDesk takes its settings from this server. The first time a computer that had settings of its own on the PC
+    connects, those settings become its own values here, so nothing it did before changes."""
+    store = get_device_store()
+    device = store.get(device_id)
+    if device is None:
+        return
+    if device.settings is None:
+        own = computer_settings.adopt(local)
+        changes: dict = {"settings": own}
+        folder, error = computer_settings.validate_download_folder((local or {}).get("routineFolder") if isinstance(local, dict) else "")
+        if folder and not error and not device.download_folder:
+            changes["download_folder"] = folder
+        store.update(device_id, **changes)
+        if own or len(changes) > 1:
+            logger.info("Kept the settings %s had on the computer as its own: %s", device.name,
+                        ", ".join(sorted(own)) + (", download folder" if len(changes) > 1 else ""))
+    await send_settings(device_id)
 
 
 # ---- screenshots ---------------------------------------------------------------------------
@@ -265,7 +320,11 @@ async def list_devices(request: Request) -> Response:
     devices = []
     for d in get_device_store().list(principal.owner_filter):
         item = {"id": d.id, "name": d.name, "createdAt": d.created_at,
-                "online": d.id in statuses, "status": statuses.get(d.id), "appNames": d.app_names,
+                "online": d.id in statuses, "status": statuses.get(d.id),
+                "appNames": computer_settings.own_values(d).get("appNames") or {},
+                "downloadFolder": d.download_folder,
+                "ownSettings": sorted(sec for sec, keys in computer_settings.SECTIONS.items()
+                                      if all(k in computer_settings.own_values(d) for k in keys)),
                 "hasA2aKey": bool(d.a2a_key_hash), "a2aKeyCreatedAt": d.a2a_key_created_at or None,
                 "watchUrl": watch_page_url(config, d.id)}
         if principal.is_admin:
@@ -286,7 +345,10 @@ async def pair_device(request: Request) -> Response:
     name = str(body.get("name") or "").strip()
     if not name:
         return JSONResponse({"error": "name is required"}, 400)
-    device, token = get_device_store().pair(name, owner=principal.owner_for_new())
+    folder, error = computer_settings.validate_download_folder(body.get("downloadFolder"))
+    if error:
+        return JSONResponse({"error": error}, 400)
+    device, token = get_device_store().pair(name, owner=principal.owner_for_new(), download_folder=folder or "")
     return JSONResponse({"id": device.id, "name": device.name,
                          "pairingKey": pairing_key(get_config().socket_url(), token)}, 201)
 
@@ -308,11 +370,102 @@ async def put_app_names(request: Request) -> Response:
     names, error = validate_app_names((body or {}).get("names") if isinstance(body, dict) else None)
     if error:
         return JSONResponse({"error": error}, 400)
-    device = get_device_store().set_app_names(request.path_params["device_id"], names)
+    store = get_device_store()
+    device = store.get(request.path_params["device_id"])
     if device is None:
         return JSONResponse({"error": "not found"}, 404)
+    own = computer_settings.own_values(device)
+    own["appNames"] = names
+    device = store.update(device.id, settings=own, app_names=names)
     logger.info("Application names for %s: %d", device.name, len(names))
-    return JSONResponse({"id": device.id, "appNames": device.app_names})
+    return JSONResponse({"id": device.id, "appNames": names})
+
+
+def _section_view(defaults: dict, device: Device | None = None) -> dict:
+    own = computer_settings.own_values(device) if device is not None else {}
+    return {
+        "sections": {name: list(keys) for name, keys in computer_settings.SECTIONS.items()},
+        "defaults": defaults,
+        **({"own": own, "effective": computer_settings.effective(defaults, device),
+            "downloadFolder": device.download_folder} if device is not None else {}),
+    }
+
+
+async def _json_body(request: Request):
+    try:
+        return await request.json()
+    except json.JSONDecodeError:
+        return None
+
+
+async def get_defaults(request: Request) -> Response:
+    """The settings for all computers. A menu session may read them (its computers follow them) but not change them."""
+    principal, denied = _principal(request)
+    if denied is not None:
+        return denied
+    return JSONResponse({**_section_view(get_settings_defaults().get()), "canChange": principal.is_admin})
+
+
+async def put_defaults(request: Request) -> Response:
+    if (denied := _admin(request)) is not None:
+        return denied
+    body = await _json_body(request)
+    values, error = computer_settings.validate((body or {}).get("settings") if isinstance(body, dict) else None, partial=False)
+    if error:
+        return JSONResponse({"error": error}, 400)
+    saved = get_settings_defaults().set(values)
+    logger.info("Settings for all computers saved")
+    sent = 0
+    for device in get_device_store().list():
+        sent += await send_settings(device.id)
+    return JSONResponse({**_section_view(saved), "canChange": True, "sentTo": sent})
+
+
+def _device_for(request: Request) -> tuple[Device | None, Response | None]:
+    principal, denied = _principal(request)
+    if denied is not None:
+        return None, denied
+    device = get_device_store().get(request.path_params["device_id"])
+    if device is None or not principal.may_manage(device.owner):
+        return None, JSONResponse({"error": "not found"}, 404)
+    return device, None
+
+
+async def get_device_settings(request: Request) -> Response:
+    device, denied = _device_for(request)
+    if denied is not None:
+        return denied
+    return JSONResponse(_section_view(get_settings_defaults().get(), device))
+
+
+async def put_device_settings(request: Request) -> Response:
+    """Sets a computer's own values for some sections; it follows the settings for all computers in the others."""
+    device, denied = _device_for(request)
+    if denied is not None:
+        return denied
+    body = await _json_body(request)
+    own, error = computer_settings.validate((body or {}).get("own") if isinstance(body, dict) else None, partial=True)
+    if error:
+        return JSONResponse({"error": error}, 400)
+    # The names are kept where versions before these settings read them, too.
+    device = get_device_store().update(device.id, settings=own, app_names=dict(own.get("appNames") or {}))
+    logger.info("Settings for %s saved (own values: %s)", device.name, ", ".join(sorted(own)) or "none")
+    sent = await send_settings(device.id)
+    return JSONResponse({**_section_view(get_settings_defaults().get(), device), "sent": sent})
+
+
+async def put_download_folder(request: Request) -> Response:
+    device, denied = _device_for(request)
+    if denied is not None:
+        return denied
+    body = await _json_body(request)
+    folder, error = computer_settings.validate_download_folder((body or {}).get("folder") if isinstance(body, dict) else None)
+    if error:
+        return JSONResponse({"error": error}, 400)
+    device = get_device_store().update(device.id, download_folder=folder or "")
+    logger.info("Download folder for %s: %s", device.name, device.download_folder or "(the computer's Downloads/FlowDesk)")
+    sent = await send_settings(device.id)
+    return JSONResponse({"id": device.id, "downloadFolder": device.download_folder, "sent": sent})
 
 
 async def revoke_device(request: Request) -> Response:
@@ -545,6 +698,11 @@ routes = [
     Route("/flowdesk/devices", pair_device, methods=["POST"]),
     Route("/flowdesk/devices/{device_id:str}", revoke_device, methods=["DELETE"]),
     Route("/flowdesk/devices/{device_id:str}/applications", put_app_names, methods=["PUT"]),
+    Route("/flowdesk/devices/{device_id:str}/settings", get_device_settings, methods=["GET"]),
+    Route("/flowdesk/devices/{device_id:str}/settings", put_device_settings, methods=["PUT"]),
+    Route("/flowdesk/devices/{device_id:str}/download-folder", put_download_folder, methods=["PUT"]),
+    Route("/flowdesk/settings", get_defaults, methods=["GET"]),
+    Route("/flowdesk/settings", put_defaults, methods=["PUT"]),
     Route("/flowdesk/devices/{device_id:str}/a2a-key", create_a2a_key, methods=["POST"]),
     Route("/flowdesk/devices/{device_id:str}/a2a-key", delete_a2a_key, methods=["DELETE"]),
     *a2a_routes,

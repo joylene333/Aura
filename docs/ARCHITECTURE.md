@@ -440,7 +440,7 @@ How it stays reliable:
   several fit it gives the model their names to choose from. A program path is checked on the PC before it
   is used: a local `.exe` (no network path, no arguments) that exists, outside the Windows folder, and not a
   command shell or system tool. A path that fails says why when the model asks for that name, instead of
-  opening something with a similar name. Applications listed in FlowDesk's own settings come first; with
+  opening something with a similar name. Applications listed in the computer's **Allowed applications** (admin page, Computers → Settings) come first; with
   **Only let FlowDesk open the applications listed here**, they are all there is and admin-page paths are ignored.
 * **What is already open.** If an application the task needs is already open, its document may be
   someone's work. The model is told to start a new document, tab or record (File > New, Ctrl+N) and see it
@@ -557,7 +557,8 @@ The frame is hidden when the task ends, whether it finished, failed or was cance
   each screenshot instead. `ComputerUseAgent` wraps every capture in `ConcealForCapture()` for this.
 * **Its own thread.** The window has a dedicated thread and message loop, so redrawing never waits on the
   agent, and it redraws itself when the resolution or scaling changes.
-* **Optional.** "Show a frame around the screen while FlowDesk controls it" in Settings, green or blue. If
+* **Optional.** "Show a frame around the screen while FlowDesk controls it" (admin page, Computers → Settings),
+  green or blue. If
   Windows can't create the window, FlowDesk carries on without it.
 
 | Working | Waiting for an answer in the chat |
@@ -577,6 +578,33 @@ FlowDesk and the server exchange JSON messages over the WebSocket (`AgentSocketP
   waits for `task.reply`. The reply is approved, rejected with a note, an answer, or dismissed (which
   stops the task). Time spent waiting doesn't count against the task's timeout. If nobody answers within
   30 minutes, the task fails. Pending questions are re-sent after a reconnect.
+
+### Settings from the server
+
+FlowDesk usually runs on a machine nobody sits at, so it is set up from the admin page, not on the computer. Its
+own window has only the pairing, the log and recordings folders, the Activity tab with Stop, and a read-only list
+of the settings it got.
+
+* **What the server sends.** `settings.apply` carries the computer's settings (`ComputerSettings`): its allowed
+  applications and "only these", recording each task, detailed logging, the screen frame and its colour, start at
+  sign-in, and its folder for web routine downloads. The server sends it when FlowDesk connects (if its hello lists
+  the `managedSettings` feature) and whenever someone saves on the admin page. Names for applications are not in
+  it: they go with each task, as before.
+* **Defaults and a computer's own.** The admin page's settings for all computers are the defaults
+  (`computer-settings.json` beside the paired computers). A computer has its own values section by section; it
+  follows the defaults in the rest. The download folder is set per computer, where computers are added.
+* **Checked again on the computer.** FlowDesk leaves command shells and system tools out of the allowed
+  applications, and refuses a download folder that is not a folder of the user's own (system, program and
+  start-up folders, hidden folders, whole drives, network folders), using `Downloads/FlowDesk` instead. What it
+  did not use goes into its status (`settingsProblem`), shown on the computer's row.
+* **Kept on the computer.** FlowDesk saves the settings it got and uses them while the server is away. Settings
+  that change what it may open, the frame, recording or the folder set the connection up again (after the running
+  task); logging and start at sign-in apply at once. The pairing token in the file is left as it is, so the
+  keyring is not asked again.
+* **Before the admin page set any.** Until the server has sent settings, FlowDesk's hello also carries the
+  settings that were changed in its own window (only when something differs from FlowDesk's defaults). The first
+  time such a computer connects, the server keeps the sections that differ as that computer's own, and its folder,
+  so nothing it did before changes.
 
 ### Tasks from A2A clients (Langflow)
 
@@ -747,8 +775,8 @@ A2A key, with its own card that lists the approved routines and their inputs.
   to the page for 600 ms (or 40 seconds at most). `collect` waits for the list's rows, takes the links of the wanted
   file types (by the link's address, its file name, or the row's text), then moves to the next page by its number
   (or Next) and stops when the list stops changing or the last page is reached.
-* **Downloads** go only into the folder set in FlowDesk on that computer (**Folder for web routine downloads**;
-  default `Downloads/FlowDesk`), in a folder named after the routine or the folder the run asked for, which can
+* **Downloads** go only into that computer's folder for web routine downloads (set on the admin page; FlowDesk
+  refuses system, program, start-up, hidden and network folders and whole drives; default `Downloads/FlowDesk`), in a folder named after the routine or the folder the run asked for, which can
   never lead outside it (`..`, drive letters and Windows' reserved names are taken out). A file is fetched by the
   page itself (`fetch` with the site's cookies), so a site that needs its own session works; it must be what its
   type says (a PDF must start with `%PDF`; a web page instead of a file is a failure, usually a sign-in or error
@@ -847,7 +875,8 @@ control characters dropped, so nothing in a message can pass for a line of its o
 
 ## Task recordings
 
-With **Settings → Record each task's screenshots and steps on this PC** (off by default), each task gets a
+With **Record each task's screenshots and steps on the computer** (admin page, Computers → Settings; off by default),
+each task gets a
 folder under `%LocalAppData%\FlowDesk\recordings`, named by start time and task id:
 
 | File | Contains |
@@ -871,7 +900,7 @@ guard rails above narrow that; the way the PC is set up decides what is left. Fo
   separate standard (non-administrator) Windows user, with only the ERP installed and signed in. Don't run
   it on a person's everyday desktop with their email, browser sessions and files open: whatever is on
   screen is reachable.
-* **Consider "Only let FlowDesk open the applications listed here"** (FlowDesk's Settings) and list just the
+* **Consider "Only let FlowDesk open the applications listed here"** (admin page, Computers → Settings) and list just the
   applications the tasks need. By default FlowDesk can open anything in the Start menu except command shells
   and system tools, which is convenient but wider than most production use needs.
 * **No signed-in browser or password manager** in that session, and no saved credentials beyond the ERP's

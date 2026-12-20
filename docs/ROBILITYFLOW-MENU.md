@@ -18,8 +18,9 @@ Clicking **FlowDesk** opens FlowDesk's Computers page, signed in as the Robility
 - **Watch** what FlowDesk does on a computer, make a **New A2A key** when one is lost, and **Remove** a computer.
 
 They never see or type the FlowDesk admin token. FlowDesk's model is set in the FlowDesk server's `.env`
-(`FLOWDESK_LLM_*`), not on this page. With `FLOWDESK_ADMIN_ADVANCED=true` on the FlowDesk server, the page also offers
-application **Names**.
+(`FLOWDESK_LLM_*`), not on this page. **Settings** on the page sets how FlowDesk behaves on their own computers
+(allowed applications, recording, logging, the screen frame, start at sign-in, names for applications), and each
+computer's row has its folder for web routine downloads; the settings for all computers stay with the admin.
 
 ## What you will change
 

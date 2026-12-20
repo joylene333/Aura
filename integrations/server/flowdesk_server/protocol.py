@@ -18,6 +18,7 @@ REPLY = "task.reply"
 SEARCH_START = "search.start"
 ROUTINE_START = "routine.start"
 ROUTINE_CANCEL = "routine.cancel"
+SETTINGS_APPLY = "settings.apply"  # the settings set on the admin page; FlowDesk keeps the last ones it got
 
 # internal: asks the process holding the socket to close it (after unpairing)
 SERVER_CLOSE = "server.close"
@@ -26,6 +27,7 @@ SERVER_CLOSE = "server.close"
 FEATURE_WEB_SEARCH = "webSearch"
 FEATURE_WEB_ROUTINES = "webRoutines"
 FEATURE_WEB_ROUTINE_PROMPTS = "webRoutinePrompts"
+FEATURE_MANAGED_SETTINGS = "managedSettings"  # takes its settings from the server (settings.apply)
 
 # enum values
 OUTCOME_SUCCEEDED = "succeeded"

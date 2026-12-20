@@ -340,6 +340,7 @@ async function loadComputers() {
     const cells = [
       d.name + (s.machineName ? ` (${s.machineName})` : '') + (d.hasA2aKey ? '' : ' · no A2A key'),
       null,
+      null,
       s.onlyListedApplications
         ? `only: ${(s.applications || []).join(', ') || 'none'}`
         : [d.online ? `${installed} installed` : null, (s.applications || []).length ? `listed: ${s.applications.join(', ')}` : null,
@@ -347,8 +348,14 @@ async function loadComputers() {
     ];
     cells.forEach((text, i) => {
       const td = document.createElement('td');
-      if (i === 2) td.className = 'advanced';
-      if (i === 1) {
+      if (i === 3) td.className = 'advanced';
+      if (i === 0) {
+        td.textContent = text;
+        // FlowDesk on the computer could not use a setting (a folder it refuses, say): say so here.
+        if (s.settingsProblem) td.append(el('span', s.settingsProblem, 'problem'));
+      } else if (i === 2) {
+        folderCell(td, d);
+      } else if (i === 1) {
         const dot = document.createElement('span');
         dot.className = 'dot' + (d.online ? ' on' : '');
         td.append(dot, d.online ? (s.state || 'online') : 'offline');
@@ -369,12 +376,6 @@ async function loadComputers() {
         + 'Langflow and this server (both localhost, say), or Langflow cannot keep you signed in there.';
       previewBtn.onclick = () => window.open(d.previewUrl, '_blank', 'noopener');
       td.appendChild(previewBtn);
-    }
-    if (advanced) {
-      const namesBtn = document.createElement('button');
-      namesBtn.className = 'secondary'; namesBtn.textContent = 'Names';
-      namesBtn.onclick = () => openNames(d);
-      td.appendChild(namesBtn);
     }
     const a2aBtn = document.createElement('button');
     a2aBtn.className = 'secondary'; a2aBtn.textContent = d.hasA2aKey ? 'New A2A key' : 'A2A key';
@@ -406,10 +407,51 @@ async function loadComputers() {
   $('statPaired').textContent = String(r.data.length);
   $('statOnline').textContent = String(r.data.filter(d => d.online).length);
   $('navPcs').textContent = String(r.data.length);
+  computers = r.data;
   const body = $('pcs');
+  // A folder being edited stays as it is until it is saved or cancelled.
+  if (body.querySelector('.folder input')) return;
   body.innerHTML = '';
   if (rows.length) rows.forEach(tr => body.appendChild(tr));
-  else body.innerHTML = '<tr><td colspan="4" class="hint">No computers paired yet.</td></tr>';
+  else body.innerHTML = '<tr><td colspan="5" class="hint">No computers paired yet.</td></tr>';
+}
+
+// ---- each computer's folder for web routine downloads ----
+
+const defaultFolder = "Downloads/FlowDesk (the computer's default)";
+
+function folderCell(td, d) {
+  td.className = 'folder';
+  td.innerHTML = '';
+  if (d.downloadFolder) td.append(el('code', d.downloadFolder));
+  else td.append(el('span', defaultFolder));
+  const edit = el('button', 'Edit', 'secondary');
+  edit.title = 'Where web routines save the files they download on this computer, each run in a folder of its own';
+  edit.onclick = () => {
+    td.innerHTML = '';
+    const box = el('div', null, 'edit');
+    const input = el('input');
+    input.value = d.downloadFolder || '';
+    input.placeholder = 'Empty: Downloads/FlowDesk';
+    input.maxLength = 260;
+    input.spellcheck = false;
+    const save = el('button', 'Save');
+    const cancel = el('button', 'Cancel', 'secondary');
+    const msg = el('span', '', 'msg');
+    save.onclick = async () => {
+      const r = await api('PUT', `devices/${encodeURIComponent(d.id)}/download-folder`, { folder: input.value });
+      if (!r.ok) { msg.textContent = (r.data && r.data.error) || `Error ${r.status}`; msg.className = 'msg bad'; return; }
+      d.downloadFolder = r.data.downloadFolder;
+      folderCell(td, d);
+      loadComputers();
+    };
+    cancel.onclick = () => { folderCell(td, d); loadComputers(); };
+    input.onkeydown = e => { if (e.key === 'Enter') save.click(); if (e.key === 'Escape') cancel.click(); };
+    box.append(input, save, cancel, msg);
+    td.append(box);
+    input.focus();
+  };
+  td.append(edit);
 }
 
 async function createA2aKey(d) {
@@ -457,25 +499,191 @@ function showKeys(title, keys) {
 
 $('newKeyClose').onclick = () => { $('newKey').style.display = 'none'; $('newKeyList').innerHTML = ''; };
 
-// ---- application names ----
+// ---- settings: for all computers (the defaults), or one computer's own ----
 
-let namesDevice = null;
+let computers = [];
+let defaults = null;         // the settings for all computers
+let settingSections = {};    // section -> its settings
+let canChangeDefaults = false;
+let scopeValues = null;      // what the panel shows for the computer picked: { own, effective }
 let installedApps = [];
 
-function openNames(d) {
-  namesDevice = d;
-  installedApps = ((d.status || {}).installedApplications || []).slice().sort((a, b) => a.localeCompare(b));
-  $('namesPc').textContent = d.name;
-  $('namesText').value = Object.entries(d.appNames || {}).map(([k, v]) => `${k} = ${v}`).join('\n');
+const setSections = () => [...document.querySelectorAll('#settingsPanel .set-section')];
+const isDefaults = () => $('setScope').value === '';
+
+function appsToText(apps) {
+  return (apps || []).map(a => `${a.name} = ${a.path}${a.arguments ? ` | ${a.arguments}` : ''}`).join('\n');
+}
+
+function textToApps(text) {
+  const apps = [];
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) throw new Error(`Allowed applications, line ${i + 1}: write it as  Name = full path of the program | optional arguments`);
+    const rest = line.slice(eq + 1).trim();
+    const bar = rest.indexOf('|');
+    apps.push({ name: line.slice(0, eq).trim(), path: (bar >= 0 ? rest.slice(0, bar) : rest).trim(),
+                arguments: bar >= 0 ? rest.slice(bar + 1).trim() : null });
+  }
+  return apps;
+}
+
+function textToNames(text) {
+  const names = {};
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    const alias = eq > 0 ? line.slice(0, eq).trim() : '';
+    const app = eq > 0 ? line.slice(eq + 1).trim() : '';
+    if (!alias || !app) throw new Error(`Names, line ${i + 1}: write it as  Name = Installed application  or  Name = full path of the program`);
+    names[alias] = app;
+  }
+  return names;
+}
+
+// Shows the values of one section in its fields.
+function fillSection(section, v) {
+  if (section === 'applications') { $('setApps').value = appsToText(v.applications); $('setOnlyListed').checked = !!v.onlyListedApplications; }
+  if (section === 'recording') { $('setRecord').checked = !!v.recordSessions; $('setDetailed').checked = !!v.detailedLogging; }
+  if (section === 'screenFrame') { $('setOverlay').checked = !!v.showOverlay; $('setGreen').checked = v.overlayColor !== 'blue'; $('setBlue').checked = v.overlayColor === 'blue'; }
+  if (section === 'startAtSignIn') $('setStart').checked = !!v.startAtSignIn;
+  if (section === 'appNames') $('namesText').value = Object.entries(v.appNames || {}).map(([k, a]) => `${k} = ${a}`).join('\n');
+}
+
+// Reads one section's fields (throws with a message for the user).
+function readSection(section) {
+  if (section === 'applications') return { applications: textToApps($('setApps').value), onlyListedApplications: $('setOnlyListed').checked };
+  if (section === 'recording') return { recordSessions: $('setRecord').checked, detailedLogging: $('setDetailed').checked };
+  if (section === 'screenFrame') return { showOverlay: $('setOverlay').checked, overlayColor: $('setBlue').checked ? 'blue' : 'green' };
+  if (section === 'startAtSignIn') return { startAtSignIn: $('setStart').checked };
+  if (section === 'appNames') return { appNames: textToNames($('namesText').value) };
+  return {};
+}
+
+function setFollowing(box, following) {
+  box.classList.toggle('following', following);
+  box.querySelector('.follow input').checked = following;
+  for (const input of box.querySelectorAll('textarea, input:not(.follow input)')) {
+    if (input.id === 'installedFilter') continue;
+    input.disabled = following || (isDefaults() && !canChangeDefaults);
+  }
+}
+
+function fillScopes() {
+  const select = $('setScope');
+  const current = select.value;
+  select.innerHTML = '';
+  const all = el('option', canChangeDefaults ? 'All computers (defaults)' : 'All computers (defaults, set by the administrator)');
+  all.value = '';
+  select.append(all);
+  for (const d of computers) {
+    const o = el('option', d.name + ((d.status || {}).machineName ? ` (${d.status.machineName})` : ''));
+    o.value = d.id;
+    select.append(o);
+  }
+  if ([...select.options].some(o => o.value === current)) select.value = current;
+}
+
+async function showScope() {
+  message('setMsg', '', true);
+  const id = $('setScope').value;
+  const device = computers.find(d => d.id === id);
+  if (!id) {
+    scopeValues = null;
+    $('setScopeHint').textContent = canChangeDefaults
+      ? 'Every computer uses these, except in the sections where a computer has its own settings. FlowDesk gets changes at once, or when it next connects.'
+      : 'Every computer uses these, except where it has its own settings. Only the administrator can change them: pick one of your computers to give it its own.';
+    for (const box of setSections()) {
+      fillSection(box.dataset.section, defaults);
+      box.querySelector('.follow').classList.add('hidden');
+      setFollowing(box, false);
+    }
+  } else {
+    const r = await api('GET', `devices/${encodeURIComponent(id)}/settings`);
+    if (!r.ok) { message('setMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
+    scopeValues = r.data;
+    defaults = r.data.defaults;
+    $('setScopeHint').textContent = 'Untick "Same as all computers" to give this computer its own settings in that section. '
+      + 'FlowDesk on it gets them at once, or when it next connects.';
+    for (const box of setSections()) {
+      const section = box.dataset.section;
+      const own = (settingSections[section] || []).every(k => k in (r.data.own || {}));
+      fillSection(section, r.data.effective);
+      box.querySelector('.follow').classList.remove('hidden');
+      setFollowing(box, !own);
+    }
+  }
+  $('setSave').disabled = !id && !canChangeDefaults;
+  installedApps = (((device || {}).status || {}).installedApplications || []).slice().sort((a, b) => a.localeCompare(b));
+  $('installedBox').classList.toggle('hidden', !device);
+  $('namesCols').classList.toggle('single', !device);
   $('installedFilter').value = '';
-  $('installedHint').textContent = d.online
+  $('installedHint').textContent = !device ? '' : device.online
     ? (installedApps.length ? '' : 'FlowDesk on this computer has not reported any installed applications (it may only open its listed ones).')
     : 'The computer is offline: start FlowDesk there to see its installed applications.';
   renderInstalled();
-  message('namesMsg', '', true);
-  $('names').classList.remove('hidden');
-  $('names').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
+
+for (const box of setSections()) {
+  box.querySelector('.follow input').onchange = e => {
+    // Following again shows the settings for all computers; leaving keeps them as a start for this computer's own.
+    if (e.target.checked) fillSection(box.dataset.section, defaults);
+    setFollowing(box, e.target.checked);
+  };
+}
+
+async function openSettings() {
+  const r = await api('GET', 'settings');
+  if (!r.ok) { message('pairMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
+  defaults = r.data.defaults;
+  settingSections = r.data.sections;
+  canChangeDefaults = !!r.data.canChange;
+  if (!computers.length) await loadComputers();
+  fillScopes();
+  // In the FlowDesk menu of another application, start with the user's own computer.
+  if (!canChangeDefaults && computers.length && !$('setScope').value) $('setScope').value = computers[0].id;
+  $('settingsPanel').classList.remove('hidden');
+  await showScope();
+  $('settingsPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+$('settingsBtn').onclick = () => $('settingsPanel').classList.contains('hidden') ? openSettings() : $('settingsPanel').classList.add('hidden');
+$('setClose').onclick = () => $('settingsPanel').classList.add('hidden');
+$('setScope').onchange = showScope;
+
+$('setSave').onclick = async () => {
+  const id = $('setScope').value;
+  let r;
+  try {
+    if (!id) {
+      let values = {};
+      for (const box of setSections()) values = { ...values, ...readSection(box.dataset.section) };
+      r = await api('PUT', 'settings', { settings: values });
+    } else {
+      let own = {};
+      for (const box of setSections()) if (!box.querySelector('.follow input').checked) own = { ...own, ...readSection(box.dataset.section) };
+      r = await api('PUT', `devices/${encodeURIComponent(id)}/settings`, { own });
+    }
+  } catch (e) { message('setMsg', e.message, false); return; }
+  if (!r.ok) { message('setMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
+  defaults = r.data.defaults;
+  if (!id) {
+    const n = r.data.sentTo || 0;
+    message('setMsg', `Saved. ${n ? `Sent to ${n} connected computer${n === 1 ? '' : 's'}; the others` : 'Computers'} get them when they next connect.`, true);
+  } else {
+    message('setMsg', r.data.sent ? 'Saved and sent to FlowDesk on this computer.' : 'Saved. FlowDesk on this computer gets them when it next connects.', true);
+    const names = (r.data.effective || {}).appNames || {};
+    const isPath = v => /[\\/]/.test(v) || /\.exe"?$/i.test(v);
+    const unknown = installedApps.length ? Object.values(names).filter(v => !isPath(v) && !installedApps.some(a => a.toLowerCase() === v.toLowerCase())) : [];
+    if (unknown.length) message('setMsg', `Saved. Not an exact installed name (FlowDesk will look for the closest): ${unknown.join(', ')}`, true);
+  }
+  loadComputers();
+};
 
 function renderInstalled() {
   const filter = $('installedFilter').value.trim().toLowerCase();
@@ -486,6 +694,7 @@ function renderInstalled() {
     li.textContent = app;
     li.onclick = () => {
       const text = $('namesText');
+      if (text.disabled) return;
       text.value = (text.value.trim() ? text.value.trimEnd() + '\n' : '') + ` = ${app}`;
       text.focus();
       const start = text.value.lastIndexOf('\n') + 1;
@@ -496,38 +705,13 @@ function renderInstalled() {
 }
 
 $('installedFilter').oninput = renderInstalled;
-$('namesClose').onclick = () => { $('names').classList.add('hidden'); namesDevice = null; };
-
-$('namesSave').onclick = async () => {
-  if (!namesDevice) return;
-  const names = {};
-  const lines = $('namesText').value.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (!line || line.startsWith('#')) continue;
-    const eq = line.indexOf('=');
-    const alias = eq > 0 ? line.slice(0, eq).trim() : '';
-    const app = eq > 0 ? line.slice(eq + 1).trim() : '';
-    if (!alias || !app) { message('namesMsg', `Line ${i + 1}: write it as  Name = Installed application  or  Name = C:\\path\\to\\program.exe`, false); return; }
-    names[alias] = app;
-  }
-  const r = await api('PUT', `devices/${encodeURIComponent(namesDevice.id)}/applications`, { names });
-  if (!r.ok) { message('namesMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
-  namesDevice.appNames = r.data.appNames;
-  const isPath = v => /[\\/]/.test(v) || /\.exe"?$/i.test(v);
-  const unknown = installedApps.length ? Object.values(names).filter(v => !isPath(v) && !installedApps.some(a => a.toLowerCase() === v.toLowerCase())) : [];
-  message('namesMsg', unknown.length
-    ? `Saved. Not an exact installed name (FlowDesk will look for the closest): ${unknown.join(', ')}`
-    : 'Saved. New tasks use these names.', true);
-  loadComputers();
-};
 
 $('pairBtn').onclick = async () => {
   const name = $('pcName').value.trim();
   if (!name) { message('pairMsg', 'Give the computer a name.', false); return; }
   $('pairBtn').disabled = true;
   try {
-    const r = await api('POST', 'devices', { name });
+    const r = await api('POST', 'devices', { name, downloadFolder: $('pcFolder').value.trim() });
     if (!r.ok) { message('pairMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
     message('pairMsg', '', true);
     const keys = [{ kind: 'Pairing key', value: r.data.pairingKey,
@@ -538,6 +722,7 @@ $('pairBtn').onclick = async () => {
     else message('pairMsg', `The A2A key could not be made (${(a2a.data && a2a.data.error) || `error ${a2a.status}`}): use New A2A key.`, false);
     showKeys(`${r.data.name} is added.`, keys);
     $('pcName').value = '';
+    $('pcFolder').value = '';
     loadComputers();
   } finally {
     $('pairBtn').disabled = false;

@@ -184,11 +184,38 @@
     /* Shown only with FLOWDESK_ADMIN_ADVANCED=true (the server marks the page). */
     body:not([data-advanced="true"]) .advanced { display: none !important; }
 
-    /* ---- application names ---- */
-    #names { margin-top: 20px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
-    #names h3 { margin: 0 0 6px; font-size: 15px; }
-    #names .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-    #namesText { height: 210px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
+    /* ---- settings for the computers ---- */
+    .card-head .grow { flex: 1; min-width: 0; }
+    #settingsBtn { margin-left: auto; }
+    .row.add { grid-template-columns: minmax(160px, 1fr) minmax(220px, 1.4fr) auto; }
+    #settingsPanel { margin: 0 0 22px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+    #settingsPanel .panel-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    #settingsPanel h3 { margin: 0; font-size: 15.5px; flex: 1; }
+    #settingsPanel .scope { display: flex; align-items: center; gap: 10px; }
+    #settingsPanel .scope label { margin: 0; }
+    #settingsPanel .scope select { min-width: 260px; }
+    #setScopeHint { margin: 8px 0 0; }
+    .set-section { margin-top: 16px; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+    .set-section .set-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+    .set-section h4 { margin: 0; font-size: 14px; flex: 1; }
+    .set-section .check { display: flex; margin-top: 8px; }
+    .set-section .check.follow { margin: 0; font-size: 12.5px; }
+    .set-section.following > :not(.set-head) { opacity: .55; }
+    .set-section .hint { margin: 4px 0 8px; }
+    .set-section .hint.indent { margin: 2px 0 4px 24px; }
+    .set-section .radios { display: flex; gap: 18px; margin-left: 24px; }
+    #settingsPanel .actions { margin-top: 16px; }
+    textarea.mono { height: 120px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
+    .set-section .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    #namesText { height: 210px; }
+    .set-section .hint code { word-break: normal; white-space: nowrap; }
+    .set-section .cols.single { grid-template-columns: minmax(0, 1fr); }
+    .folder { color: var(--muted); font-weight: 400; font-size: 12.5px; overflow-wrap: anywhere; }
+    .folder code { font-size: 12px; }
+    .folder button { margin-left: 6px; }
+    .folder input { padding: 5px 8px; font-size: 12.5px; min-width: 200px; }
+    .folder .edit { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .problem { display: block; margin-top: 3px; color: var(--amber); font-weight: 500; font-size: 12.5px; }
     #installedFilter { margin-bottom: 8px; }
     #installedList { list-style: none; margin: 0; padding: 4px; height: 166px; overflow: auto; border: 1px solid var(--line-strong);
                      border-radius: 9px; font-size: 13px; background: var(--surface); }
@@ -215,7 +242,8 @@
       .fields { grid-template-columns: minmax(0, 1fr); }
       .fields .wide { grid-column: auto; }
       .card-head, .card-body { padding-left: 16px; padding-right: 16px; }
-      .row, .row.tips, #names .cols { grid-template-columns: 1fr; }
+      .row, .row.tips, .row.add, .set-section .cols { grid-template-columns: 1fr; }
+      #settingsPanel .scope select { min-width: 0; }
       #pcs td:last-child:not(.hint) { justify-content: flex-start; }
     }
     /* ---- the FlowDesk menu inside another application (embed mode): computers only ---- */
@@ -236,6 +264,7 @@
   <symbol id="i-tip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/></symbol>
   <symbol id="i-route" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H16a3.5 3.5 0 0 0 0-7H8a3.5 3.5 0 0 1 0-7h7.5"/></symbol>
   <symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3L21 2M17 6l3 3M15 8l2 2"/></symbol>
 </svg>
 <div class="app">
@@ -292,16 +321,93 @@
       <section id="computers" class="hidden">
         <div class="card-head">
           <span class="icon"><svg width="19" height="19"><use href="#i-pc"/></svg></span>
-          <div><h2>Computers</h2>
+          <div class="grow"><h2>Computers</h2>
             <p class="sub">Add a computer to get its two keys: the pairing key goes into FlowDesk on that PC, the A2A key into
               RobilityFlow's A2A component.</p></div>
+          <button id="settingsBtn" class="secondary" title="How FlowDesk behaves on your computers: allowed applications, recording, logging, the screen frame, start at sign-in and names for applications"><svg width="16" height="16"><use href="#i-gear"/></svg>Settings</button>
         </div>
         <div class="card-body">
           <p class="status-line hidden" id="modelLine"></p>
-          <div class="row">
+          <div id="settingsPanel" class="hidden" aria-labelledby="settingsTitle">
+            <div class="panel-head">
+              <h3 id="settingsTitle">Settings</h3>
+              <div class="scope">
+                <label for="setScope">For</label>
+                <select id="setScope"></select>
+              </div>
+            </div>
+            <p class="hint" id="setScopeHint"></p>
+
+            <div class="set-section" data-section="applications">
+              <div class="set-head"><h4>Allowed applications</h4>
+                <label class="check follow"><input type="checkbox"> Same as all computers</label></div>
+              <p class="hint">FlowDesk opens the applications installed on the computer by name. List other programs here, one per line:
+                <code>Name = full path of the program | optional arguments</code>, for example <code>Billing = C:\Apps\Billing\billing.exe</code>,
+                <code>Billing = /Applications/Billing.app</code> or <code>Billing = /opt/billing/billing</code>. Command shells and system tools are never opened.</p>
+              <textarea id="setApps" class="mono" spellcheck="false" placeholder="Billing = C:\Apps\Billing\billing.exe"></textarea>
+              <label class="check"><input type="checkbox" id="setOnlyListed"> Only let FlowDesk open the applications listed here</label>
+            </div>
+
+            <div class="set-section" data-section="recording">
+              <div class="set-head"><h4>Recordings and logs</h4>
+                <label class="check follow"><input type="checkbox"> Same as all computers</label></div>
+              <label class="check"><input type="checkbox" id="setRecord"> Record each task's screenshots and steps on the computer (kept 7 days)</label>
+              <p class="hint indent">For audits and troubleshooting. Recordings show whatever was on screen, including customer data, and never leave that computer.</p>
+              <label class="check"><input type="checkbox" id="setDetailed"> Detailed logging (for troubleshooting)</label>
+              <p class="hint indent">The log then also has what FlowDesk types, chat answers and the task's data. Turn it off again when you're done. API keys and tokens are never written.</p>
+            </div>
+
+            <div class="set-section" data-section="screenFrame">
+              <div class="set-head"><h4>Screen frame</h4>
+                <label class="check follow"><input type="checkbox"> Same as all computers</label></div>
+              <label class="check"><input type="checkbox" id="setOverlay"> Show a frame around the screen while FlowDesk controls it (Windows)</label>
+              <div class="radios">
+                <label class="check"><input type="radio" name="setColor" value="green" id="setGreen"> Green</label>
+                <label class="check"><input type="radio" name="setColor" value="blue" id="setBlue"> Blue</label>
+              </div>
+            </div>
+
+            <div class="set-section" data-section="startAtSignIn">
+              <div class="set-head"><h4>Start at sign-in</h4>
+                <label class="check follow"><input type="checkbox"> Same as all computers</label></div>
+              <label class="check"><input type="checkbox" id="setStart"> Start FlowDesk when the user signs in to the computer</label>
+            </div>
+
+            <div class="set-section" data-section="appNames">
+              <div class="set-head"><h4>Names for applications</h4>
+                <label class="check follow"><input type="checkbox"> Same as all computers</label></div>
+              <p class="hint">Add a line for each name people use that differs from the installed name, for example <code>ERP = LegacyERP Client 7</code>.
+                Names that already match, such as "Excel" or "Notepad", need nothing here. For an application that is not installed the usual way, give
+                the full path of its program instead. FlowDesk checks the program is there before opening it.</p>
+              <div class="cols" id="namesCols">
+                <div>
+                  <label for="namesText">Name people use = installed application or program path, one per line</label>
+                  <textarea id="namesText" class="mono" spellcheck="false" placeholder="ERP = LegacyERP Client 7"></textarea>
+                </div>
+                <div id="installedBox">
+                  <label for="installedFilter">Installed on this computer (click one to add it)</label>
+                  <input id="installedFilter" placeholder="Search" autocomplete="off">
+                  <ul id="installedList"></ul>
+                  <span id="installedHint" class="hint"></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="actions">
+              <button id="setSave">Save settings</button>
+              <button id="setClose" class="secondary">Close</button>
+              <span id="setMsg" class="msg" role="status"></span>
+            </div>
+          </div>
+
+          <div class="row add">
             <div>
               <label for="pcName">Computer name</label>
               <input id="pcName" placeholder="Front desk PC" maxlength="80">
+            </div>
+            <div>
+              <label for="pcFolder">Folder for web routine downloads (optional)</label>
+              <input id="pcFolder" placeholder="Empty: the computer's Downloads/FlowDesk" maxlength="260" spellcheck="false">
             </div>
             <button id="pairBtn"><svg width="16" height="16"><use href="#i-key"/></svg>Add computer</button>
           </div>
@@ -313,34 +419,9 @@
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Computer</th><th>Status</th><th class="advanced">Applications</th><th></th></tr></thead>
-              <tbody id="pcs"><tr><td colspan="4" class="hint">Loading…</td></tr></tbody>
+              <thead><tr><th>Computer</th><th>Status</th><th>Download folder</th><th class="advanced">Applications</th><th></th></tr></thead>
+              <tbody id="pcs"><tr><td colspan="5" class="hint">Loading…</td></tr></tbody>
             </table>
-          </div>
-          <div id="names" class="hidden">
-            <h3>Application names for <span id="namesPc"></span></h3>
-            <p class="hint">FlowDesk opens the applications installed on this computer by name, so "Excel" or "Notepad" need nothing here.
-              Add a line for each name people use that differs from the installed name, for example <code>ERP = LegacyERP Client 7</code>.
-              For an application that is not in the Start menu, give the full path of its program on that computer instead, for example
-              <code>Billing = C:\Apps\Billing\billing.exe</code>. FlowDesk checks the program is there before opening it, and never opens
-              command shells or system tools this way.</p>
-            <div class="cols">
-              <div>
-                <label for="namesText">Name people use = installed application or program path, one per line</label>
-                <textarea id="namesText" spellcheck="false" placeholder="ERP = LegacyERP Client 7&#10;Billing = C:\Apps\Billing\billing.exe"></textarea>
-              </div>
-              <div>
-                <label for="installedFilter">Installed on this computer (click one to add it)</label>
-                <input id="installedFilter" placeholder="Search" autocomplete="off">
-                <ul id="installedList"></ul>
-                <span id="installedHint" class="hint"></span>
-              </div>
-            </div>
-            <div class="actions">
-              <button id="namesSave">Save names</button>
-              <button id="namesClose" class="secondary">Close</button>
-              <span id="namesMsg" class="msg" role="status"></span>
-            </div>
           </div>
         </div>
       </section>
