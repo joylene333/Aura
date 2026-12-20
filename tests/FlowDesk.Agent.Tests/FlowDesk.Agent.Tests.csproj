@@ -19,4 +19,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\FlowDesk.Agent\FlowDesk.Agent.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Two small files of the desktop app, tested here without referencing the app (it targets Windows when built there). -->
+    <Compile Include="..\..\src\FlowDesk\Services\SingleInstance.cs" Link="DesktopApp\SingleInstance.cs" />
+    <Compile Include="..\..\src\FlowDesk\Services\PairingTokenProblem.cs" Link="DesktopApp\PairingTokenProblem.cs" />
+  </ItemGroup>
 </Project>

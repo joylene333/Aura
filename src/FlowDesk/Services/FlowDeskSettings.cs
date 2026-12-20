@@ -35,8 +35,9 @@ public sealed class FlowDeskSettings
 }
 
 /// <summary>
-/// Saves settings to %AppData%\FlowDesk\settings.json. The pairing token is encrypted with Windows
-/// DPAPI so that only this Windows user on this machine can read it. Settings saved before the app
+/// Saves settings to FlowDesk's folder in the user's settings (%AppData%\FlowDesk\settings.json on Windows). The
+/// pairing token is kept so that only this user on this machine can read it: encrypted with DPAPI on Windows, in the
+/// Keychain on a Mac, in the desktop keyring on Linux. Settings saved before the app
 /// was renamed (in %AppData%\Aura) are read and saved to the new folder once.
 /// </summary>
 public sealed class SettingsStore
@@ -99,9 +100,10 @@ public sealed class SettingsStore
                 RoutineFolder = stored.RoutineFolder ?? "",
             };
             if (settings.DeviceToken.Length == 0 && stored.ProtectedDeviceToken.Length > 0)
-                _logger.LogWarning("The saved pairing token could not be decrypted (it was saved by another Windows user or computer); pair again");
+                _logger.LogWarning("{Problem}", PairingTokenProblem.Unreadable(
+                    OperatingSystem.IsMacOS() ? DesktopPlatform.MacOS : OperatingSystem.IsLinux() ? DesktopPlatform.Linux : DesktopPlatform.Windows));
             _logger.LogInformation("Loaded settings from {Path}: server {Server}, {Paired}, {AppCount} allowed applications, " +
-                                   "start with Windows {StartWithWindows}, screen frame {Overlay}, detailed logging {Detailed}, recording {Recording}",
+                                   "start at sign-in {StartAtSignIn}, screen frame {Overlay}, detailed logging {Detailed}, recording {Recording}",
                 path, string.IsNullOrEmpty(settings.ServerUrl) ? "(none)" : settings.ServerUrl, settings.IsPaired ? "paired" : "not paired",
                 settings.Applications.Count, settings.StartWithWindows, settings.ShowOverlay ? settings.OverlayColor.ToString() : "off",
                 settings.DetailedLogging, settings.RecordSessions);
@@ -133,7 +135,7 @@ public sealed class SettingsStore
         };
         WritePrivately(FilePath, JsonSerializer.Serialize(stored, Json));
         _logger.LogInformation("Saved settings to {Path}: server {Server}, {Paired}, {AppCount} allowed applications ({Apps}), " +
-                               "start with Windows {StartWithWindows}, screen frame {Overlay}, detailed logging {Detailed}, recording {Recording}",
+                               "start at sign-in {StartAtSignIn}, screen frame {Overlay}, detailed logging {Detailed}, recording {Recording}",
             FilePath, string.IsNullOrEmpty(settings.ServerUrl) ? "(none)" : settings.ServerUrl, settings.IsPaired ? "paired" : "not paired",
             settings.Applications.Count, string.Join(", ", settings.Applications.Select(a => a.Name)), settings.StartWithWindows,
             settings.ShowOverlay ? settings.OverlayColor.ToString() : "off", settings.DetailedLogging, settings.RecordSessions);

@@ -21,7 +21,7 @@ internal sealed class Program
                 args.Contains(CrashGuard.RestartFlag) ? TimeSpan.FromSeconds(20) : TimeSpan.Zero);
             if (instance is null)
             {
-                log.LogInformation("FlowDesk is already running in this Windows session; asked it to show its window");
+                log.LogInformation("FlowDesk is already running for this user; asked it to show its window");
                 return 0; // already running: the existing instance shows its window
             }
 

@@ -57,7 +57,7 @@ public partial class App : Application
             CreateTrayIcon(desktop);
 
             var startedByWindows = desktop.Args?.Contains(WindowsStartup.BackgroundFlag) == true;
-            _log.LogInformation("Started {How}; {Paired}", startedByWindows ? "by Windows at sign-in" : "by the user",
+            _log.LogInformation("Started {How}; {Paired}", startedByWindows ? "automatically at sign-in" : "by the user",
                 settings.IsPaired ? "paired" : "not paired yet");
             if (!settings.IsPaired || !startedByWindows)
                 ShowWindow();
@@ -69,7 +69,7 @@ public partial class App : Application
             }));
             desktop.ShutdownRequested += (_, _) =>
             {
-                _log.LogInformation("Windows is shutting down or signing out; FlowDesk is closing");
+                _log.LogInformation("The computer is shutting down or the user is signing out; FlowDesk is closing");
                 Instance?.Dispose();
             };
             // Log an error in the window and keep FlowDesk running: one failed update of the window must
