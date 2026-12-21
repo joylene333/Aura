@@ -8,7 +8,9 @@ the tool well.
 
 A web routine does a repeatable job on a public website, in a browser on the user's computer. It opens a page, sets
 filters or types a search, clicks, collects the links in a results list (on every page of the list), and downloads
-the files into a folder on that computer.
+the files into a folder on that computer. It can also just list the results: ask for "the results with their links"
+(not files), and the answer lists each row's title and link (the first 50 in the text, all in the data part), and
+FlowDesk saves them as `links.csv` in the folder on the computer.
 
 - **First time a request is made:** FlowDesk works the site out with the model, step by step, and downloads the
   files. The FlowDesk server keeps the steps that worked, with the request. This takes a few minutes, and usually 5

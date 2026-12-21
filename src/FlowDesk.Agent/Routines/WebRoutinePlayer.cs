@@ -55,7 +55,7 @@ internal sealed class WebRoutinePlayer(IRoutineBrowser browser, WebRoutineOption
                 var line = $"{step}. {WebRoutineRules.Describe(new WebRoutineStep
                 {
                     Action = s.Action, Url = Value(s.Url), Target = s.Target, Label = s.Label, Value = Value(s.Value), Text = Value(s.Text),
-                    Where = Value(s.Where), FileTypes = s.FileTypes, AllPages = s.AllPages,
+                    Where = Value(s.Where), FileTypes = s.FileTypes, AllPages = s.AllPages, MainLink = s.MainLink,
                 })}";
                 logger.LogInformation("Routine {Routine}, step {Line}", routine.Name, line);
                 switch (s.Action)
@@ -93,7 +93,7 @@ internal sealed class WebRoutinePlayer(IRoutineBrowser browser, WebRoutineOption
                             {
                                 logger.LogInformation("{Text}", text);
                                 progress?.Invoke(text);
-                            }, cancellationToken);
+                            }, cancellationToken, s.MainLink == true);
                         if (EmptyList(result, Value(s.Where), s.FileTypes ?? [], options) is { } empty) throw new RoutineStepException(empty);
                         if (result.FoundAgain is { } css)
                         {
@@ -136,7 +136,10 @@ internal sealed class WebRoutinePlayer(IRoutineBrowser browser, WebRoutineOption
                 files.Count > 0 ? folder : null, files, collected, step);
         }
 
-        var done = Finish(WebRoutineOutcome.Succeeded, Summary(routine.Name, files, collected, folder, notes), files.Count > 0 ? folder : null, files, collected);
+        // A list of results, with no files: the links are kept in links.csv in the routine's folder.
+        var list = files.Count == 0 && collected.Count > 0 ? SaveLinks(folder, collected, logger) : null;
+        var done = Finish(WebRoutineOutcome.Succeeded, Summary(routine.Name, files, collected, folder, notes) + LinksSaved(list),
+            files.Count > 0 || list is not null ? folder : null, files, collected);
         return repaired.Count == 0 ? done : new WebRoutineResult
         {
             RunId = done.RunId, Outcome = done.Outcome, Message = done.Message, Folder = done.Folder, Files = done.Files, Links = done.Links,
@@ -151,7 +154,7 @@ internal sealed class WebRoutinePlayer(IRoutineBrowser browser, WebRoutineOption
         Steps = routine.Steps.Select((s, i) => !targets.TryGetValue(i, out var css) ? s : new WebRoutineStep
         {
             Action = s.Action, Url = s.Url, Target = css, Label = s.Label, Kind = s.Kind, Value = s.Value, Text = s.Text, Where = s.Where,
-            Links = s.Links, FileTypes = s.FileTypes, AllPages = s.AllPages, MaxPages = s.MaxPages,
+            Links = s.Links, FileTypes = s.FileTypes, AllPages = s.AllPages, MaxPages = s.MaxPages, MainLink = s.MainLink,
         }).ToList(),
     };
 
@@ -171,6 +174,22 @@ internal sealed class WebRoutinePlayer(IRoutineBrowser browser, WebRoutineOption
         return $"{result.Rows} row(s) of the list" + (string.IsNullOrWhiteSpace(where) ? "" : $" showing \"{where}\"") +
                $" had no {kinds}links.";
     }
+
+    /// <summary>Saves a run's links as links.csv in the folder; the file's path, or null when it could not be written.</summary>
+    internal static string? SaveLinks(string folder, IReadOnlyList<CollectedLink> links, ILogger logger)
+    {
+        try
+        {
+            return LinkList.Save(folder, links);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not save the collected links in {Folder}", folder);
+            return null;
+        }
+    }
+
+    internal static string LinksSaved(string? path) => path is null ? "" : $" The links are saved in {path}.";
 
     internal static string Summary(string name, IReadOnlyList<WebRoutineFile> files, IReadOnlyList<CollectedLink> links, string folder, IReadOnlyList<string> notes)
     {

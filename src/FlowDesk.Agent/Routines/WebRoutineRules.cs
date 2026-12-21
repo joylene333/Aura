@@ -205,7 +205,7 @@ public static partial class WebRoutineRules
             WebRoutineActions.WaitFor => step.Text is { Length: > 0 } t ? $"Wait for \"{t}\"" : $"Wait for {what}",
             WebRoutineActions.Collect =>
                 "Collect the " + (step.FileTypes is { Count: > 0 } types ? string.Join("/", types).ToUpperInvariant() + " " : "") +
-                "links of the list" + (string.IsNullOrWhiteSpace(step.Where) ? "" : $" in rows showing \"{step.Where}\"") +
+                (step.MainLink == true ? "main link of each row of the list" : "links of the list") + (string.IsNullOrWhiteSpace(step.Where) ? "" : $" in rows showing \"{step.Where}\"") +
                 (step.AllPages == false ? " (first page only)" : ", all pages"),
             WebRoutineActions.Download => "Download the collected files",
             _ => step.Action,

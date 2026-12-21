@@ -777,7 +777,7 @@ model and the server keeps the steps; after that, the same request runs them.
 * **Data, never code.** A routine (`FlowDesk.Contracts.WebRoutine`) is a name, inputs (such as `category`, with a
   default) and at most 60 steps from a fixed set: `open` (a web address), `fill` and `choose` (a field, and a value
   that may be `{category}`), `click`, `waitFor`, `collect` (the rows of a list, the file types to keep, the text a
-  row must have, every page or this one), `download` (what `collect` found) and `clickDownload` (a button that starts
+  row must have, every page or this one, and `mainLink`: only each row's main link), `download` (what `collect` found) and `clickDownload` (a button that starts
   a download). The server and FlowDesk check the same rules (`WebRoutineRules`, `validate_routine`); anything else
   in a routine is dropped. There is no script, no expression, nothing the page or a model could slip code into.
 * **Replay** (`WebRoutinePlayer`, `WebPage`) uses the same hidden Edge or Chrome as web search, in a tab of its own.
@@ -787,7 +787,12 @@ model and the server keeps the steps; after that, the same request runs them.
   After each action FlowDesk waits until the page is settled: no request of the site's own in flight and no change
   to the page for 600 ms (or 40 seconds at most). `collect` waits for the list's rows, takes the links of the wanted
   file types (by the link's address, its file name, or the row's text), then moves to the next page by its number
-  (or Next) and stops when the list stops changing or the last page is reached.
+  (or Next) and stops when the list stops changing or the last page is reached. With `mainLink` (a list of results,
+  not files) it keeps one link a row: the link in or around a heading, else the link whose words are the row's
+  title, else the row's first link to a page; with file types, the row's first link of those types. A run that
+  collected links and downloaded no files writes them to `links.csv` (title, link; written anew each run, cells that
+  start like a formula get a leading `'`) in the routine's folder, and its result names that file. The learner's
+  `collect` has `main_link_only` for this, and the routine is named "Links from …".
 * **Downloads** go only into that computer's folder for web routine downloads (set on the admin page; FlowDesk
   refuses system, program, start-up, hidden and network folders and whole drives; default `Downloads/FlowDesk`), in a folder named after the routine or the folder the run asked for, which can
   never lead outside it (`..`, drive letters and Windows' reserved names are taken out). A file is fetched by the

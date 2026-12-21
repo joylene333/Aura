@@ -203,6 +203,11 @@ def validate_routine(body) -> tuple[dict | None, str | None]:
             if not isinstance(raw["allPages"], bool):
                 return None, f"{at}: allPages is true or false."
             step["allPages"] = raw["allPages"]
+        if raw.get("mainLink") is not None:
+            if not isinstance(raw["mainLink"], bool):
+                return None, f"{at}: mainLink is true or false."
+            if raw["mainLink"]:
+                step["mainLink"] = True
         if raw.get("maxPages") is not None:
             pages = raw["maxPages"]
             if isinstance(pages, bool) or not isinstance(pages, int) or not 1 <= pages <= 1000:
@@ -271,7 +276,8 @@ def describe_step(step: dict) -> str:
         types = ", ".join(step.get("fileTypes") or []) or "all"
         where = f' whose text has "{step["where"]}"' if step.get("where") else ""
         pages = "on every page" if step.get("allPages", True) else "on this page"
-        return f"Collect the {types} links in the list{where}, {pages}"
+        which = "the main link of each row" if step.get("mainLink") else f"the {types} links"
+        return f"Collect {which} in the list{where}, {pages}"
     if action == "download":
         return "Download the collected files"
     return str(action)
@@ -1037,7 +1043,15 @@ def result_text(result: dict) -> str:
         if len(files) > 25:
             lines.append(f"…and {len(files) - 25} more (all are in the data part).")
     elif result.get("links"):
-        lines.append(f"Links found: {len(result['links'])} (in the data part).")
+        # A list of results: the links themselves, so that they can be read where the answer is shown.
+        links = result["links"]
+        lines.append(f"Links found: {len(links)}")
+        for link in links[:50]:
+            url = str(link.get("url") or "")
+            title = " ".join(str(link.get("title") or "").split())
+            lines.append(f"- {title}: {url}" if title and title != url else f"- {url}")
+        if len(links) > 50:
+            lines.append(f"…and {len(links) - 50} more (all are in the data part).")
     # Only when the learned steps did the job: when they failed, the message says so and what was done instead.
     if result.get("usedRoutine") and not (result.get("modelCalls") or 0) and result.get("outcome") == p.ROUTINE_SUCCEEDED:
         inputs = ", ".join(f"{k} = {v}" for k, v in (result.get("usedInputs") or {}).items())

@@ -328,6 +328,9 @@ remembers how, so the next time it needs **no model call**, on any website.
 * A routine is a list of steps from a fixed set (open, fill, choose, click, wait, collect links, download), never
   code. Routines never type passwords, and do not open addresses on the computer's own network. Pages behind a
   sign-in or a captcha are not for routines: use a desktop task.
+* A routine can also list results rather than download files (*list the results with their links*): it keeps one
+  link a row, the row's title link, and the answer lists them (title and link). They are also saved as `links.csv`
+  in the routine's folder on the computer.
 
 See [integrations/server](integrations/server/README.md#web-routines) and
 [How FlowDesk works](docs/ARCHITECTURE.md#web-routines). To use web routines from an agent in RobilityFlow, see

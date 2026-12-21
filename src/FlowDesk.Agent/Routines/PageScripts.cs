@@ -262,7 +262,14 @@ internal static class PageScripts
                 [...r.querySelectorAll('*')].some(e => visible(e) && clean(e.innerText).toLowerCase() === w);
               let links = [];
               try { links = [...r.querySelectorAll(linksCss || 'a[href]')]; } catch (e) { }
-              return { title: title.slice(0, 200), match, links: links.map(a => ({
+              // The row's main link: one in (or around) a heading, else one whose words are the row's title, else its
+              // first link to a page, else its first link.
+              const web = links.map((a, i) => ({ a, i })).filter(x => x.a.tagName === 'A' && /^https?:/i.test(x.a.href || ''));
+              const lower = title.toLowerCase();
+              const main = (web.find(x => x.a.closest('h1, h2, h3, h4, h5, h6') || x.a.querySelector('h1, h2, h3, h4, h5, h6'))
+                || web.find(x => { const t = clean(x.a.innerText).toLowerCase(); return t.length >= 8 && (lower.includes(t) || t.includes(lower)); })
+                || web.find(x => fd.fileType(x.a) === 'page') || web[0] || { i: -1 }).i;
+              return { title: title.slice(0, 200), match, main, links: links.map(a => ({
                 href: a.href || a.getAttribute('href') || '', text: clean(a.innerText) || clean(a.title) || clean(a.getAttribute('aria-label')),
                 type: a.tagName === 'A' ? fd.fileType(a) : 'page' })) };
             }) });

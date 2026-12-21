@@ -395,7 +395,7 @@ internal sealed class WebPage : IAsyncDisposable
 
     private sealed record RowLink(string Href, string? Text, string Type);
 
-    private sealed record Row(string Title, bool Match, IReadOnlyList<RowLink> Links);
+    private sealed record Row(string Title, bool Match, IReadOnlyList<RowLink> Links, int Main = -1);
 
     private sealed record RowsJson(IReadOnlyList<Row>? Rows, string? Error);
 
@@ -419,8 +419,9 @@ internal sealed class WebPage : IAsyncDisposable
     /// the rows selector (the site changed its page), FlowDesk looks for the list again among the page's lists: the one
     /// with the file types and the rows asked for (<see cref="FindListAgainAsync"/>).
     /// </summary>
+    /// <param name="mainLink">Only each row's main link (its title link, or first link to a page): a list of results.</param>
     public async Task<CollectResult> CollectAsync(string rowsCss, string? linksCss, string? where, IReadOnlyCollection<string> fileTypes,
-        bool allPages, int maxPages, Action<string> report, CancellationToken cancellationToken)
+        bool allPages, int maxPages, Action<string> report, CancellationToken cancellationToken, bool mainLink = false)
     {
         var links = new List<CollectedLink>();
         var seenLinks = new HashSet<string>(StringComparer.Ordinal);
@@ -443,7 +444,10 @@ internal sealed class WebPage : IAsyncDisposable
                     continue;
                 }
                 matched++;
-                foreach (var link in row.Links)
+                var own = !mainLink ? row.Links
+                    : fileTypes.Count > 0 ? row.Links.Where(l => fileTypes.Contains(l.Type, StringComparer.OrdinalIgnoreCase)).Take(1).ToList()
+                    : row.Main >= 0 && row.Main < row.Links.Count ? [row.Links[row.Main]] : [];
+                foreach (var link in own)
                 {
                     if (fileTypes.Count > 0 && !fileTypes.Contains(link.Type, StringComparer.OrdinalIgnoreCase)) continue;
                     if (!WebRoutineRules.IsWebAddress(link.Href) || !seenLinks.Add(link.Href)) continue;
