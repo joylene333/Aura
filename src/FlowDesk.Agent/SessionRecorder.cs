@@ -93,10 +93,12 @@ public sealed class FileSessionRecorder(string directory, ILogger<FileSessionRec
         }
     }
 
-    private void DeleteOld()
+    private void DeleteOld() => DeleteOld(Directory, Clock().AddDays(-RetainDays).UtcDateTime, _logger);
+
+    /// <summary>Deletes the recordings in <paramref name="directory"/> last written before <paramref name="cutoff"/> (desktop tasks and web runs alike).</summary>
+    internal static void DeleteOld(string directory, DateTime cutoff, ILogger logger)
     {
-        var cutoff = Clock().AddDays(-RetainDays).UtcDateTime;
-        foreach (var folder in System.IO.Directory.EnumerateDirectories(Directory))
+        foreach (var folder in System.IO.Directory.EnumerateDirectories(directory))
         {
             try
             {
@@ -104,7 +106,7 @@ public sealed class FileSessionRecorder(string directory, ILogger<FileSessionRec
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                _logger.LogDebug(ex, "Could not delete the old recording {Folder}", folder);
+                logger.LogDebug(ex, "Could not delete the old recording {Folder}", folder);
             }
         }
     }

@@ -38,7 +38,33 @@ public static partial class LogRedactor
     /// is left alone: request and task IDs are 32 hex digits, and they matter when reading a log.
     /// </summary>
     private static bool LooksLikeKey(string run) =>
-        run.Any(char.IsAsciiDigit) && run.Any(char.IsAsciiLetter) && !run.TrimEnd('=').All(char.IsAsciiHexDigit);
+        run.Any(char.IsAsciiDigit) && run.Any(char.IsAsciiLetter) && !run.TrimEnd('=').All(char.IsAsciiHexDigit) && !LooksLikeName(run);
+
+    /// <summary>
+    /// A long name made of words, such as a file name (<c>Annual_Report_2024_Final_Version_v2</c>): parts split by _ or -
+    /// that are each a word (all lower case, all capitals or Capitalised), a number or a short code, with two words at least.
+    /// Keys are random: at least one of their parts is a long run of mixed letters and digits, or of mixed-case letters.
+    /// </summary>
+    internal static bool LooksLikeName(string run)
+    {
+        var parts = run.TrimEnd('=').Split('_', '-');
+        if (parts.Length < 3) return false;
+        var words = 0;
+        foreach (var part in parts)
+        {
+            if (part.Length == 0) continue;
+            var word = part.Length <= 20 && part.All(char.IsAsciiLetter) &&
+                       (part.All(char.IsAsciiLetterLower) || part.All(char.IsAsciiLetterUpper) ||
+                        (char.IsAsciiLetterUpper(part[0]) && part[1..].All(char.IsAsciiLetterLower)));
+            var number = part.Length <= 8 && part.All(char.IsAsciiDigit);
+            // Short codes, and hex ids like the ones in recording folder names (pure hex is never taken for a key, above).
+            var code = part.Length <= 4 || (part.Length <= 32 && part.All(char.IsAsciiHexDigit));
+            if (!word && !number && !code) return false;
+            if (word && part.Length >= 3) words++;
+        }
+        // Codes alone (AB12-CD34-…) are how licence keys look: a name has words.
+        return words >= 2;
+    }
 
     /// <summary>
     /// Masks the parts of model-written prose that are most likely to be customer data: quoted

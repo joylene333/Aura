@@ -200,6 +200,30 @@ public sealed class WebRoutineBrowserTests : IAsyncLifetime
     }
 
     [BrowserFact]
+    public async Task A_recorded_replay_keeps_pictures_of_its_own_tab()
+    {
+        await using var browser = RealBrowserSearchTests.Browser(Path.Combine(_root, "profile"));
+        var runner = new WebRoutineRunner(browser, new FakeAgentFactory(new RepeatingChatClient("unused")), Options);
+        var recordings = Path.Combine(_root, "recordings");
+        using var recording = new FileWebRunRecorder(recordings).Start(FlowDesk.Agent.Hosting.WebRunKind.Routine, "pictures", new { });
+        WebRunRecording.Current = recording;
+        try
+        {
+            var result = await runner.RunAsync(new WebRoutineRequest { RunId = "r1", Routine = Routine() }, CancellationToken.None, recording.Line);
+            Assert.True(result.Outcome == WebRoutineOutcome.Succeeded, result.Message);
+        }
+        finally
+        {
+            WebRunRecording.Current = null;
+        }
+
+        var pictures = Directory.GetFiles(Assert.Single(Directory.GetDirectories(recordings)), "*.jpg");
+        Assert.NotEmpty(pictures);
+        // JPEGs of the page, not of the screen.
+        Assert.All(pictures, p => Assert.Equal(new byte[] { 0xFF, 0xD8 }, File.ReadAllBytes(p)[..2]));
+    }
+
+    [BrowserFact]
     public async Task An_input_changes_the_category_and_a_file_that_is_not_a_pdf_is_reported_not_saved()
     {
         await using var browser = RealBrowserSearchTests.Browser(Path.Combine(_root, "profile"));

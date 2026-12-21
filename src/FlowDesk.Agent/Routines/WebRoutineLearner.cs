@@ -87,8 +87,11 @@ internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory a
             for (var turn = 0; turn < options.MaxLearnActions + 6 && tools.Outcome == LearnOutcome.None; turn++)
             {
                 ShortenOldViews(history);
+                var asked = Stopwatch.StartNew();
                 var response = await RunModelAsync(agent, history, progress, cancellationToken);
                 calls++;
+                logger.LogInformation("Model call {Call} answered in {Seconds:0.0}s ({Elapsed:0}s into learning)", calls, asked.Elapsed.TotalSeconds,
+                    timer.Elapsed.TotalSeconds);
                 history.AddRange(response.Messages);
                 ComputerUseAgent.CloseDanglingToolCalls(history);
                 if (tools.Outcome != LearnOutcome.None) break;
@@ -168,7 +171,11 @@ internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory a
         {
             try
             {
-                return await ModelWait.RunAsync(agent, history, options.ModelWaitNotice, progress, cancellationToken);
+                return await ModelWait.RunAsync(agent, history, options.ModelWaitNotice, line =>
+                {
+                    logger.LogInformation("{Line}", line); // "Still waiting for the model (N min)…"
+                    progress?.Invoke(line);
+                }, cancellationToken);
             }
             catch (Exception ex) when (attempt <= options.ModelRetries && TransientErrors.IsTransient(ex, cancellationToken))
             {

@@ -42,6 +42,10 @@ public partial class MainWindowViewModel : ViewModelBase
             Dispatcher.UIThread.Post(() => AddActivity(p.Kind.ToString(), $"#{p.Step} {p.Message}"));
         };
         _runtime.TaskFinished += r => Dispatcher.UIThread.Post(() => OnTaskFinished(r));
+        // Web searches and web routines run in FlowDesk's hidden browser, beside any task: they are listed here too.
+        _runtime.WebRunStarted += r => Dispatcher.UIThread.Post(() => OnWebRunStarted(r));
+        _runtime.WebRunProgressed += p => Dispatcher.UIThread.Post(() => OnWebRunProgress(p));
+        _runtime.WebRunFinished += r => Dispatcher.UIThread.Post(() => OnWebRunFinished(r));
     }
 
     /// <summary>Raised when a task starts, so the window can get out of the way of the app being driven.</summary>
@@ -62,7 +66,19 @@ public partial class MainWindowViewModel : ViewModelBase
     // Current task
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(StopCommand))]
+    [NotifyPropertyChangedFor(nameof(IsWorking))]
     private bool _isBusy;
+
+    /// <summary>The web searches and web routines running now.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StopCommand))]
+    [NotifyPropertyChangedFor(nameof(IsWorking))]
+    private int _webRunCount;
+
+    private readonly Dictionary<string, WebRunStarted> _webRuns = [];
+
+    /// <summary>A desktop task, a web search or a web routine is running.</summary>
+    public bool IsWorking => IsBusy || WebRunCount > 0;
     [ObservableProperty] private string _currentTaskTitle = "Waiting for work";
     [ObservableProperty] private string _currentTaskDetail = "Tasks from the chat will appear here.";
     [ObservableProperty] private string? _lastResult;
@@ -90,14 +106,18 @@ public partial class MainWindowViewModel : ViewModelBase
 
     public string Version => $"v{AgentInfo.Version.Split('+')[0]}";
 
-    public string StatusLine => IsBusy ? $"FlowDesk: working on a task ({ConnectionText})" : $"FlowDesk: {ConnectionText}";
+    public string StatusLine => IsBusy ? $"FlowDesk: working on a task ({ConnectionText})"
+        : WebRunCount > 0 ? $"FlowDesk: {WebRunsTitle()} ({ConnectionText})"
+        : $"FlowDesk: {ConnectionText}";
 
-    [RelayCommand(CanExecute = nameof(IsBusy))]
+    /// <summary>Stops the desktop task and every web search and web routine running now.</summary>
+    [RelayCommand(CanExecute = nameof(IsWorking))]
     private void Stop()
     {
         _log.LogInformation("Stop requested from the window");
         _runtime.CancelCurrentTask();
-        AddActivity("Info", "Stop requested.");
+        var web = _runtime.StopWebRuns();
+        AddActivity("Info", web == 0 ? "Stop requested." : $"Stop requested (and for {web} web run(s)).");
     }
 
     [RelayCommand]
@@ -121,9 +141,9 @@ public partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
-        if (_runtime.IsBusy)
+        if (_runtime.IsBusy || _runtime.ActiveWebRuns > 0)
         {
-            SettingsMessage = "Wait for the current task to finish, or stop it, before changing settings.";
+            SettingsMessage = "Wait for the current task or web run to finish, or stop it, before changing settings.";
             return;
         }
 
@@ -233,7 +253,7 @@ public partial class MainWindowViewModel : ViewModelBase
         ManagedApplications = settings.OnlyListedApplications
             ? $"Applications: only {(names.Count == 0 ? "the listed ones (none listed)" : string.Join(", ", names))}"
             : names.Count == 0 ? "Applications: the installed ones" : $"Applications: the installed ones, and {string.Join(", ", names)}";
-        ManagedRecording = $"Recording each task: {(settings.RecordSessions ? "on" : "off")} · Detailed logging: {(settings.DetailedLogging ? "on" : "off")}";
+        ManagedRecording = $"Recording each task and web run: {(settings.RecordSessions ? "on" : "off")} · Detailed logging: {(settings.DetailedLogging ? "on" : "off")}";
         ManagedOverlay = !OperatingSystem.IsWindows() ? "" :
             settings.ShowOverlay ? $"Screen frame: {settings.OverlayColor.ToString().ToLowerInvariant()}" : "Screen frame: off";
         ManagedStart = $"Starts at sign-in: {(settings.StartWithWindows ? "yes" : "no")}";
@@ -262,7 +282,8 @@ public partial class MainWindowViewModel : ViewModelBase
                 : $"Received this computer's settings from the server. {next.SettingsProblem}");
             if (next.SettingsProblem is not null) _log.LogWarning("Settings from the server: {Problem}", next.SettingsProblem);
             if (!restart) return;
-            if (_runtime.IsBusy) { _restartWhenIdle = true; return; }
+            // Connecting again would end what is running: wait for the task and the web runs to finish.
+            if (_runtime.IsBusy || _runtime.ActiveWebRuns > 0 || _webRuns.Count > 0) { _restartWhenIdle = true; return; }
             await _runtime.ApplyAsync(next);
         }
         catch (Exception ex)
@@ -306,7 +327,85 @@ public partial class MainWindowViewModel : ViewModelBase
         CurrentTaskDetail = "Tasks from the chat will appear here.";
         LastResult = $"{Describe(result.Outcome)}: {result.Summary}";
         AddActivity("Result", $"{result.Outcome} after {result.StepsTaken} steps in {result.Duration:mm\\:ss}. {result.Summary}");
+        if (_webRuns.Count > 0) ShowWebRuns(null);
         RaiseStatus();
+        RestartIfIdle();
+    }
+
+    private void OnWebRunStarted(WebRunStarted run)
+    {
+        _webRuns[run.RunId] = run;
+        WebRunCount = _webRuns.Count;
+        AddActivity(KindName(run.Kind), $"[{run.ShortId}] Started: {run.Request}");
+        if (!IsBusy)
+        {
+            LastResult = null;
+            ShowWebRuns(null);
+        }
+        RaiseStatus();
+    }
+
+    private void OnWebRunProgress(WebRunProgress line)
+    {
+        AddActivity(KindName(line.Kind), $"[{line.ShortId}] {line.Text}");
+        if (!IsBusy && _webRuns.ContainsKey(line.RunId)) ShowWebRuns(line.Text);
+    }
+
+    private void OnWebRunFinished(WebRunFinished run)
+    {
+        _webRuns.Remove(run.RunId);
+        WebRunCount = _webRuns.Count;
+        AddActivity(KindName(run.Kind), $"[{run.ShortId}] {run.Summary}");
+        if (!IsBusy)
+        {
+            LastResult = $"{KindName(run.Kind)} {DescribeWeb(run.Outcome)}: {run.Summary}";
+            if (_webRuns.Count > 0) ShowWebRuns(null);
+            else
+            {
+                CurrentTaskTitle = "Waiting for work";
+                CurrentTaskDetail = "Tasks from the chat will appear here.";
+            }
+        }
+        RaiseStatus();
+        RestartIfIdle();
+    }
+
+    /// <summary>The NOW card while only web runs are going on: what runs, and the latest line of what it does.</summary>
+    private void ShowWebRuns(string? latest)
+    {
+        CurrentTaskTitle = WebRunsTitle();
+        var newest = _webRuns.Values.OrderByDescending(r => r.Started).FirstOrDefault();
+        CurrentTaskDetail = Abbreviate(latest ?? newest?.Request ?? "", 240);
+    }
+
+    private string WebRunsTitle()
+    {
+        var searches = _webRuns.Values.Count(r => r.Kind == WebRunKind.Search);
+        var routines = _webRuns.Count - searches;
+        return (searches, routines) switch
+        {
+            (0, 1) => "Running a web routine",
+            (1, 0) => "Searching the web",
+            (0, _) => $"Running {routines} web routines",
+            (_, 0) => $"Running {searches} web searches",
+            _ => $"Running {routines} web routine(s) and {searches} web search(es)",
+        };
+    }
+
+    private static string KindName(WebRunKind kind) => kind == WebRunKind.Search ? "Web search" : "Web routine";
+
+    private static string DescribeWeb(string outcome) => outcome switch
+    {
+        "Succeeded" => "done",
+        "Cancelled" => "stopped",
+        "NothingFound" => "found nothing",
+        _ => "failed",
+    };
+
+    /// <summary>Settings from the server that came while something ran: use them once nothing does.</summary>
+    private void RestartIfIdle()
+    {
+        if (IsBusy || _webRuns.Count > 0) return;
         if (_restartWhenIdle)
         {
             // Settings from the server that came during the task: use them now it is over.

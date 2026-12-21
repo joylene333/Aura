@@ -71,7 +71,7 @@ public sealed partial class WebRoutineRunner
                 : await _player.RunAsync(request, deadline.Token, progress);
             if (result.Outcome == WebRoutineOutcome.Cancelled && !cancellationToken.IsCancellationRequested)
                 result = Copy(result, WebRoutineOutcome.Failed, $"The routine took longer than {limit.TotalMinutes:0} minutes and was stopped. " + result.Message);
-            _log.LogInformation("Web routine finished: {Outcome} in {Seconds:0}s", result.Outcome, result.Duration.TotalSeconds);
+            _log.LogDebug("Web routine finished: {Outcome} in {Seconds:0}s", result.Outcome, result.Duration.TotalSeconds);
             return result;
         }
         finally
@@ -91,7 +91,7 @@ public sealed partial class WebRoutineRunner
         var text = request.Prompt!.Trim();
         if (request.Routine is { } known)
         {
-            progress?.Invoke("FlowDesk has done this request before: it runs the steps it learned then, without the model.");
+            Say(progress, "FlowDesk has done this request before: it runs the steps it learned then, without the model.");
             return await ReplayAsync(request, text, known, new Dictionary<string, string>(request.Inputs ?? new Dictionary<string, string>(),
                 StringComparer.OrdinalIgnoreCase), 0, cancellationToken, progress);
         }
@@ -103,15 +103,15 @@ public sealed partial class WebRoutineRunner
         var candidates = request.Candidates ?? [];
         if (candidates.Count == 0 || request.Llm is null)
         {
-            progress?.Invoke("FlowDesk has not done this request before: it does it with the model this time, and keeps the steps so the next time runs without the model.");
+            Say(progress, "FlowDesk has not done this request before: it does it with the model this time, and keeps the steps so the next time runs without the model.");
             return await _learner.LearnAsync(learn, cancellationToken, progress);
         }
 
-        progress?.Invoke($"Checking the saved routines ({candidates.Count}) for this request…");
+        Say(progress, $"Checking the saved routines ({candidates.Count}) for this request…");
         var (match, inputs, calls) = await MatchAsync(text, candidates, request.Llm, cancellationToken, progress);
         if (match is null)
         {
-            progress?.Invoke("No saved routine does this yet: FlowDesk does it with the model, and keeps the steps for next time.");
+            Say(progress, "No saved routine does this yet: FlowDesk does it with the model, and keeps the steps for next time.");
             var learned = await _learner.LearnAsync(learn, cancellationToken, progress);
             return Copy(learned, modelCalls: learned.ModelCalls + calls);
         }
@@ -135,7 +135,7 @@ public sealed partial class WebRoutineRunner
             used[input.Name] = value;
         }
         var given = said.Count == 0 ? "" : " with " + string.Join(", ", said);
-        progress?.Invoke($"Using the steps of \"{routine.Name}\"{given}: they run without the model.");
+        Say(progress, $"Using the steps of \"{routine.Name}\"{given}: they run without the model.");
         var replay = await _player.RunAsync(new WebRoutineRequest
         {
             RunId = request.RunId, Routine = routine, Inputs = inputs, Folder = request.Folder,
@@ -144,7 +144,7 @@ public sealed partial class WebRoutineRunner
             return Copy(replay, modelCalls: calls, used: routine.Name, usedInputs: used);
 
         // The site may have changed: do it with the model, and the steps that work become the routine's new version.
-        progress?.Invoke($"The learned steps did not work this time ({replay.Message}) FlowDesk does it again with the model.");
+        Say(progress, $"The learned steps did not work this time ({replay.Message}) FlowDesk does it again with the model.");
         var again = await _learner.LearnAsync(new WebRoutineRequest
         {
             RunId = request.RunId, Learn = text, Name = routine.Name, Llm = request.Llm, Folder = request.Folder,
@@ -158,6 +158,15 @@ public sealed partial class WebRoutineRunner
             ModelCalls = calls + again.ModelCalls, Duration = DateTime.UtcNow - started,
             Message = $"The learned steps of \"{routine.Name}\" did not work this time ({replay.Message}), so FlowDesk did it again with the model. {again.Message}",
         };
+    }
+
+    /// <summary>A line of the runner's own (what kind of run this is, waiting for the model): to the log and to the run's progress.
+    /// The learner and the player log their steps themselves.</summary>
+    private void Say(Action<string>? progress, string line)
+    {
+        // Written as the player writes its steps; the task's values are still masked by the log (LogData).
+        _log.LogInformation("{Line}", line);
+        progress?.Invoke(line);
     }
 
     /// <summary>Which candidate the request is, and its inputs; one model call. Null when none fits or the call fails.</summary>
@@ -177,10 +186,12 @@ public sealed partial class WebRoutineRunner
                 Description = "Matches a request to a saved web routine.",
                 ChatOptions = new ChatOptions { Instructions = MatchInstructions, MaxOutputTokens = llm.MaxOutputTokens ?? 1_000 },
             });
+            var asked = System.Diagnostics.Stopwatch.StartNew();
             var response = await ModelWait.RunAsync(agent, [new ChatMessage(ChatRole.User, $"The saved routines:\n\n{list}\n\nThe request:\n{request}")],
-                _options.ModelWaitNotice, progress, cancellationToken);
+                _options.ModelWaitNotice, line => Say(progress, line), cancellationToken);
             var (routine, inputs) = ParseMatch(response.Text, candidates);
-            _log.LogInformation("The request matches the saved routine: {Routine}", routine?.Name ?? "none");
+            _log.LogInformation("The request matches the saved routine: {Routine} (the model answered in {Seconds:0.0}s)", routine?.Name ?? "none",
+                asked.Elapsed.TotalSeconds);
             return (routine, inputs, 1);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is not OutOfMemoryException)

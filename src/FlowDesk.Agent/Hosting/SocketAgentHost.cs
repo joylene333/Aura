@@ -71,12 +71,15 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
 
     private readonly WebSearcher? _searcher;
     private readonly WebRoutineRunner? _routines;
+    private readonly IWebRunRecorder? _webRecorder;
 
     /// <param name="searcher">Answers web searches the server sends, beside any task; null when this FlowDesk does not search.</param>
     /// <param name="routines">Runs and learns web routines the server sends, beside any task; null when this FlowDesk does not.</param>
+    /// <param name="webRecorder">Records each web search and web routine (when recording is on); null when off.</param>
     public SocketAgentHost(SocketAgentHostOptions options, ComputerUseAgent agent, IApplicationLauncher launcher, ILogger<SocketAgentHost>? logger = null,
-        WebSearcher? searcher = null, WebRoutineRunner? routines = null)
+        WebSearcher? searcher = null, WebRoutineRunner? routines = null, IWebRunRecorder? webRecorder = null)
     {
+        _webRecorder = webRecorder;
         _searcher = searcher;
         _routines = routines;
         _options = options;
@@ -95,6 +98,12 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
     public event Action<RunningTask>? TaskStarted;
     public event Action<TaskProgress>? ProgressReported;
     public event Action<TaskResult>? TaskFinished;
+
+    /// <summary>Raised when a web search or web routine starts, with each line of what it does, and when it ends. Raised on
+    /// the run's own thread: handlers must not wait for this host.</summary>
+    public event Action<WebRunStarted>? WebRunStarted;
+    public event Action<WebRunProgress>? WebRunProgressed;
+    public event Action<WebRunFinished>? WebRunFinished;
 
     /// <summary>Raised when the agent asks the chat something, and with null when it has its answer.</summary>
     public event Action<UserInputRequest?>? WaitingForUser;
@@ -470,72 +479,207 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
         }
     }
 
-    private async Task RunSearchAsync(WebSearchRequest request)
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _searchRuns = new();
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _routineRuns = new();
+    private readonly ConcurrentDictionary<string, bool> _stoppedHere = new();
+
+    /// <summary>How many web searches and web routines are running now.</summary>
+    public int ActiveWebRuns => _searchRuns.Count + _routineRuns.Count;
+
+    /// <summary>
+    /// Stops every web search and web routine running now (FlowDesk's Stop button). Each ends as stopped, and the
+    /// server gets its result as usual.
+    /// </summary>
+    public int StopWebRuns()
     {
-        WebSearchResult result;
-        if (_searcher is null)
+        var stopped = 0;
+        foreach (var (id, run) in _searchRuns.Concat(_routineRuns))
         {
-            result = new WebSearchResult
-            {
-                SearchId = request.SearchId, Outcome = WebSearchOutcome.Failed,
-                Answer = "Web search is not available in FlowDesk on this computer.",
-            };
+            _stoppedHere[id] = true;
+            try { run.Cancel(); stopped++; }
+            catch (ObjectDisposedException) { /* it has just ended */ }
         }
-        else
-        {
-            try
-            {
-                result = await _searcher.SearchAsync(request, _lifetime.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                return; // FlowDesk is closing
-            }
-        }
-        Enqueue(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.SearchResult, SearchResult = result });
+        if (stopped > 0) _logger.LogInformation("Stopping {Count} web run(s): Stop was pressed in FlowDesk", stopped);
+        return stopped;
     }
 
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> _routineRuns = new();
+    private async Task RunSearchAsync(WebSearchRequest request)
+    {
+        var id = request.SearchId;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        if (!_searchRuns.TryAdd(id, stop))
+        {
+            _logger.LogDebug("Ignoring a repeated start for web search {RunId}, which is already running", id);
+            return;
+        }
+        using var scope = _logger.BeginScope("web search {Run}", WebRunText.ShortId(id));
+        using var recording = StartRecording(WebRunKind.Search, id, new
+        {
+            request.SearchId, request.Query, request.MaxPages,
+            Model = request.Llm is { } llm ? new { llm.Provider, llm.Model, llm.Endpoint } : null, // never the key
+        });
+        var started = DateTimeOffset.Now;
+        WebSearchResult result;
+        WebRunFinished? finished = null;
+        try
+        {
+            Started(new WebRunStarted(id, WebRunKind.Search, WebRunText.OneLine(request.Query, 300), started));
+            if (_searcher is null)
+            {
+                result = new WebSearchResult
+                {
+                    SearchId = id, Outcome = WebSearchOutcome.Failed, Answer = "Web search is not available in FlowDesk on this computer.",
+                };
+            }
+            else
+            {
+                try
+                {
+                    result = await _searcher.SearchAsync(request, stop.Token, line => Line(WebRunKind.Search, id, line, recording));
+                }
+                catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+                {
+                    return; // FlowDesk is closing
+                }
+                catch (OperationCanceledException)
+                {
+                    result = new WebSearchResult
+                    {
+                        SearchId = id, Outcome = WebSearchOutcome.Failed, Answer = "The search was stopped on the computer.",
+                        Duration = DateTimeOffset.Now - started,
+                    };
+                }
+            }
+            var summary = WebRunSummary.Search(result);
+            _logger.LogInformation("Web search ended: {Outcome} in {Seconds:0.0}s; {Summary}", result.Outcome,
+                result.Duration.TotalSeconds, summary);
+            recording.Finish(result.Outcome.ToString(), summary, result);
+            finished = new WebRunFinished(id, WebRunKind.Search, result.Outcome.ToString(), summary, result.Duration);
+        }
+        finally
+        {
+            _searchRuns.TryRemove(id, out _);
+            _stoppedHere.TryRemove(id, out _);
+            if (finished is null) Ended(id, WebRunKind.Search, started);
+        }
+        // The server gets the result before the window shows it, so nothing waiting on the window can lose it.
+        Enqueue(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.SearchResult, SearchResult = result });
+        Finished(finished!);
+    }
 
     private async Task RunRoutineAsync(WebRoutineRequest request)
     {
-        WebRoutineResult result;
+        var id = request.RunId;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        _routineRuns[request.RunId] = stop;
-        if (_routines is null)
+        if (!_routineRuns.TryAdd(id, stop))
         {
-            result = new WebRoutineResult
-            {
-                RunId = request.RunId, Outcome = WebRoutineOutcome.Failed, Message = "Web routines are not available in FlowDesk on this computer.",
-            };
+            _logger.LogDebug("Ignoring a repeated start for web routine {RunId}, which is already running", id);
+            return;
         }
-        else
+        using var scope = _logger.BeginScope("web routine {Run}", WebRunText.ShortId(id));
+        var asked = WebRunText.OneLine(request.Prompt ?? request.Learn ?? request.Routine?.Name ?? request.Name, 300);
+        var mode = !string.IsNullOrWhiteSpace(request.Prompt)
+            ? request.Routine is null ? "first time: done with the model, and the steps are kept" : "done before: the learned steps run without the model"
+            : !string.IsNullOrWhiteSpace(request.Learn) ? "learning a routine with the model" : "running a saved routine";
+        using var recording = StartRecording(WebRunKind.Routine, id, new
         {
-            try
+            request.RunId, request.Prompt, request.Learn, request.Name, request.Folder, request.Inputs, Mode = mode,
+            Routine = request.Routine, // the learned steps the server sent, if any
+            Model = request.Llm is { } llm ? new { llm.Provider, llm.Model, llm.Endpoint } : null, // never the key
+        });
+        // The routine's own tab takes a picture for the recording after each step (see WebPage).
+        WebRunRecording.Current = recording is NullWebRunRecording ? null : recording;
+        var started = DateTimeOffset.Now;
+        WebRoutineResult result;
+        WebRunFinished? finished = null;
+        try
+        {
+            _logger.LogInformation("Web routine started ({Mode}), saving into {Folder}: {Request}", mode,
+                _routines?.Options.DownloadFolder ?? "(none)", Sensitive.Text(asked));
+            Started(new WebRunStarted(id, WebRunKind.Routine, asked, started));
+            if (_routines is null)
             {
-                result = await _routines.RunAsync(request, stop.Token, line => Enqueue(new SocketMessage
+                result = new WebRoutineResult
                 {
-                    Type = AgentSocketProtocol.MessageTypes.RoutineProgress,
-                    RoutineProgress = new WebRoutineProgress { RunId = request.RunId, Text = line.Length > 1000 ? line[..1000] + "…" : line },
-                }));
+                    RunId = id, Outcome = WebRoutineOutcome.Failed, Message = "Web routines are not available in FlowDesk on this computer.",
+                };
             }
-            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+            else
             {
-                _routineRuns.TryRemove(request.RunId, out _);
-                return; // FlowDesk is closing
+                try
+                {
+                    result = await _routines.RunAsync(request, stop.Token, line =>
+                    {
+                        Line(WebRunKind.Routine, id, line, recording);
+                        Enqueue(new SocketMessage
+                        {
+                            Type = AgentSocketProtocol.MessageTypes.RoutineProgress,
+                            RoutineProgress = new WebRoutineProgress { RunId = id, Text = line.Length > 1000 ? line[..1000] + "…" : line },
+                        });
+                    });
+                }
+                catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+                {
+                    return; // FlowDesk is closing
+                }
+                catch (OperationCanceledException)
+                {
+                    result = new WebRoutineResult { RunId = id, Outcome = WebRoutineOutcome.Cancelled, Message = "The routine was stopped." };
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Web routine {RunId} failed", id);
+                    result = new WebRoutineResult { RunId = id, Outcome = WebRoutineOutcome.Failed, Message = $"The routine failed: {ex.Message}" };
+                }
             }
-            catch (OperationCanceledException)
-            {
-                result = new WebRoutineResult { RunId = request.RunId, Outcome = WebRoutineOutcome.Cancelled, Message = "The routine was stopped." };
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Web routine {RunId} failed", request.RunId);
-                result = new WebRoutineResult { RunId = request.RunId, Outcome = WebRoutineOutcome.Failed, Message = $"The routine failed: {ex.Message}" };
-            }
+            if (result.Outcome == WebRoutineOutcome.Cancelled && _stoppedHere.ContainsKey(id))
+                result = WebRunSummary.With(result, "Stopped with Stop in FlowDesk on the computer. " + result.Message);
+            var duration = result.Duration > TimeSpan.Zero ? result.Duration : DateTimeOffset.Now - started;
+            var summary = WebRunSummary.Routine(result, duration);
+            _logger.LogInformation("Web routine ended: {Outcome} in {Seconds:0}s, {Calls} model call(s), {Files} file(s){Folder}; {Message}",
+                result.Outcome, duration.TotalSeconds, result.ModelCalls, result.Files.Count,
+                result.Folder is { Length: > 0 } folder ? $" in {folder}" : "", Sensitive.Text(result.Message));
+            recording.Finish(result.Outcome.ToString(), summary, result);
+            finished = new WebRunFinished(id, WebRunKind.Routine, result.Outcome.ToString(), summary, duration);
         }
-        _routineRuns.TryRemove(request.RunId, out _);
+        finally
+        {
+            WebRunRecording.Current = null;
+            _routineRuns.TryRemove(id, out _);
+            _stoppedHere.TryRemove(id, out _);
+            if (finished is null) Ended(id, WebRunKind.Routine, started);
+        }
         Enqueue(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.RoutineResult, RoutineResult = result });
+        Finished(finished!);
+    }
+
+    private IWebRunRecording StartRecording(WebRunKind kind, string id, object request)
+    {
+        try { return _webRecorder?.Start(kind, id, request) ?? NullWebRunRecording.Instance; }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not start recording the web run");
+            return NullWebRunRecording.Instance;
+        }
+    }
+
+    /// <summary>A line of a web run, to the window and the recording (the parts that do the work log it themselves).</summary>
+    private void Line(WebRunKind kind, string id, string line, IWebRunRecording recording)
+    {
+        recording.Line(line);
+        Guard.Raise(WebRunProgressed, new WebRunProgress(id, kind, WebRunText.OneLine(line, 1000)), _logger, "Showing the web run's progress");
+    }
+
+    private void Started(WebRunStarted run) => Guard.Raise(WebRunStarted, run, _logger, "Showing that the web run started");
+
+    private void Finished(WebRunFinished run) => Guard.Raise(WebRunFinished, run, _logger, "Showing the web run's result");
+
+    /// <summary>A run that ended without a result (FlowDesk closing or connecting again): the window must not show it as running.</summary>
+    private void Ended(string id, WebRunKind kind, DateTimeOffset started)
+    {
+        _logger.LogInformation("Web {Kind} ended without a result: FlowDesk stopped its connection to the server", WebRunText.Name(kind));
+        Finished(new WebRunFinished(id, kind, "Cancelled", "Ended: FlowDesk stopped its connection to the server (it was closing, or connecting again).",
+            DateTimeOffset.Now - started));
     }
 
     private void SendStatus() => Enqueue(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.Status, Status = BuildStatus() });

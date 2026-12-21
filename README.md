@@ -58,7 +58,8 @@ person would, using a computer-use agent built on
   in that application's windows and its dialogs. Not the taskbar, a browser or a terminal. Command shells
   and system tools are never opened by name.
 * **Optional task recordings.** Turn on recordings to keep each task's screenshots and steps on the PC
-  for 7 days, for audits and troubleshooting.
+  for 7 days, for audits and troubleshooting. Web searches and web routines are recorded too, with a picture of the
+  routine's page after each step.
 * **You stay in control.** Move the mouse and FlowDesk stops at once. There's also a Stop button, and
   replying `stop` in the chat stops FlowDesk too, within a fraction of a second, even halfway through typing.
 * **You can see when FlowDesk is in charge.** While a task runs, a green (or blue) frame goes around the screen
@@ -477,9 +478,20 @@ What is left out:
 
 Recordings are off by default. Turn on **Record each task's screenshots and steps on the computer** (admin page,
 **Computers → Settings**, for all computers or one) and each task gets a folder under `%LocalAppData%\FlowDesk\recordings` with the task (never the API key), a
-line per step, the screenshot the model saw at each step, and the result. **Open recordings folder** takes
-you there. Recordings older than 7 days are deleted. They show customer data as the screen did and never
-leave the PC.
+line per step, the screenshot the model saw at each step, and the result. Web searches and web routines are recorded
+too, in folders named `…-web-search-…` and `…-web-routine-…`: the request (never the API key), a line per step, a
+picture of the routine's page in FlowDesk's hidden browser after each step, and the result. **Open recordings
+folder** takes you there. Recordings older than 7 days are deleted. They show customer data as the screen and the
+pages did and never leave the PC.
+
+## Watching web searches and web routines
+
+Web searches and web routines run in FlowDesk's hidden browser, beside any desktop task. FlowDesk's **Activity** tab
+lists them as they run, each line marked with the run's short id (`[3f9a1c2b]`): when it started and what was asked,
+each step, "Still waiting for the model (N min)…" while a slow model thinks, and a closing summary with the outcome,
+the time, how it was done (with the model, or the learned steps without it), the model calls, and the files and
+their folder. **Stop** in the window or the tray menu stops them too. In the log, every line of a run carries
+`(web routine 3f9a1c2b)` or `(web search …)`, including how long each model call took.
 
 ## Building and testing
 

@@ -99,7 +99,8 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
         catch (OperationCanceledException) { }
     }
 
-    public async Task<WebSearchResult> SearchAsync(WebSearchRequest request, CancellationToken cancellationToken)
+    /// <param name="progress">Called with each line of what the search does, while it runs (shown in FlowDesk's window).</param>
+    public async Task<WebSearchResult> SearchAsync(WebSearchRequest request, CancellationToken cancellationToken, Action<string>? progress = null)
     {
         var timer = Stopwatch.StartNew();
         var query = request.Query?.Trim() ?? "";
@@ -112,6 +113,7 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
         if (_options.CacheFor > TimeSpan.Zero && _cache.TryGetValue(key, out var cached) && DateTimeOffset.UtcNow - cached.At < _options.CacheFor)
         {
             _log.LogInformation("Web search answered from recent searches: {Query}", Sensitive.Data(query));
+            progress?.Invoke("Answered from the same search done a moment ago.");
             return new WebSearchResult
             {
                 SearchId = request.SearchId, Outcome = cached.Result.Outcome, Answer = cached.Result.Answer, Sources = cached.Result.Sources,
@@ -125,7 +127,7 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(_options.SearchTimeout);
             using var secret = LogSecrets.Register(request.Llm?.ApiKey);
-            var result = await RunAsync(request, query, pages, timer, deadline.Token, cancellationToken);
+            var result = await RunAsync(request, query, pages, timer, deadline.Token, cancellationToken, progress);
             if (result.Outcome == WebSearchOutcome.Succeeded && _options.CacheFor > TimeSpan.Zero)
             {
                 if (_cache.Count >= MaxCacheEntries)
@@ -151,9 +153,10 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
     }
 
     private async Task<WebSearchResult> RunAsync(WebSearchRequest request, string query, int pages, Stopwatch timer,
-        CancellationToken deadline, CancellationToken cancellationToken)
+        CancellationToken deadline, CancellationToken cancellationToken, Action<string>? progress)
     {
         _log.LogInformation("Web search: {Query}", Sensitive.Data(query));
+        progress?.Invoke("Starting the hidden browser…");
         var phase = Stopwatch.StartNew();
         await browser.WarmUpAsync(deadline);
         var browserTime = phase.Elapsed;
@@ -170,16 +173,19 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
         List<Found> found = [];
         foreach (var engine in engines)
         {
+            progress?.Invoke($"Searching with {engine.Name}…");
             var results = await SearchEngineAsync(engine, query, deadline);
             if (results is null)
             {
                 notes.Add($"{engine.Name} could not be reached");
+                progress?.Invoke(notes[^1] + ".");
                 continue;
             }
             if (results.Blocked)
             {
                 _memory.Rest(engine.Name, _options.EngineRest);
                 notes.Add($"{engine.Name} asked to prove FlowDesk is a person, also when it tried again");
+                progress?.Invoke(notes[^1] + ".");
                 continue;
             }
             _memory.Worked(engine.Name);
@@ -187,6 +193,7 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
             if (usable.Count == 0)
             {
                 notes.Add($"{engine.Name} found nothing");
+                progress?.Invoke(notes[^1] + ".");
                 continue;
             }
             used = engine;
@@ -206,6 +213,7 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
         // The top pages, read at the same time; a page that fails, is blocked or is not read in time keeps its snippet.
         phase.Restart();
         var top = found.Take(pages).ToList();
+        progress?.Invoke($"{used.Name} found {found.Count} results: reading the top {top.Count} page(s)…");
         var texts = await ReadPagesAsync(top, deadline);
         var readingTime = phase.Elapsed;
         var sources = found.Take(Math.Max(pages, 5)).Select((f, i) => new WebSource
@@ -224,6 +232,8 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
         _log.LogInformation("Web search via {Engine}: {Results} results, read {Read} of {Pages} pages, {Passages} passages, {Seconds:0.0}s so far",
             used.Name, found.Count, sources.Count(s => s.Read), top.Count, passages.Count, timer.Elapsed.TotalSeconds);
 
+        progress?.Invoke($"Read {sources.Count(s => s.Read)} of {top.Count} page(s). " +
+                         (request.Llm is null ? "Listing the results (no model is set)." : "Writing the answer with the model…"));
         phase.Restart();
         var written = request.Llm is { } llm ? await WriteAnswerAsync(llm, query, sources, passages, cancellationToken) : null;
         var answer = written ?? Listing(query, sources);

@@ -882,6 +882,32 @@ The level is Information normally and Debug with detailed logging (step timings,
 protocol message types). Message text is written on one line; continuation lines are indented and
 control characters dropped, so nothing in a message can pass for a line of its own.
 
+Long names made of words, such as file names (`Annual_Report_2024_Final_v2.pdf`), are not taken for keys: a run of
+32+ letters and digits is kept when it splits on `_` or `-` into words (lower case, capitals or Capitalised),
+numbers and short codes, with two words at least. Random keys, and licence-key shapes made of codes only, are still
+masked.
+
+### Web searches and web routines in the log
+
+Web searches and web routines run beside any desktop task, several at a time, so every line of a run carries its
+run (a log scope, like a task's): the host's, the runner's, the learner's, the player's and the page's lines alike.
+A web routine writes where it starts (what kind of run: done before, first time, learning), each step it does (the
+learner's `Learning: …` lines, the player's `Routine …, step …` lines), each model call and how long it took,
+"Still waiting for the model (N min)…" while it waits, and one closing line with the outcome, time, model calls,
+files and folder:
+
+```
+… [INF] SocketAgentHost (web routine 3f9a1c2b): Web routine started (first time: done with the model, and the steps are kept), saving into /home/u/Downloads/FlowDesk: Open https://example.com/documents, choose …
+… [INF] WebRoutineRunner (web routine 3f9a1c2b): FlowDesk has not done this request before: it does it with the model this time, …
+… [INF] WebRoutineRunner (web routine 3f9a1c2b): Learning: Opened https://example.com/documents.
+… [INF] WebRoutineRunner (web routine 3f9a1c2b): Model call 2 answered in 41.3s (55s into learning)
+… [INF] WebRoutineRunner (web routine 3f9a1c2b): Learning: Collected 52 link(s) to pdf files from 52 row(s) on 6 page(s) of the list. …
+… [INF] SocketAgentHost (web routine 3f9a1c2b): Web routine ended: Succeeded in 95s, 5 model call(s), 52 file(s) in /home/u/Downloads/FlowDesk/…; Learned …
+```
+
+A web search's lines carry `(web search …)` the same way. The request and the lines are logged as model prose
+(`Sensitive.Text`): quoted values, emails and long numbers are masked unless detailed logging is on.
+
 ## Task recordings
 
 With **Record each task's screenshots and steps on the computer** (admin page, Computers → Settings; off by default),
@@ -899,6 +925,33 @@ Folders older than 7 days are deleted when the next task starts. Secrets are mas
 Recordings show customer data exactly as the screen did, which is the point of an audit trail, so they
 stay on the PC in the user's own profile. If the disk fills up, recording stops with a warning in the log
 and the task carries on. The recordings are separate from the log, which redacts customer data by default.
+
+With recording on, web searches and web routines are recorded too (`FileWebRunRecorder`), in the same folder, named
+by start time, kind and run (`20261221-101500-web-routine-3f9a1c2b`):
+
+| File | Contains |
+|---|---|
+| `request.json` | The request, folder, inputs, the learned steps the server sent (if any), provider and model. Never the API key. |
+| `steps.jsonl` | One line per thing the run did (the lines the window and the server get), a line per picture, and the result |
+| `0001.jpg`, … | Web routines: a picture of the run's own tab in FlowDesk's hidden browser after each step, named by the step it follows (never the screen). The same picture twice is kept once; a picture that takes over 5 seconds is skipped, so it never holds up the run. A last picture is taken when the tab closes. |
+| `result.json` | The result the server got: outcome, message, files, links, the steps learned |
+
+The tab finds the recording through `WebRunRecording.Current`, which the host sets for the run it is doing (an
+`AsyncLocal`, so runs side by side each have their own). The same 7-day clean-up covers both kinds of folder.
+
+## Web runs in FlowDesk's window
+
+The host raises `WebRunStarted`, `WebRunProgressed` and `WebRunFinished` for each web search and web routine, besides
+sending the server what it always did. The window lists them in the Activity tab beside the task's steps, with the
+run's short id (`[3f9a1c2b]`) and a closing summary (outcome, time, how it was done, model calls, files and folder).
+While only web runs are going on, the NOW card says what runs ("Running a web routine") and its latest line; a
+desktop task keeps the card while it runs. The window is not hidden for a web run: it uses no screen.
+
+**Stop** (the window's button and the tray menu's) stops the desktop task and every web search and web routine
+running now (`SocketAgentHost.StopWebRuns`). A stopped routine reports *Cancelled* to the server, with "Stopped
+with Stop in FlowDesk on the computer"; a stopped search reports *Failed*, "The search was stopped on the computer".
+The server gets each result before the window shows it. Settings from the server that need a new connection wait
+until the task and the web runs are over, as they did for a task, so a new setting never cuts a run short.
 
 ## Running FlowDesk safely
 
