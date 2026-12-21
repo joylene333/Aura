@@ -704,12 +704,16 @@ computer's desktop tasks. In Langflow it is a second A2A Agent tool (`search_the
   browser was updated, does it start a second time with the new one.
 * **Engines** (`SearchEngines`): Bing, then DuckDuckGo's HTML page, then Wikipedia's own search. Each is a URL
   template filled with the escaped query, and a fixed script of FlowDesk's that reads the result list (titles, links,
-  snippets; ads left out). The model never writes a URL or a script: page text is data only.
+  snippets; ads left out). The model never writes a URL or a script: page text is data only. Bing is asked for the
+  computer's country (`cc=IN`, from `ComputerRegion`: Windows' "Country or region", the region in macOS' settings, or
+  the region of LANG on Linux), so that country's sites rank first even when a company proxy or VPN leaves from
+  another country; with none set (LANG=C), Bing decides.
 * **Captchas: try again, then move on.** Each script also says whether the page is a "prove you are a person" page
   (captcha frames, challenge forms, "unusual traffic" and similar wording). Then FlowDesk waits 3 seconds and tries
   the same engine once more, and if it is still turned away, uses the next engine. Searches to one engine are
   spaced at least 1.5 seconds apart, at most 2 run at once, and answers are kept for an hour (a repeated question is
-  answered at once, without searching), so a person's PC sends no more traffic than a person would. When every
+  answered at once, without searching; a question about now, with "today", "current", "latest", a price or a rate,
+  for 5 minutes only), so a person's PC sends no more traffic than a person would. When every
   engine turns it away, the answer says so plainly.
 * **Engine memory** (`EngineMemory`). An engine that turned FlowDesk away twice is tried last for an hour, so the
   next searches do not wait for the same captcha; as soon as it answers again it is back in its place. This is kept
@@ -718,15 +722,23 @@ computer's desktop tasks. In Langflow it is a second A2A Agent tool (`search_the
   (1,500 characters or more) is read at once; others get up to 2 seconds for their scripts. After 5 seconds the
   answer is written from the pages read so far, and a slower page keeps its snippet (if none is read by then, the
   first one to finish is waited for, up to 15 seconds). A page that cannot be read keeps its snippet too. `PageText` reads the main text (headings, paragraphs, lists, tables), leaving out
-  menus, headers, footers and forms. `Passages` cuts the pages into passages of about 700 characters and picks the 8
-  that share most words with the question (BM25-like, with a bonus for the whole phrase), at most 3 per page.
+  menus, headers, footers and forms. A table is read a row at a line, each value with its column's heading
+  ("Date: 13 Dec | 24K: 11,775 | 22K: 10,790"), so that a number keeps what it is; a layout table's own paragraphs
+  are read on their own. `Passages` cuts the pages into passages of about 700 characters and picks the 8
+  that share most words with the question (BM25-like, with a bonus for the whole phrase), at most 3 per page. The
+  top of each page read (the first of its first two passages that is about the question) is taken first: a page's
+  current value (today's rate, the latest result) is usually there, while its tables of earlier values repeat the
+  question's words more often.
   Numbers count, even one digit ("season 8", "Windows 11"): a passage without the question's number, on a page
   whose title does not have it either, counts for half. Close spellings count a little less than the same word (a
   plural, a doubled last letter as in "big" and "Bigg", a letter or two off in longer words as in "session" and
   "season"); short words and numbers must be the same. A page whose result title is about the question counts for
   more. FlowDesk's model writes the answer from those passages only, citing them as [1], [2].
   It is given today's date and told to answer exactly what was asked (season 7 is not season 8) and, when the pages
-  do not say, to say so rather than fill the gap from memory. The numbered sources with links are added by FlowDesk
+  do not say, to say so rather than fill the gap from memory. "Today", "now", "current" and "latest" ask for the
+  newest value the pages give: a value a page read now shows as today's counts, even without today's date written
+  on it, and an older one is given with its date as the latest the pages show. Each source is marked as the page,
+  read now, or only the engine's summary of it (which may be days old); for values that change, pages read now win. The numbered sources with links are added by FlowDesk
   itself, so they are always right. Without a model, or if the
   model fails, the answer is the list of results with their snippets. A search stops after 75 seconds.
 * **Where the time went.** Each result has `timing`: starting the browser, asking the engines, reading the pages,
