@@ -520,6 +520,7 @@ function routineResult(c, d, text, title) {
   if (d.usedRoutine || d.learnedRoutineName) {
     const meta = el('div', { class: 'meta' });
     if (d.learnedRoutineName) meta.append(el('span', { text: 'FlowDesk keeps the steps: the next request like this runs them without the model.' }));
+    else if (d.recognisedAs && d.outcome === 'succeeded') meta.append(el('span', { text: `Recognised as "${d.recognisedAs}", asked before in other words (one short model call): ran the steps learned then. These words now run without the model.` }));
     else meta.append(el('span', { text: d.outcome === 'succeeded' ? 'Ran the steps learned the first time, without the model.' : 'Tried the steps learned the first time.' }));
     c.body.append(meta);
   }
@@ -553,7 +554,7 @@ function webWork(text) {
     if (ev.kind === 'status-update') {
       const msg = ev.status && ev.status.message;
       if (['completed', 'failed', 'canceled'].includes(ev.status.state)) end(run.result || { outcome: 'failed' }, textOf(msg && msg.parts));
-      else if (msg) step(textOf(msg.parts), /^(Using the |No saved routine|FlowDesk does|FlowDesk has|Checking the saved|The saved routine|The learned steps|Still waiting for the model|\d+\. The list on the page)/.test(textOf(msg.parts)) ? 'note' : undefined);
+      else if (msg) step(textOf(msg.parts), /^(Using the |No saved routine|FlowDesk does|FlowDesk has|Checking the saved|Checking whether|The saved routine|The learned steps|Still waiting for the model|\d+\. The list on the page)/.test(textOf(msg.parts)) ? 'note' : undefined);
     }
   };
   stop.onclick = async () => {

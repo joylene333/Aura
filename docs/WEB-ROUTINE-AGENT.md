@@ -18,8 +18,12 @@ the files into a folder on that computer.
 - **If the site changed:** FlowDesk finds a list that moved by itself; otherwise it does the job again with the
   model, and the new steps replace the old ones.
 
-Because a request is known again **by its words**, send the same job in the same words each time, changing only the
-values. Other or more words make a new request, which is learned once too.
+- **The same job in other words:** when the words are new but FlowDesk has learned tasks on the same website, it asks
+  its model once (a short call) whether this is one of them. If it is, the learned steps run, and these words are
+  known from then on, with no model call. If not, the request is learned once too.
+
+A request in the same words, changing only the values, is known at once. Other words for the same job cost one short
+model call the first time.
 
 **Good fits:** repeatable jobs on public websites where only a value changes. For example: published documents,
 reports, statistics, notices or manuals, by category, year or keyword.
@@ -72,8 +76,8 @@ How to call run_web_routine:
   says all that, send it word for word. Otherwise write it in this form: "Open <web address>, select the <field> as
   <value>, click <button> and download the <file type> files." For example: "Open https://example.org/documents,
   select the category as Reports, click Search and download the PDF files."
-- Use the same words every time for the same job, changing only the values: FlowDesk recognises a job it has done
-  before by its words, and then does it without the model.
+- Prefer the same words every time for the same job, changing only the values: FlowDesk then knows a job it has
+  done before at once. Other words for the same job also work: FlowDesk recognises it with one short model call.
 - If the person did not give the web address or a value the job needs (which category, which year), ask them first.
   Never guess a web address or a value.
 - Send one request per job. For two categories, call the tool twice, one category each time.
@@ -106,6 +110,7 @@ Give the web address, the values and what to download, in one message:
 |---|---|
 | Open https://example.org/documents, select the category as Reports, click Search and download the PDF files. | Address, value, button and file type are all there. |
 | Open https://example.org/documents, select the category as Manuals, click Search and download the PDF files. | The same words with another value: the learned steps run, with no model call. |
+| Go to https://example.org/documents, pick Manuals as the category, search and get all the PDFs. | Other words for the same job: one short model call recognises it, then the learned steps run. |
 
 Requests that work badly:
 
@@ -113,7 +118,6 @@ Requests that work badly:
 |---|---|
 | Download the documents. | No web address, and no category. |
 | Get the Reports and Policies PDFs. | Two jobs in one request: send two requests. |
-| Go to https://example.org/documents, pick Manuals, search and fetch all the PDFs. | Works, but other words: it is learned again, with the model, instead of reusing the steps. |
 | Log in to the supplier portal and download my invoices. | Needs a login: use `run_on_flowdesk`. |
 | What does the latest policy say? | A question to answer: use `search_the_web`. |
 

@@ -112,10 +112,10 @@ public class WebRunActivityTests : IDisposable
             },
         });
         var line = await window.FirstLine.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.StartsWith("Checking the saved routines", line.Text);
+        Assert.StartsWith("Checking whether FlowDesk has done this before", line.Text);
         Assert.Equal(1, host.ActiveWebRuns);
         // The server still gets every line, as before.
-        Assert.StartsWith("Checking the saved routines", (await server.NextAsync(AgentSocketProtocol.MessageTypes.RoutineProgress)).RoutineProgress!.Text);
+        Assert.StartsWith("Checking whether FlowDesk has done this before", (await server.NextAsync(AgentSocketProtocol.MessageTypes.RoutineProgress)).RoutineProgress!.Text);
 
         Assert.Equal(1, host.StopWebRuns());
         var result = (await server.NextAsync(AgentSocketProtocol.MessageTypes.RoutineResult)).RoutineResult!;
@@ -127,7 +127,7 @@ public class WebRunActivityTests : IDisposable
         Assert.StartsWith("Cancelled in ", finished.Summary);
         Assert.Equal(0, host.ActiveWebRuns);
         Assert.Equal(
-            ["started Routine run-wind: Open https://example.com/ and download the PDF files", "line Routine run-wind: Checking the saved routines (1) for this request…"],
+            ["started Routine run-wind: Open https://example.com/ and download the PDF files", "line Routine run-wind: Checking whether FlowDesk has done this before, in other words (1 model call)…"],
             window.Seen.Take(2));
         Assert.Equal("finished Routine run-wind: Cancelled", window.Seen.Last());
         Assert.Equal(0, host.StopWebRuns()); // nothing left to stop
