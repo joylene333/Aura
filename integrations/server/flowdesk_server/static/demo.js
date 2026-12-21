@@ -493,8 +493,15 @@ function routineResult(c, d, text, title) {
   c.title(title);
   c.body.append(el('div', { class: 'summary', text: d.message || text }));
   const files = d.files || [];
+  const links = files.length ? [] : (d.links || []);
   const count = s => files.filter(f => f.status === s).length;
-  if (files.length || d.modelCalls !== undefined) {
+  if (links.length) {
+    // A list of results, with no files: how many links, then the links themselves.
+    c.body.append(el('div', { class: 'stats' },
+      el('div', { class: 'stat' }, el('b', { text: String(links.length) }), el('small', { text: 'links found' })),
+      el('div', { class: 'stat' }, el('b', { text: String(d.modelCalls ?? 0) }), el('small', { text: 'model calls' })),
+      el('div', { class: 'stat' }, el('b', { text: d.durationSeconds !== undefined ? seconds(d.durationSeconds * 1000) : '—' }), el('small', { text: 'on the computer' }))));
+  } else if (files.length || d.modelCalls !== undefined) {
     c.body.append(el('div', { class: 'stats' },
       el('div', { class: 'stat' }, el('b', { text: String(count('saved')) }), el('small', { text: 'files saved' })),
       el('div', { class: 'stat' }, el('b', { text: String(count('alreadyThere')) }), el('small', { text: 'already there' })),
@@ -511,6 +518,17 @@ function routineResult(c, d, text, title) {
         el('td', { text: f.error || (f.bytes ? `${Math.max(1, Math.round(f.bytes / 1024))} KB` : '') })));
     }
     c.body.append(el('div', { class: 'table-wrap', style: 'margin-top:10px' }, table));
+  }
+  if (links.length) {
+    const table = el('table', { class: 'files' });
+    for (const l of links.slice(0, 200)) {
+      const url = String(l.url || '');
+      // Only web addresses become links; anything else is shown as text.
+      const target = /^https?:\/\//i.test(url) ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', text: url }) : el('span', { text: url });
+      table.append(el('tr', {}, el('td', { text: l.title || '' }), el('td', {}, target)));
+    }
+    c.body.append(el('div', { class: 'table-wrap', style: 'margin-top:10px' }, table));
+    if (links.length > 200) c.body.append(el('div', { class: 'meta' }, el('span', { text: `…and ${links.length - 200} more, in the result's data and in links.csv.` })));
   }
   if ((d.log || []).length) {
     const ol = el('ol');

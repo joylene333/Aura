@@ -11,8 +11,8 @@ from starlette.testclient import TestClient
 
 from flowdesk_server import protocol as p
 from flowdesk_server import routines as routines_module
-from flowdesk_server.routines import (learned_for, match_request, parse_folder, parse_request, request_template, run_values,
-                                      validate_routine)
+from flowdesk_server.routines import (describe_step, learned_for, match_request, parse_folder, parse_request, request_template,
+                                      result_text, run_values, validate_routine)
 from flowdesk_server.server import app, get_device_store
 
 from fakes import FakeFlowDesk
@@ -194,6 +194,25 @@ def test_a_routine_is_data_from_a_fixed_set_of_steps():
     # An address may come from an input's default.
     assert validate_routine({**ROUTINE, "inputs": [{"name": "site", "default": "https://example.org"}],
                              "steps": [{"action": "open", "url": "{site}/list"}]})[1] is None
+
+
+def test_a_list_of_results_keeps_each_rows_main_link_and_the_answer_lists_the_links():
+    steps = [ROUTINE["steps"][0], {"action": "collect", "target": "ol > li", "mainLink": True}]
+    cleaned, error = validate_routine({**ROUTINE, "inputs": [], "steps": steps})
+    assert error is None and cleaned["steps"][1] == {"action": "collect", "target": "ol > li", "mainLink": True}
+    assert describe_step(cleaned["steps"][1]) == "Collect the main link of each row in the list, on every page"
+    assert "mainLink" not in validate_routine({**ROUTINE, "inputs": [], "steps": [steps[0], {**steps[1], "mainLink": False}]})[0]["steps"][1]
+    assert "true or false" in validate_routine({**ROUTINE, "inputs": [], "steps": [steps[0], {**steps[1], "mainLink": "yes"}]})[1]
+
+    links = [{"url": f"https://example.org/item/{n}", "title": f"Item  {n}"} for n in range(1, 56)]
+    text = result_text({"outcome": "succeeded", "message": "Done.", "folder": "/home/me/FlowDesk/Items", "links": links})
+    assert "Links found: 55" in text
+    assert "- Item 1: https://example.org/item/1" in text and "- Item 50: https://example.org/item/50" in text
+    assert "item/51" not in text and "…and 5 more (all are in the data part)." in text
+    assert "- https://example.org/x" in result_text({"outcome": "succeeded", "links": [{"url": "https://example.org/x"}]})
+    # With files, the files are listed and not the links they came from.
+    files = result_text({"outcome": "succeeded", "files": [{"name": "A.pdf", "status": "saved"}], "links": links})
+    assert "A.pdf" in files and "Links found" not in files
 
 
 def test_run_values_use_the_defaults_and_refuse_unknown_inputs():

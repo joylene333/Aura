@@ -26,6 +26,7 @@ public sealed class FakeDocumentSite : IAsyncDisposable
     private WebApplication? _app;
     public string Base { get; private set; } = "";
     public string Page => Base + "/documents";
+    public string ResultsPage => Base + "/results";
     public int Searches;
 
     public sealed record Item(string Title, string Category, string File);
@@ -101,6 +102,36 @@ public sealed class FakeDocumentSite : IAsyncDisposable
         </body></html>
         """;
 
+    /// <summary>
+    /// A list of search results: each row has an id link first, a PDF and another format, its title and its writers.
+    /// The title is a link in a heading (odd rows), a link elsewhere (even rows), or plain text (row 12).
+    /// </summary>
+    private static string ResultsHtml()
+    {
+        var rows = new StringBuilder();
+        for (var n = 1; n <= 12; n++)
+        {
+            var title = $"Notes on Lakeside silver rates, part {n}";
+            var heading = n == 12 ? $"<p class=\"title\">{title}</p>"
+                : n % 2 == 1 ? $"<h3 class=\"title\"><a href=\"/item/{n}/view\">{title}</a></h3>"
+                : $"<p class=\"title\"><a href=\"/item/{n}/view\">{title}</a></p>";
+            rows.Append($"""
+                <li class="hit">
+                  <p><a href="/item/{n}">item:{n}</a> [<a href="/files/Report-{n}.pdf">pdf</a>, <a href="/item/{n}/other">other</a>]</p>
+                  {heading}
+                  <p>By <a href="/people?name=writer">A. Writer</a>, <a href="/people?name=editor">B. Editor</a></p>
+                </li>
+                """);
+        }
+        return $"""
+            <!DOCTYPE html>
+            <html><head><title>Search results</title></head><body>
+            <header><nav><a href="/">Home</a> <a href="/about">About us</a></nav></header>
+            <main><h1>Search results</h1><p>12 results</p><ol class="hits">{rows}</ol></main>
+            </body></html>
+            """;
+    }
+
     public async Task StartAsync()
     {
         var builder = WebApplication.CreateSlimBuilder();
@@ -109,6 +140,7 @@ public sealed class FakeDocumentSite : IAsyncDisposable
         _app = builder.Build();
         var app = _app;
         app.MapGet("/documents", () => Results.Content(Html, "text/html"));
+        app.MapGet("/results", () => Results.Content(ResultsHtml(), "text/html"));
         app.MapGet("/api/items", async (string cat, int page) =>
         {
             if (cat != "0") Interlocked.Increment(ref Searches);
@@ -369,6 +401,80 @@ public sealed class WebRoutineBrowserTests : IAsyncLifetime
         Assert.Equal(0, replay.ModelCalls);
         AssertSavedAre(replay, FakeDocumentSite.In("Manuals"));
         Assert.Equal(6, model.Requests.Count);
+    }
+
+    [BrowserFact]
+    public async Task Learns_a_list_of_results_with_one_main_link_per_row_and_keeps_it_in_links_csv()
+    {
+        await using var browser = RealBrowserSearchTests.Browser(Path.Combine(_root, "profile"));
+        var model = new ScriptedChatClient(
+            ScriptedChatClient.Call("open", new() { ["address"] = _site.ResultsPage }),
+            ScriptedChatClient.Call("collect", new() { ["list"] = "L1", ["main_link_only"] = true }),
+            ScriptedChatClient.Call("finish", new() { ["summary"] = "Listed the results." }));
+        var runner = new WebRoutineRunner(browser, new FakeAgentFactory(model), Options);
+
+        var learned = await runner.RunAsync(new WebRoutineRequest
+        {
+            RunId = "learn", Llm = Llm,
+            Learn = $"On {_site.ResultsPage} list the results with their links.",
+        }, CancellationToken.None);
+
+        Assert.True(learned.Outcome == WebRoutineOutcome.Succeeded, learned.Message + "\n" + string.Join("\n", learned.Log));
+        // One link a row, the title's own: in a heading, elsewhere in the row, or (no title link) the row's first page.
+        Assert.Equal(12, learned.Links.Count);
+        Assert.Equal(Enumerable.Range(1, 11).Select(n => $"{_site.Base}/item/{n}/view").Append($"{_site.Base}/item/12"), learned.Links.Select(l => l.Url));
+        Assert.All(learned.Links, l => Assert.StartsWith("Notes on Lakeside silver rates, part ", l.Title));
+        Assert.Empty(learned.Files);
+        var routine = learned.Learned!;
+        Assert.StartsWith("Links from Search results", routine.Name);
+        var collect = Assert.Single(routine.Steps, s => s.Action == WebRoutineActions.Collect);
+        Assert.True(collect.MainLink);
+        Assert.DoesNotContain(routine.Steps, s => s.Action == WebRoutineActions.Download);
+
+        // The links are kept on the computer too.
+        var csv = Path.Combine(learned.Folder!, LinkList.FileName);
+        Assert.Contains(csv, learned.Message);
+        var lines = File.ReadAllLines(csv);
+        Assert.Equal("Title,Link", lines[0].TrimStart('\uFEFF'));
+        Assert.Equal($"\"Notes on Lakeside silver rates, part 1\",{_site.Base}/item/1/view", lines[1]);
+        Assert.Equal(13, lines.Length);
+
+        // The steps replay without the model, with the same links.
+        var replay = await runner.RunAsync(new WebRoutineRequest { RunId = "replay", Routine = routine }, CancellationToken.None);
+        Assert.True(replay.Outcome == WebRoutineOutcome.Succeeded, replay.Message + "\n" + string.Join("\n", replay.Log));
+        Assert.Equal(0, replay.ModelCalls);
+        Assert.Equal(learned.Links.Select(l => l.Url), replay.Links.Select(l => l.Url));
+        Assert.Equal(learned.Folder, replay.Folder);
+        Assert.Contains(LinkList.FileName, replay.Message);
+        Assert.Equal(13, File.ReadAllLines(csv).Length); // written anew, not added to
+    }
+
+    [BrowserFact]
+    public async Task Without_main_link_only_a_collect_keeps_every_link_of_the_rows_as_before()
+    {
+        await using var browser = RealBrowserSearchTests.Browser(Path.Combine(_root, "profile"));
+        var runner = new WebRoutineRunner(browser, new FakeAgentFactory(new RepeatingChatClient("unused")), Options);
+        var routine = new WebRoutine
+        {
+            Name = "Every link",
+            Steps = [new() { Action = WebRoutineActions.Open, Url = _site.ResultsPage }, new() { Action = WebRoutineActions.Collect, Target = "ol.hits > li.hit" }],
+        };
+
+        var result = await runner.RunAsync(new WebRoutineRequest { RunId = "all", Routine = routine }, CancellationToken.None);
+
+        Assert.True(result.Outcome == WebRoutineOutcome.Succeeded, result.Message + "\n" + string.Join("\n", result.Log));
+        // Per row: the id, the PDF, the other format and the title link (11 rows); the two people links once each.
+        Assert.Equal(12 * 3 + 11 + 2, result.Links.Count);
+
+        var pdfs = await runner.RunAsync(new WebRoutineRequest
+        {
+            RunId = "pdf", Routine = new WebRoutine
+            {
+                Name = "First PDF of each row",
+                Steps = [routine.Steps[0], new() { Action = WebRoutineActions.Collect, Target = "ol.hits > li.hit", FileTypes = ["pdf"], MainLink = true }],
+            },
+        }, CancellationToken.None);
+        Assert.Equal(Enumerable.Range(1, 12).Select(n => $"{_site.Base}/files/Report-{n}.pdf"), pdfs.Links.Select(l => l.Url));
     }
 
 
@@ -726,6 +832,8 @@ public sealed class WebRoutineBrowserTests : IAsyncLifetime
         Assert.Equal("Web routine from Orders (shop.example.com)", WebRoutineLearner.NameFrom("Orders", "https://shop.example.com/orders", []));
         Assert.Equal("Download csv files from shop.example.com", WebRoutineLearner.NameFrom("", "https://shop.example.com/", ["csv"]));
         Assert.Equal("Web routine", WebRoutineLearner.NameFrom(null, null, []));
+        Assert.Equal("Links from Results (lists.example.org)", WebRoutineLearner.NameFrom("Results", "https://lists.example.org/find", ["page", "pdf"], linksOnly: true));
+        Assert.Equal("Download pdf files from Results (lists.example.org)", WebRoutineLearner.NameFrom("Results", "https://lists.example.org/find", ["page", "pdf"]));
         Assert.Equal("Web routine from " + new string('a', 50) + "… (a.example)", WebRoutineLearner.NameFrom(new string('a', 80), "https://a.example/", []));
     }
 
@@ -843,6 +951,35 @@ public class WebRoutineRulesTests
         Assert.Equal(
             ["1. Open https://example.com/list", "2. Choose \"{category}\" in \"Category\"", "3. Collect the PDF links of the list in rows showing \"{category}\", all pages"],
             WebRoutineRules.Describe(routine));
+        Assert.Equal("2. Collect the main link of each row of the list, all pages",
+            WebRoutineRules.Describe(Valid(new WebRoutineStep { Action = WebRoutineActions.Collect, Target = ".row", MainLink = true })).ElementAt(1));
+    }
+
+    [Fact]
+    public void Collected_links_are_saved_as_csv_that_a_spreadsheet_shows_and_does_not_run()
+    {
+        Assert.Equal("Plain title", LinkList.Cell("Plain title"));
+        Assert.Equal("\"Rates, part 2\"", LinkList.Cell("Rates, part 2"));
+        Assert.Equal("\"Say \"\"hi\"\"\"", LinkList.Cell("Say \"hi\""));
+        Assert.Equal("'=1+2", LinkList.Cell("=1+2"));
+        Assert.Equal("'@cmd", LinkList.Cell("@cmd"));
+        Assert.Equal("'-3", LinkList.Cell("-3"));
+        Assert.Equal("Two lines", LinkList.Cell("Two\nlines").Replace("  ", " "));
+
+        var folder = Path.Combine(Path.GetTempPath(), $"flowdesk-links-{Guid.NewGuid():N}");
+        try
+        {
+            var path = LinkList.Save(folder, [new CollectedLink("https://example.org/a", "=HYPERLINK(\"x\")", "page"), new CollectedLink("https://example.org/b", null, "page")]);
+            Assert.Equal(Path.Combine(folder, "links.csv"), path);
+            var lines = File.ReadAllLines(path);
+            Assert.Equal(["Title,Link", "\"'=HYPERLINK(\"\"x\"\")\",https://example.org/a", ",https://example.org/b"], lines.Select(l => l.TrimStart('\uFEFF')));
+            LinkList.Save(folder, [new CollectedLink("https://example.org/c", "C", "page")]);
+            Assert.Equal(2, File.ReadAllLines(path).Length); // written anew each run
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     [Fact]

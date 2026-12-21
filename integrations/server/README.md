@@ -232,6 +232,9 @@ What happens:
   not found on the page", "none of its rows shows Reports"), instead of finishing with 0 files, and the steps of
   a run that collected or downloaded nothing are never kept.
 * **The reply says which values the learned steps ran with.**
+* **Lists of results.** When a request asks for results rather than files, the reply lists the links (the first 50
+  as "- title: link", all of them in the data part's `links`), and FlowDesk saves them as `links.csv` in the
+  routine's folder on the computer. The demo page shows them in a table.
 * **Progress and Stop.** A streaming client sees each step as a `working` update, and the run ends `completed`,
   `failed` or `canceled`, with the result as the `result` artifact; **CancelTask** stops it. Langflow's component sends
   one blocking call: it gets the answer at the end, with the steps, or after `FLOWDESK_A2A_WAIT_SECONDS` "still

@@ -100,6 +100,12 @@ public sealed class WebRoutineStep
 
     /// <summary>For collect: read at most this many pages.</summary>
     public int? MaxPages { get; init; }
+
+    /// <summary>
+    /// For collect: only each row's main link (its title link, or its first link to a page), for a list of results
+    /// rather than files to save. Absent or false: every link of the row (of <see cref="FileTypes"/>).
+    /// </summary>
+    public bool? MainLink { get; init; }
 }
 
 /// <summary>
