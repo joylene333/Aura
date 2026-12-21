@@ -118,9 +118,9 @@ and your computers. Type a name and click **Add computer**: you get two keys, ea
 * The **A2A key** goes into RobilityFlow's (or Langflow's) A2A component, with one of the agent URLs shown under it:
   desktop tasks, web search or web routines. It lets an agent send work to that one computer.
 
-Each computer's row has **Watch** (a live page of what FlowDesk does there), **New A2A key** and **Remove**. Tips about
-applications, saved web routines and application names are on the page too when the server runs with
-`FLOWDESK_ADMIN_ADVANCED=true`.
+Each computer's row has **Watch** (a live page of what FlowDesk does there), **New A2A key** and **Remove**. The
+**Learned web tasks** list shows the web requests FlowDesk has learned (step 7), each with **Forget**. Tips about
+applications and application names are on the page too when the server runs with `FLOWDESK_ADMIN_ADVANCED=true`.
 
 ### 3. Start FlowDesk
 
@@ -304,17 +304,19 @@ remembers how, so the next time it needs **no model call**, on any website.
    tasks.
 2. In the playground, say what to do, for example: *Open https://example.org/documents, select the category
    as Reports, click Search and download the PDF files.*
-3. The first time, FlowDesk does it with the model and downloads the files. The steps that worked are kept as a
-   **routine**; the category it chose becomes an input.
-4. The next request for that site (*…select the category as Manuals…*) runs the routine's steps **without the
-   model**: one small model call picks the routine and its inputs. If the site has changed and the routine no
-   longer works, FlowDesk does it with the model again and keeps the new steps.
+3. The first time, FlowDesk does it with the model and downloads the files. The server keeps the steps that worked,
+   with the request they came from. There is nothing to save or approve.
+4. The next time the same request is made, on any paired computer, the server knows it by its words and FlowDesk
+   runs the steps **without the model**, also with other values (*…select the category as Manuals…*): the values the
+   first request named become the parts that may change. If the site has changed, FlowDesk first finds a list that
+   moved by itself; if the steps still do not work, it does the request with the model again and keeps the new steps.
 
 * The files go into that computer's **folder for web routine downloads**, set on the admin page's Computers card
-  (default `Downloads/FlowDesk`), in a folder named after the routine. A file already there is not downloaded again.
+  (default `Downloads/FlowDesk`), in a folder named after the task. A file already there is not downloaded again.
 * A run that finds nothing fails at its step with the reason ("the list was not found on the page"), and its steps
-  are never kept. The admin page's **Web routines** section (with `FLOWDESK_ADMIN_ADVANCED=true`) shows the routines, with their steps in words, to try,
-  edit or delete. `FLOWDESK_ROUTINE_AUTO_SAVE=false` makes new routines wait for approval there.
+  are never kept. The admin page's **Learned web tasks** list shows each learned request with its steps in words;
+  **Forget** one to have it learned anew.
+* A request worded differently (more or other words, not just another value) is a new request: it is learned once too.
 * A routine is a list of steps from a fixed set (open, fill, choose, click, wait, collect links, download), never
   code. Routines never type passwords, and do not open addresses on the computer's own network. Pages behind a
   sign-in or a captcha are not for routines: use a desktop task.
@@ -326,7 +328,7 @@ See [integrations/server](integrations/server/README.md#web-routines) and
 ### Show FlowDesk without Langflow: the demo page
 
 When Langflow or Robility Flow is not at hand (for a demo, say), open `http://localhost:2024/flowdesk/demo/` and
-paste the computer's A2A key. Type a task, ask a question or run a web routine: FlowDesk's steps and screenshots
+paste the computer's A2A key. Type a task, ask a question or give it web work: FlowDesk's steps and screenshots
 appear live, its approvals and questions are answered on the page, and **Stop** stops it. For a demo on one laptop,
 run the FlowDesk server and FlowDesk there and pair FlowDesk with `ws://localhost:2024`; FlowDesk still needs to reach
 its model. See [integrations/server](integrations/server/README.md#demo-page).

@@ -23,7 +23,8 @@ internal sealed record PageView(string Title, string Url, IReadOnlyList<PageFiel
 
 internal sealed record CollectedLink(string Url, string? Title, string Type);
 
-internal sealed record CollectResult(List<CollectedLink> Links, int Rows, int Skipped, int Pages, string? Note);
+/// <param name="FoundAgain">The list's rows selector, when the list was not where the step said and FlowDesk found it again.</param>
+internal sealed record CollectResult(List<CollectedLink> Links, int Rows, int Skipped, int Pages, string? Note, string? FoundAgain = null);
 
 internal sealed record ClickResult(bool Changed, IReadOnlyList<IDownload> Downloads, string? NewTab);
 
@@ -117,7 +118,7 @@ internal sealed class WebPage : IAsyncDisposable
         var navigations = Volatile.Read(ref _navigations);
         try
         {
-            await Page.GotoAsync(url, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await Page.GotoAsync(url, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded }).WaitAsync(cancellationToken);
         }
         catch (TimeoutException)
         {
@@ -397,7 +398,9 @@ internal sealed class WebPage : IAsyncDisposable
     /// <summary>
     /// The links of a list's rows, page after page. Rows without a part whose whole text is <paramref name="where"/> are
     /// left out (and counted). Waits for the list first: when the rows shown do not match yet, the list may still be on
-    /// its way (a search that updates the page in place), so it waits a little for it to change.
+    /// its way (a search that updates the page in place), so it waits a little for it to change. When nothing matches
+    /// the rows selector (the site changed its page), FlowDesk looks for the list again among the page's lists: the one
+    /// with the file types and the rows asked for (<see cref="FindListAgainAsync"/>).
     /// </summary>
     public async Task<CollectResult> CollectAsync(string rowsCss, string? linksCss, string? where, IReadOnlyCollection<string> fileTypes,
         bool allPages, int maxPages, Action<string> report, CancellationToken cancellationToken)
@@ -409,7 +412,8 @@ internal sealed class WebPage : IAsyncDisposable
         string? note = null;
         maxPages = Math.Clamp(maxPages, 1, _options.MaxPages);
 
-        var rows = await RowsWhenThereAsync(rowsCss, linksCss, where, cancellationToken);
+        var (rows, foundAgain) = await RowsWhenThereAsync(rowsCss, linksCss, where, fileTypes, cancellationToken);
+        if (foundAgain is not null) rowsCss = foundAgain;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -457,19 +461,35 @@ internal sealed class WebPage : IAsyncDisposable
             }
             rows = await ReadRowsAsync(rowsCss, linksCss, where);
         }
-        return new CollectResult(links, matched, skipped, pages, note);
+        return new CollectResult(links, matched, skipped, pages, note, foundAgain);
     }
 
-    private async Task<IReadOnlyList<Row>> RowsWhenThereAsync(string rowsCss, string? linksCss, string? where, CancellationToken cancellationToken)
+    private async Task<(IReadOnlyList<Row> Rows, string? FoundAgain)> RowsWhenThereAsync(string rowsCss, string? linksCss, string? where,
+        IReadOnlyCollection<string> fileTypes, CancellationToken cancellationToken)
     {
         var wait = Stopwatch.StartNew();
+        var lastLook = TimeSpan.Zero;
         IReadOnlyList<Row> rows;
+        string? foundAgain = null;
         while ((rows = await ReadRowsAsync(rowsCss, linksCss, where)).Count == 0)
         {
-            if (wait.Elapsed > _options.StepTimeout) return rows; // an empty list: nothing found
+            cancellationToken.ThrowIfCancellationRequested();
+            // Nothing matches the selector yet: the page may still be loading, or the site changed it. After a while,
+            // and then every few seconds, look for the list again.
+            if (wait.Elapsed >= _options.FindListAfter && wait.Elapsed - lastLook >= TimeSpan.FromSeconds(3))
+            {
+                lastLook = wait.Elapsed;
+                if (await FindListAgainAsync(rowsCss, linksCss, where, fileTypes) is { } found)
+                {
+                    _log.LogInformation("The list's rows selector {Old} no longer matches; found the list again: {New}", rowsCss, found);
+                    rowsCss = foundAgain = found;
+                    continue;
+                }
+            }
+            if (wait.Elapsed > _options.StepTimeout) return (rows, null); // an empty list: nothing found
             await Task.Delay(300, cancellationToken);
         }
-        if (string.IsNullOrWhiteSpace(where) || rows.Any(r => r.Match)) return rows;
+        if (string.IsNullOrWhiteSpace(where) || rows.Any(r => r.Match)) return (rows, foundAgain);
         // None of the rows shows it yet: the list may be about to be replaced by the filtered one.
         var signature = await SignatureAsync(rowsCss);
         var waiting = Stopwatch.StartNew();
@@ -479,10 +499,49 @@ internal sealed class WebPage : IAsyncDisposable
             if (await SignatureAsync(rowsCss) != signature)
             {
                 await SettleAsync(Volatile.Read(ref _navigations), TimeSpan.Zero, _options.ChangeTimeout, cancellationToken);
-                return await ReadRowsAsync(rowsCss, linksCss, where);
+                return (await ReadRowsAsync(rowsCss, linksCss, where), foundAgain);
             }
         }
-        return rows;
+        return (rows, foundAgain);
+    }
+
+    /// <summary>
+    /// The rows selector of the list a collect step meant, when its own selector matches nothing: among the lists on the
+    /// page, those with links to the file types asked for and, when rows are kept by a value, with rows showing it. The
+    /// one most like the old selector wins (same tag, classes and ids), then the one with most such rows. Null when no
+    /// list fits, so a wrong list is never read: with neither file types nor a value, only a list like the old one fits.
+    /// </summary>
+    internal async Task<string?> FindListAgainAsync(string oldCss, string? linksCss, string? where, IReadOnlyCollection<string> fileTypes)
+    {
+        PageView view;
+        try { view = await ViewAsync(false); }
+        catch (PlaywrightException) { return null; } // being replaced
+        var filtered = !string.IsNullOrWhiteSpace(where);
+        (string Css, int Alike, int Rows)? best = null;
+        foreach (var list in view.Lists)
+        {
+            if (list.RowsCss == oldCss) continue;
+            if (fileTypes.Count > 0 && !list.Links.Keys.Any(k => fileTypes.Contains(k, StringComparer.OrdinalIgnoreCase))) continue;
+            var alike = Alike(oldCss, list.RowsCss);
+            if (fileTypes.Count == 0 && !filtered && alike == 0) continue;
+            var rows = await ReadRowsAsync(list.RowsCss, linksCss, where);
+            var fitting = rows.Count(r => r.Match);
+            if (fitting == 0) continue;
+            if (best is null || alike > best.Value.Alike || (alike == best.Value.Alike && fitting > best.Value.Rows))
+                best = (list.RowsCss, alike, fitting);
+        }
+        return best?.Css;
+    }
+
+    /// <summary>How many of the old selector's names (tags, classes, ids) the new one has.</summary>
+    internal static int Alike(string oldCss, string newCss)
+    {
+        static HashSet<string> Names(string css) => css.Split([' ', '>', '+', '~', '(', ')', ':', ','], StringSplitOptions.RemoveEmptyEntries)
+            .SelectMany(part => part.Replace("#", " #").Replace(".", " .").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Where(n => n is not ("not" or "nth-child" or "nth-of-type"))
+            .ToHashSet(StringComparer.Ordinal);
+        var old = Names(oldCss);
+        return Names(newCss).Count(old.Contains);
     }
 
     private async Task<bool> NewRowsAsync(string rowsCss, string before, CancellationToken cancellationToken)

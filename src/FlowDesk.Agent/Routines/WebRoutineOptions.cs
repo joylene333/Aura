@@ -35,6 +35,15 @@ public sealed class WebRoutineOptions
     /// <summary>How long a page may take to load, or an element to appear.</summary>
     public TimeSpan StepTimeout { get; init; } = TimeSpan.FromSeconds(45);
 
+    /// <summary>
+    /// How long a collect step waits for its list's rows before it also looks for the list among the page's lists (the
+    /// site changed the page since the routine was learned).
+    /// </summary>
+    public TimeSpan FindListAfter { get; init; } = TimeSpan.FromSeconds(8);
+
+    /// <summary>While the model has not answered, how often the run says it is still waiting.</summary>
+    public TimeSpan ModelWaitNotice { get; init; } = TimeSpan.FromMinutes(1);
+
     /// <summary>How long a click or a choice may keep the page changing (a slow search) before FlowDesk goes on.</summary>
     public TimeSpan ChangeTimeout { get; init; } = TimeSpan.FromSeconds(40);
 

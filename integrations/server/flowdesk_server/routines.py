@@ -1,41 +1,39 @@
-"""Web routines: work on websites that a paired computer does in its own browser, and repeats without a model, such
-as "open this page, choose a category, search, and download every PDF in the list".
-
-A routine is data, never code: a short list of steps from a fixed set (open, fill, choose, click, waitFor, collect,
-download, clickDownload), with named inputs such as {category}. FlowDesk replays it in its own hidden Edge or Chrome
-on the computer, with Playwright, and saves the files in the download folder set in FlowDesk on that computer. A run
-makes no model call.
+"""Web routines: work on websites that a paired computer does in its own browser, such as "open this page, choose a
+category, search, and download every PDF in the list". The first time a request is made, FlowDesk does it with its
+model and the server keeps the steps that worked; after that, the same request runs those steps without any model.
 
 How agents use it, as they use desktop tasks: a request in plain words ("Open https://…, choose Reports as the
-category, click Search and download the PDF files"). The server sends it with the approved routines of that site; on
-the computer, one model call picks the routine that does the job and its inputs, and FlowDesk replays it. When none
-does (or the one it picked no longer works), FlowDesk does the request with the model, downloads the files in that
-run, and returns the steps that worked, which are kept as a routine: approved at once (FLOWDESK_ROUTINE_AUTO_SAVE,
-default on), or pending until a person approves it on the admin page. Only runs that did the job return steps: a list
-that gives nothing fails at its step with the reason.
+category, click Search and download the PDF files"), sent to the computer's A2A key.
+- The first time: FlowDesk does the request with the model in its own hidden Edge or Chrome on the computer (with
+  Playwright), saves the files in the download folder set for that computer, and returns the steps that worked. The
+  server keeps them, with the request they were learned from. Only runs that did the job return steps: a list that
+  gives nothing fails with the reason, and nothing is kept.
+- The next times: the server recognises the request by its words, without the model (learned_for). The values that
+  change from one request to the next (the category, the month…) are the steps' inputs: they are found in the words
+  of the request the steps were learned from, so "choose March" and "choose April" run the same steps with another
+  value. FlowDesk replays the steps without the model.
+- When the steps no longer work (the site changed), FlowDesk first finds a list that moved again by itself, and
+  otherwise does the request with the model again: the new steps replace the old ones.
+
+The learned steps are data, never code: a short list of steps from a fixed set (open, fill, choose, click, waitFor,
+collect, download, clickDownload), with named inputs such as {category}. They are kept in a JSON file beside the
+paired computers (web-routines.json), hold no keys, and are shared by all the paired computers.
 
 Routes (see server.py for the others):
-- GET  /flowdesk/a2a/routines/.well-known/agent-card.json  The agent card (also at .../agent.json); its description
-                                                           lists the approved routines and their inputs
+- GET  /flowdesk/a2a/routines/.well-known/agent-card.json  The agent card (also at .../agent.json)
 - POST /flowdesk/a2a/routines                              JSON-RPC: SendMessage, SendStreamingMessage, GetTask and
                                                            CancelTask (A2A 1.0), and their 0.3 names
-- GET/POST /flowdesk/routines                              The routines (admin token)
-- PUT/DELETE /flowdesk/routines/{id}                       Change, approve or delete one (admin token)
-- POST /flowdesk/routines/{id}/run {deviceId, inputs, folder}  Try one on a computer; returns a runId (admin token)
-- POST /flowdesk/routines/learn {deviceId, instructions, name} Learn one on a computer; returns a runId (admin token)
-- GET  /flowdesk/routines/runs/{runId}                     How that run goes, with its steps so far (admin token)
+- GET    /flowdesk/routines                                The learned web tasks (admin token)
+- DELETE /flowdesk/routines/{id}                           Forget one: the next such request is learned again
+- GET    /flowdesk/routines/runs/{runId}                   How a run goes, with its steps so far (admin token)
 
-The same A2A key as the computer's desktop tasks chooses the computer. Besides a request in plain words (text, or a
-data part {"prompt": ...}), `Run "Document library" with category = Manuals` (or a data part {"routine": name,
-"inputs": {...}, "folder": ...}) runs a saved routine by name, and `Learn: <what to do on which site>` only learns.
-`stop` stops the running routine. A blocking SendMessage is answered with one Message (text: what happened, the files
-and the steps; data: outcome, message, folder, files, links, log, failedStep, modelCalls, durationSeconds,
-usedRoutine, usedInputs, learnedRoutineId, learnedRoutineName, learnedRoutineApproved), or, after
+The same A2A key as the computer's desktop tasks chooses the computer. The request is the message's text (or a data
+part {"prompt": ..., "folder": ...}); `stop` stops the running request. A blocking SendMessage is answered with one
+Message (text: what happened, the files and the steps; data: outcome, message, folder, files, links, log, failedStep,
+modelCalls, durationSeconds, usedRoutine, usedInputs, learnedRoutineId, learnedRoutineName), or, after
 FLOWDESK_A2A_WAIT_SECONDS, with word that FlowDesk is still working (the next message gets the result). A stream is a
 task whose id is the run's: each step is a `working` update, and it ends `completed`, `failed` or `canceled` with the
 `result` artifact. FlowDesk's model and key never appear in A2A messages.
-
-The routines are kept in a JSON file beside the paired computers (web-routines.json). They hold no keys.
 """
 
 from __future__ import annotations
@@ -107,10 +105,7 @@ MAX_INPUT_VALUE = 500
 MAX_INSTRUCTIONS = 4000
 MAX_FOLDER = 200
 MAX_ROUTINES = 300
-MAX_CARD_ROUTINES = 40
-MAX_CANDIDATES = 15
 MAX_PROGRESS = 2000
-_URL = re.compile(r"https?://[^\s\"'<>()\[\]]+", re.IGNORECASE)
 TEXT_FIELDS = ("url", "target", "label", "kind", "value", "text", "where", "links")
 INPUT_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,39}$")
 PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]{0,39})\}")
@@ -123,14 +118,6 @@ def wait_seconds() -> float:
         return max(10.0, float(env("ROUTINE_WAIT_SECONDS") or 1860))
     except ValueError:
         return 1860.0
-
-
-def auto_save() -> bool:
-    """FLOWDESK_ROUTINE_AUTO_SAVE (default on): the steps FlowDesk learned while doing a request are kept as an
-    approved routine at once, so the next request like it runs them without the model. Only runs that did what was
-    asked are kept (FlowDesk does not return the steps of a run that found nothing). Off: they wait, as pending, until
-    a person approves them on the admin page."""
-    return (env("ROUTINE_AUTO_SAVE") or "true").strip().lower() not in ("0", "false", "no", "off")
 
 
 def _now() -> str:
@@ -300,10 +287,10 @@ class WebRoutine:
     description: str
     inputs: list
     steps: list
-    approved: bool
-    source: str  # "admin" or "learned"
+    approved: bool = True  # kept for files written by earlier versions; every kept routine is used
+    source: str = "learned"  # "learned", or "admin" for one added by hand in earlier versions
     computer: str | None = None
-    instructions: str | None = None
+    instructions: str | None = None  # the request the steps were learned from
     created_at: str = field(default_factory=_now)
     updated_at: str = field(default_factory=_now)
     last_run: dict | None = None
@@ -313,10 +300,9 @@ class WebRoutine:
         return {"name": self.name, "description": self.description, "inputs": self.inputs, "steps": self.steps}
 
     def public(self) -> dict:
-        return {"id": self.id, **self.routine(), "approved": self.approved, "source": self.source,
-                "computer": self.computer, "instructions": self.instructions, "createdAt": self.created_at,
-                "updatedAt": self.updated_at, "lastRun": self.last_run,
-                "stepsInWords": [describe_step(s) for s in self.steps]}
+        return {"id": self.id, **self.routine(), "request": self.instructions, "source": self.source,
+                "computer": self.computer, "createdAt": self.created_at, "updatedAt": self.updated_at,
+                "lastRun": self.last_run, "stepsInWords": [describe_step(s) for s in self.steps]}
 
 
 class RoutineStore:
@@ -360,12 +346,14 @@ class RoutineStore:
     def _taken(self, name: str, other_than: str | None = None) -> bool:
         return any(r.name.lower() == name.lower() and r.id != other_than for r in self._items)
 
-    def add(self, routine: dict, *, approved: bool, source: str, computer: str | None = None,
+    def add(self, routine: dict, *, source: str = "learned", computer: str | None = None,
             instructions: str | None = None, rename: bool = False) -> tuple[WebRoutine | None, str | None]:
-        """Adds a routine. A name already in use is an error, or (rename) gets a number: "Name (2)"."""
+        """Adds a routine. A name already in use is an error, or (rename) gets a number: "Name (2)". When the store
+        is full, the routine used least recently makes room."""
         with self._lock:
             if len(self._items) >= MAX_ROUTINES:
-                return None, f"There are already {MAX_ROUTINES} routines. Delete some first."
+                self._items.sort(key=_last_used)
+                del self._items[:len(self._items) - MAX_ROUTINES + 1]
             name = routine["name"]
             if self._taken(name):
                 if not rename:
@@ -375,25 +363,28 @@ class RoutineStore:
                     number += 1
                 name = f"{name[:MAX_NAME - 6]} ({number})"
             item = WebRoutine(id=uuid.uuid4().hex[:12], name=name, description=routine["description"],
-                              inputs=routine["inputs"], steps=routine["steps"], approved=approved, source=source,
+                              inputs=routine["inputs"], steps=routine["steps"], source=source,
                               computer=computer, instructions=instructions)
             self._items.append(item)
             self._save()
             return item, None
 
-    def update(self, routine_id: str, routine: dict | None, approved: bool) -> tuple[WebRoutine | None, str | None]:
+    def replace(self, routine_id: str, routine: dict, *, computer: str | None = None,
+                instructions: str | None = None) -> WebRoutine | None:
+        """Gives a routine new steps (and inputs), keeping its name; with `instructions`, the request they were
+        learned from. None when it is gone."""
         with self._lock:
             item = next((r for r in self._items if r.id == routine_id), None)
             if item is None:
-                return None, "not found"
-            if routine is not None:
-                if self._taken(routine["name"], other_than=routine_id):
-                    return None, f'There is already a routine named "{routine["name"]}".'
-                item.name, item.description = routine["name"], routine["description"]
-                item.inputs, item.steps = routine["inputs"], routine["steps"]
-            item.approved, item.updated_at = approved, _now()
+                return None
+            item.description, item.inputs, item.steps = routine["description"], routine["inputs"], routine["steps"]
+            if instructions is not None:
+                item.instructions = instructions
+            if computer is not None:
+                item.computer = computer
+            item.approved, item.source, item.updated_at = True, "learned", _now()
             self._save()
-            return item, None
+            return item
 
     def record_run(self, routine_id: str, run: dict) -> None:
         with self._lock:
@@ -410,6 +401,10 @@ class RoutineStore:
                 return False
             self._save()
             return True
+
+
+def _last_used(r: WebRoutine) -> str:
+    return (r.last_run or {}).get("at") or r.updated_at
 
 
 _store: RoutineStore | None = None
@@ -457,23 +452,133 @@ async def _computer(device_id: str) -> tuple[dict | None, str]:
     return status, (status or {}).get("name") or (device.name if device else device_id)
 
 
-def _host(url: str) -> str:
-    try:
-        return (urlsplit(url.strip()).hostname or "").lower().removeprefix("www.")
-    except ValueError:
-        return ""
+# ---- knowing a request again ---------------------------------------------------------------
+#
+# A request is known again by its words: the request the steps were learned from, with the values of the routine's
+# inputs (their defaults: what that request asked for) as the parts that may change. Words are compared without case,
+# spacing or the punctuation around them. No model and no regular expression: the words are compared one by one.
+
+_EDGE = "\"'“”‘’«»()[]{}<>,.;:!?*`"
+MAX_VALUE_WORDS = 8
 
 
-def candidates_for(prompt: str, routines: list[WebRoutine]) -> list[WebRoutine]:
-    """The approved routines a request may be: those on the sites its addresses name (all of them when it names
-    none), the most recently used first."""
-    hosts = {_host(u) for u in _URL.findall(prompt)} - {""}
-    found = [r for r in routines if r.approved]
-    if hosts:
-        found = [r for r in found
-                 if hosts & {_host(s.get("url") or "") for s in r.steps if s.get("action") == "open"}]
-    found.sort(key=lambda r: (r.last_run or {}).get("at") or r.updated_at, reverse=True)
-    return found[:MAX_CANDIDATES]
+def _words(text: str) -> list[tuple[str, int, int]]:
+    """The words of a text, without the punctuation around them: (word in lower case, start, end) in the text."""
+    text = str(text or "")[:MAX_INSTRUCTIONS * 2]
+    words, at = [], 0
+    for raw in text.split():
+        start = text.index(raw, at)
+        at = start + len(raw)
+        left, right = 0, len(raw)
+        while left < right and raw[left] in _EDGE:
+            left += 1
+        while right > left and raw[right - 1] in _EDGE:
+            right -= 1
+        if left < right:
+            words.append((raw[left:right].casefold(), start + left, start + right))
+    return words
+
+
+def request_template(instructions: str, inputs: list) -> list[tuple[str, object]]:
+    """The learned request as ("words", [word, ...]) and ("input", name) parts: where an input's value was said, that
+    input. Values said twice are the same input both times. Two inputs side by side would be ambiguous: then the
+    request is only known again word for word."""
+    words = [w for w, _, _ in _words(instructions)]
+    values = []
+    for i in inputs or []:
+        value = [w for w, _, _ in _words(i.get("default") or "")]
+        if value:
+            values.append((value, i["name"]))
+    values.sort(key=lambda v: len(v[0]), reverse=True)  # the longest value first, where two overlap
+    marks: list[tuple[int, int, str]] = []
+    for value, name in values:
+        n = len(value)
+        for at in range(len(words) - n + 1):
+            if words[at:at + n] == value and all(at + n <= s or at >= e for s, e, _ in marks):
+                marks.append((at, at + n, name))
+    marks.sort()
+    parts: list[tuple[str, object]] = []
+    at = 0
+    for start, end, name in marks:
+        if start > at:
+            parts.append(("words", words[at:start]))
+        elif parts and parts[-1][0] == "input":
+            return [("words", words)] if words else []
+        parts.append(("input", name))
+        at = end
+    if at < len(words):
+        parts.append(("words", words[at:]))
+    return parts
+
+
+def _find(words: list[str], wanted: list[str], start: int) -> int:
+    n = len(wanted)
+    for at in range(start, len(words) - n + 1):
+        if words[at:at + n] == wanted:
+            return at
+    return -1
+
+
+def match_request(text: str, template: list[tuple[str, object]], longest: dict[str, int] | None = None) -> dict[str, str] | None:
+    """The input values of a request said in the template's words, or None when it is another request. A value is a
+    few words on one line, as the request writes it: at most MAX_VALUE_WORDS, or `longest[name]`."""
+    found = _words(text)
+    words = [w for w, _, _ in found]
+    if not template or not words:
+        return None
+    values: dict[str, str] = {}
+    at = 0
+    for index, (kind, part) in enumerate(template):
+        if kind == "words":
+            if index == 0 and words[:len(part)] != part:
+                return None
+            if index == 0:
+                at = len(part)
+            continue  # after an input, the words were found with it
+        following = template[index + 1][1] if index + 1 < len(template) else None
+        if following is None:
+            end, after = len(words), len(words)
+        elif index + 2 == len(template):  # the request's last words: they end it
+            end = len(words) - len(following)
+            if end <= at or words[end:] != following:
+                return None
+            after = len(words)
+        else:
+            end = _find(words, following, at + 1)
+            if end < 0:
+                return None
+            after = end + len(following)
+        if end <= at or end - at > (longest or {}).get(str(part), MAX_VALUE_WORDS):
+            return None
+        value = text[found[at][1]:found[end - 1][2]]
+        if "\n" in value or "\r" in value or len(value) > MAX_INPUT_VALUE:
+            return None
+        if part in values and values[part].casefold() != value.casefold():
+            return None
+        values[str(part)] = value
+        at = after
+    return values if at == len(words) else None
+
+
+def learned_for(prompt: str, routines: list[WebRoutine]) -> tuple[WebRoutine | None, dict[str, str]]:
+    """The learned routine a request is, and the input values it says; (None, {}) for a request not seen before. The
+    one whose words match most closely wins (the same values first), then the one used most recently."""
+    best, best_rank, best_values = None, None, {}
+    for r in routines:
+        if not r.instructions:
+            continue
+        template = request_template(r.instructions, r.inputs)
+        longest = {i["name"]: max(MAX_VALUE_WORDS, 2 * len(_words(i.get("default") or ""))) for i in r.inputs}
+        values = match_request(prompt, template, longest)
+        if values is None:
+            continue
+        defaults = {i["name"]: (i.get("default") or "").casefold() for i in r.inputs}
+        same = all(defaults.get(k) == v.casefold() for k, v in values.items())
+        literal = sum(len(part) for kind, part in template if kind == "words")
+        rank = (same, literal, _last_used(r))
+        if best_rank is None or rank > best_rank:
+            best, best_rank, best_values = r, rank, values
+    return best, best_values
 
 
 def supports_prompts(status: dict | None) -> bool:
@@ -493,70 +598,64 @@ CHECK_WORDS = {"", "status", "check", "update", "any update", "progress", "how i
                "continue", "go on", "wait", "check again", "and now", "still working"}
 
 
-async def start_run(device_id: str, *, routine: WebRoutine | None = None, inputs: dict | None = None,
-                    folder: str | None = None, learn: str | None = None, name: str | None = None,
-                    prompt: str | None = None) -> str:
-    """Sends a routine, a learning run, or a request in plain words (`prompt`: the saved routine it matches runs,
-    else FlowDesk does it with the model and keeps the steps) to the computer and returns the run's id; raises
-    RunRefused."""
+async def start_run(device_id: str, prompt: str, *, folder: str | None = None, name: str | None = None) -> str:
+    """Sends a request in plain words to the computer and returns the run's id; raises RunRefused. A request done
+    before goes with the steps learned then and the values it says, to run without the model; a new one is done
+    with the model, and its steps come back to be kept."""
     broker = get_broker()
     status, computer = await _computer(device_id)
     if status is None:
-        raise RunRefused(f"FlowDesk on {computer} is not connected, so it cannot run web routines right now. Start "
+        raise RunRefused(f"FlowDesk on {computer} is not connected, so it cannot do web work right now. Start "
                          "FlowDesk on that computer (it runs in the system tray), then try again.")
     if p.FEATURE_WEB_ROUTINES not in (status.get("features") or []):
-        raise RunRefused(f"FlowDesk on {computer} is a version that cannot run web routines. Update FlowDesk on that "
+        raise RunRefused(f"FlowDesk on {computer} is a version that cannot do web work. Update FlowDesk on that "
                          "computer, then try again.")
     if folder is not None and (not isinstance(folder, str) or len(folder) > MAX_FOLDER or "\n" in folder):
         raise RunRefused(f"folder is the name of a folder (at most {MAX_FOLDER} characters) inside the download folder "
                          "set in FlowDesk on the computer.")
+    prompt = (prompt or "").strip()
+    if not prompt or len(prompt) > MAX_INSTRUCTIONS:
+        raise RunRefused(f"Say what FlowDesk should do, and on which web address, in at most {MAX_INSTRUCTIONS} "
+                         "characters.")
 
     run_id = uuid.uuid4().hex
     request: dict = {"runId": run_id}
     if folder and folder.strip():
         request["folder"] = folder.strip()
-    if prompt is not None:
-        prompt = prompt.strip()
-        if not prompt or len(prompt) > MAX_INSTRUCTIONS:
-            raise RunRefused(f"Say what FlowDesk should do, and on which web address, in at most {MAX_INSTRUCTIONS} "
-                             "characters.")
-        llm = current_llm_settings(get_config())
-        if problem := model_problem(llm):
-            raise RunRefused(f"Doing this needs FlowDesk's model: {problem}")
-        if supports_prompts(status):
-            request.update({"prompt": prompt, "llm": llm,
-                            "candidates": [r.routine() for r in candidates_for(prompt, get_routine_store().list())]})
-        else:  # an older FlowDesk: it learns (and does) the request
-            request.update({"learn": prompt, "llm": llm})
-        if name and _clean(name):
-            request["name"] = _clean(name)[:MAX_NAME]
-    elif learn is not None:
-        learn = learn.strip()
-        if not learn or len(learn) > MAX_INSTRUCTIONS:
-            raise RunRefused(f"Say what FlowDesk should do, and on which site, in at most {MAX_INSTRUCTIONS} characters.")
-        llm = current_llm_settings(get_config())
-        if problem := model_problem(llm):
-            raise RunRefused(f"Learning a routine needs the model: {problem}")
-        request.update({"learn": learn, "llm": llm})
-        if name and _clean(name):
-            request["name"] = _clean(name)[:MAX_NAME]
+    if name and _clean(name):
+        request["name"] = _clean(name)[:MAX_NAME]
+    llm = current_llm_settings(get_config())
+    no_model = model_problem(llm)
+    routine, said = learned_for(prompt, get_routine_store().list()) if supports_prompts(status) else (None, {})
+    if routine is not None:
+        values, problem = run_values(routine.routine(), said)
+        if values is None:  # a value it says cannot be used: done with the model instead
+            logger.info("Not reusing %r for this request: %s", routine.name, problem)
+            routine = None
+    if routine is not None:
+        # The learned steps and the values the request says (the others keep the learned ones). The routine is also
+        # the one candidate, for a FlowDesk that picks among candidates with one model call.
+        request.update({"prompt": prompt, "routine": routine.routine(), "inputs": said,
+                        "candidates": [routine.routine()]})
+        if not no_model:
+            request["llm"] = llm  # to do it again with the model if the steps no longer work
     else:
-        assert routine is not None
-        values, problem = run_values(routine.routine(), inputs)
-        if problem:
-            raise RunRefused(problem)
-        request.update({"routine": routine.routine(), "inputs": values})
+        if no_model:
+            raise RunRefused(f"Doing this the first time needs FlowDesk's model: {no_model}")
+        # A FlowDesk older than requests in plain words learns (and does) the request.
+        request.update({"prompt": prompt, "llm": llm, "candidates": []} if supports_prompts(status)
+                       else {"learn": prompt, "llm": llm})
 
-    info = {"deviceId": device_id, "computer": computer, "sentAt": time.time(), "routineId": routine.id if routine else None,
-            "name": routine.name if routine else (request.get("name") or None), "learn": learn is not None,
-            "prompt": prompt is not None, "instructions": learn if learn is not None else prompt}
+    info = {"deviceId": device_id, "computer": computer, "sentAt": time.time(),
+            "routineId": routine.id if routine else None, "name": routine.name if routine else request.get("name"),
+            "instructions": prompt}
     await broker.set_value(_info_key(run_id), json.dumps(info))
     await broker.set_task_device(_key(run_id), device_id)
     if not await broker.send_to_device(device_id, {"type": p.ROUTINE_START, "routine": request}):
-        raise RunRefused(f"FlowDesk on {computer} went offline before the routine could start. Try again once it is back.")
+        raise RunRefused(f"FlowDesk on {computer} went offline before the work could start. Try again once it is back.")
     await broker.set_value(_current_key(device_id), run_id)
-    logger.info("Web routine %s (%s) sent to %s", run_id,
-                "a request" if prompt is not None else "learning" if learn is not None else routine.name, computer)
+    logger.info("Web request %s sent to %s (%s)", run_id, computer,
+                f"replaying {routine.name!r}" if routine else "learning it with the model")
     return run_id
 
 
@@ -659,7 +758,6 @@ def public_result(result: dict) -> dict:
             "modelCalls": result.get("modelCalls") if isinstance(result.get("modelCalls"), int) else None,
             "durationSeconds": _seconds(result.get("duration")), "learnedRoutineId": result.get("learnedRoutineId"),
             "learnedRoutineName": result.get("learnedRoutineName"),
-            "learnedRoutineApproved": result.get("learnedRoutineApproved"),
             "usedRoutine": result.get("usedRoutine"), "usedInputs": result.get("usedInputs")}
     return {k: v for k, v in data.items() if v is not None}
 
@@ -679,42 +777,55 @@ async def handle_routine_progress(device, message: dict) -> None:
     await broker.append_event(_key(run_id), {"type": p.ROUTINE_PROGRESS, "text": text.strip()[:1000], "at": time.time()})
 
 
+def _same_actions(a: list, b: list) -> bool:
+    return [s.get("action") for s in a] == [s.get("action") for s in b]
+
+
 def _keep_learned(learned: dict, result: dict, info: dict, device) -> None:
-    """Keeps the steps FlowDesk learned: approved at once (FLOWDESK_ROUTINE_AUTO_SAVE), or pending. Steps learned
-    again because a saved routine failed become that routine's new version."""
+    """Keeps the steps FlowDesk learned, so that the same request runs them next time without the model.
+    - New steps for the routine that was replayed (it failed, or a list it reads had moved) replace its steps, when
+      they are for the same request: the same values, or the same kind of steps. Otherwise they are kept apart.
+    - Steps for a request already kept word for word replace those, rather than being kept twice."""
     routine, problem = validate_routine(learned)
     if routine is None:
-        logger.warning("FlowDesk on %s learned a routine that cannot be kept: %s", device.name, problem)
+        logger.warning("FlowDesk on %s learned steps that cannot be kept: %s", device.name, problem)
         result["outcome"] = p.ROUTINE_FAILED
-        result["message"] = f"FlowDesk learned steps that cannot be kept as a routine: {problem}"
+        result["message"] = f"FlowDesk learned steps that cannot be kept: {problem}"
         return
-    store, save = get_routine_store(), auto_save()
-    replaced = store.find(result.get("usedRoutine") or "") if result.get("replaces") else None
-    if replaced is not None and save:
-        item, problem = store.update(replaced.id, {**routine, "name": replaced.name}, approved=True)
-    else:
-        item, problem = store.add(routine, approved=save, source="learned", computer=device.name,
-                                  instructions=info.get("instructions"), rename=True)
+    store = get_routine_store()
+    prompt = info.get("instructions") or ""
+    relearned = (result.get("modelCalls") or 0) > 0  # else the replay found a moved list again: same request words
+    used = store.get(info.get("routineId") or "") if result.get("replaces") else None
+    if used is not None:
+        defaults = {i["name"]: (i.get("default") or "").casefold() for i in used.inputs}
+        same_values = all(defaults.get(k) == str(v).casefold() for k, v in (result.get("usedInputs") or {}).items())
+        if not (same_values or _same_actions(used.steps, routine["steps"]) or not relearned):
+            used = None
+    if used is None and relearned:
+        words = [w for w, _, _ in _words(prompt)]
+        used = next((r for r in store.list() if r.instructions and [w for w, _, _ in _words(r.instructions)] == words), None)
+    if used is not None:
+        item = store.replace(used.id, routine, computer=device.name, instructions=prompt if relearned else None)
+        if item is not None:
+            result["learnedRoutineId"], result["learnedRoutineName"] = item.id, item.name
+            result["message"] = (str(result.get("message") or "") + " FlowDesk keeps the new steps for this request: "
+                                 "next time they run without the model.").strip()
+            logger.info("FlowDesk on %s gave %r new steps", device.name, item.name)
+            return
+    item, problem = store.add(routine, computer=device.name, instructions=prompt, rename=True)
     if item is None:
         result["outcome"] = p.ROUTINE_FAILED
-        result["message"] = f"FlowDesk learned the routine, but it could not be kept: {problem}"
+        result["message"] = f"FlowDesk did the work, but its steps could not be kept: {problem}"
         return
     result["learnedRoutineId"], result["learnedRoutineName"] = item.id, item.name
-    result["learnedRoutineApproved"] = item.approved
-    if item.approved:
-        note = (f' The routine "{item.name}" now has these new steps.' if replaced is not None else
-                f' The steps are saved as the routine "{item.name}": next time FlowDesk runs them without the model.')
-    else:
-        note = (f' The steps are saved as the routine "{item.name}". It waits for approval on the FlowDesk server\'s '
-                "admin page (Web routines, shown with FLOWDESK_ADMIN_ADVANCED=true) before it is reused.")
-    result["message"] = (str(result.get("message") or "") + note).strip()
-    logger.info("FlowDesk on %s learned the web routine %r (%s)", device.name, item.name,
-                "saved" if item.approved else "waiting for approval")
+    result["message"] = (str(result.get("message") or "") + " FlowDesk keeps the steps: the next request like this "
+                         "runs them without the model.").strip()
+    logger.info("FlowDesk on %s learned the steps of %r", device.name, item.name)
 
 
 async def handle_routine_result(device, message: dict) -> None:
     """A run's result from FlowDesk (routine.result). A computer may only answer runs sent to it, once. The steps it
-    learned are kept as a routine: approved at once, or pending for a person to approve (FLOWDESK_ROUTINE_AUTO_SAVE)."""
+    learned are kept for the next time the same request is made."""
     broker = get_broker()
     result = dict(message.get("routineResult") or {})
     run_id = result.get("runId")
@@ -730,16 +841,13 @@ async def handle_routine_result(device, message: dict) -> None:
     replaces = result.pop("replaces", False) is True
     if isinstance(used, str) and used:
         result["usedRoutine"] = used
-        if isinstance(used_inputs, dict):
-            result["usedInputs"] = {str(k): str(v) for k, v in used_inputs.items()}
+    if isinstance(used_inputs, dict):
+        result["usedInputs"] = {str(k): str(v) for k, v in used_inputs.items()}
     if learned is not None:
         result["replaces"] = replaces
         _keep_learned(learned, result, info, device)
         result.pop("replaces", None)
-    routine_id = info.get("routineId")
-    if not routine_id and result.get("usedRoutine"):
-        used_item = get_routine_store().find(result["usedRoutine"])
-        routine_id = used_item.id if used_item else None
+    routine_id = info.get("routineId") or result.get("learnedRoutineId")
     if routine_id:
         get_routine_store().record_run(routine_id, {
             "at": _now(), "computer": device.name, "outcome": result.get("outcome"),
@@ -749,99 +857,35 @@ async def handle_routine_result(device, message: dict) -> None:
 
 # ---- what a message asks for ---------------------------------------------------------------
 
-_RUN = re.compile(r"^\s*(?:please\s+)?run\s+(?:the\s+)?(?:(?:web\s+)?routine\s+)?"
-                  r"(?:\"([^\"]+)\"|'([^']+)'|“([^”]+)”|(.+?))(?:\s+(?:with|using)\b(.*))?\s*\.?\s*$",
-                  re.IGNORECASE | re.DOTALL)
-_LEARN = re.compile(r"^\s*(?:please\s+)?learn\b\s*:?\s*(.*)$", re.IGNORECASE | re.DOTALL)
+_FOLDER = re.compile(r"(?<![A-Za-z0-9_])folder\s*[=:]\s*(?:\"([^\"\n]{1,200})\"|'([^'\n]{1,200})'|([^,;\n]{1,200}))",
+                     re.IGNORECASE)
 
 
-def parse_inputs(text: str, names) -> dict[str, str]:
-    """`name = value` (or `name: value`) pairs for the given input names, in any case. A value is quoted, or runs to a
-    comma, a semicolon, the end of the line, or ` and <name> =`."""
-    names = list(names)
-    if not names or not text:
-        return {}
-    by_lower = {n.lower(): n for n in names}
-    alternatives = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
-    stop = rf"(?=\s*[,;\n]|\s+and\s+(?:{alternatives})\s*[=:]|\s*$)"
-    pattern = re.compile(rf"(?<![A-Za-z0-9_])({alternatives})\s*[=:]\s*(?:\"([^\"]*)\"|'([^']*)'|“([^”]*)”|(.*?){stop})",
-                         re.IGNORECASE)
-    values = {}
-    for m in pattern.finditer(text):
-        value = next((g for g in m.groups()[1:] if g is not None), "")
-        values[by_lower[m.group(1).lower()]] = value.strip().rstrip(".").strip()
-    return values
+def parse_folder(text: str) -> str | None:
+    """`folder = <name>` in a request (quoted, or up to a comma, a semicolon or the end of the line)."""
+    m = _FOLDER.search(text or "")
+    if m is None:
+        return None
+    value = next(g for g in m.groups() if g is not None)
+    return value.strip().rstrip(".").strip() or None
 
 
-def parse_request(text: str, data: dict, routines: list[WebRoutine]) -> dict:
-    """What a message asks for:
-    - {"learn": ..., "name": ...} for `Learn: …` or a data part {"learn": …};
-    - {"routine": WebRoutine | None, "asked": name, "inputs": {...}, "folder": ...} for `Run "<name>" with …` or a data
-      part {"routine": name, …};
-    - {"prompt": text, "folder": ...} for anything else: a request in plain words, which FlowDesk matches to a saved
-      routine or does with the model. It may also carry "routine" (a routine the text names, with the inputs written
-      `name = value`), for a FlowDesk too old to take a request in plain words.
-    - {} for an empty message."""
+def parse_request(text: str, data: dict) -> dict:
+    """What a message asks for: {"prompt": text, "folder": ..., "name": ...}, or {} for an empty message. The request
+    is the text, or a data part {"prompt": ...}; a data part may also give "folder" and "name". (Earlier versions'
+    data parts {"learn": ...} are requests too.)"""
     folder = data.get("folder") if isinstance(data.get("folder"), str) else None
-    if isinstance(data.get("learn"), str):
-        return {"learn": data["learn"], "name": data.get("name") if isinstance(data.get("name"), str) else None}
-    if isinstance(data.get("prompt"), str) and data["prompt"].strip():
-        return {"prompt": data["prompt"].strip(), "folder": folder,
-                "name": data.get("name") if isinstance(data.get("name"), str) else None}
-    by_name = {r.name.lower(): r for r in routines}
-    if isinstance(data.get("routine"), str):
-        routine = by_name.get(_clean(data["routine"]).lower())
-        inputs = data.get("inputs") if data.get("inputs") is not None else (
-            parse_inputs(text, [i["name"] for i in routine.inputs]) if routine else {})
-        return {"routine": routine, "asked": data["routine"], "inputs": inputs, "folder": folder}
-    if m := _LEARN.match(text):
-        return {"learn": m.group(1), "name": data.get("name") if isinstance(data.get("name"), str) else None}
+    name = data.get("name") if isinstance(data.get("name"), str) else None
+    for key in ("prompt", "learn"):
+        if isinstance(data.get(key), str) and data[key].strip():
+            return {"prompt": data[key].strip(), "folder": folder, "name": name}
     if not text:
         return {}
-
-    routine, asked, rest, explicit = None, None, text, False
-    if m := _RUN.match(text):
-        quoted = next((g for g in m.groups()[:3] if g), None)
-        asked = _clean(quoted or m.group(4))
-        rest = m.group(5) or ""
-        routine = by_name.get(asked.lower())
-        if routine is None and not quoted:
-            # "Run Document library category = Manuals" with no "with": the longest routine name the text starts with.
-            for r in sorted(routines, key=lambda r: len(r.name), reverse=True):
-                if asked.lower().startswith(r.name.lower()):
-                    routine, rest = r, asked[len(r.name):] + " " + rest
-                    break
-        # A quoted name with no web address asks for that routine and nothing else.
-        explicit = routine is not None or (quoted is not None and not _URL.search(text))
-    if routine is None:
-        # A routine named anywhere in the text, when exactly one is.
-        named = [r for r in routines if re.search(rf"(?<![\w]){re.escape(r.name)}(?![\w])", text, re.IGNORECASE)]
-        if len(named) == 1:
-            routine, rest = named[0], text
-    names = [i["name"] for i in routine.inputs] if routine else []
-    if folder is None and "folder" not in {n.lower() for n in names}:
-        folder = parse_inputs(rest, ["folder"]).get("folder")
-    inputs = data.get("inputs") if data.get("inputs") is not None else parse_inputs(rest, names)
-    asked_for = {"routine": routine, "asked": asked or (routine.name if routine else None), "inputs": inputs, "folder": folder}
-    return asked_for if explicit else {"prompt": text, **asked_for}
+    return {"prompt": text, "folder": folder if folder is not None else parse_folder(text), "name": name}
 
 
-def _routine_line(r: WebRoutine) -> str:
-    inputs = ", ".join(f'{i["name"]} (default "{i["default"]}")' if i.get("default") else i["name"] for i in r.inputs)
-    line = f'- "{r.name}"'
-    if r.description:
-        line += f": {r.description[:200]}"
-    return line + (f" Inputs: {inputs}." if inputs else " No inputs.")
-
-
-def routines_text(routines: list[WebRoutine]) -> str:
-    approved = [r for r in routines if r.approved]
-    if not approved:
-        return "No web routines are saved yet: the first request for a site teaches FlowDesk one."
-    lines = [_routine_line(r) for r in approved[:MAX_CARD_ROUTINES]]
-    if len(approved) > MAX_CARD_ROUTINES:
-        lines.append(f"…and {len(approved) - MAX_CARD_ROUTINES} more.")
-    return "The approved web routines:\n" + "\n".join(lines)
+EXAMPLE = "Open https://…, choose Reports as the category, click Search and download the PDF files."
+EXAMPLE_REQUEST = "Open https://example.org/reports, choose March as the month, click Search and download the PDF files"
 
 
 def result_text(result: dict) -> str:
@@ -860,13 +904,11 @@ def result_text(result: dict) -> str:
             lines.append(f"…and {len(files) - 25} more (all are in the data part).")
     elif result.get("links"):
         lines.append(f"Links found: {len(result['links'])} (in the data part).")
-    # Only when the saved routine did the job: when it failed, the message says so and what was done instead.
-    if result.get("usedRoutine") and not result.get("learnedRoutineName") and result.get("outcome") == p.ROUTINE_SUCCEEDED:
+    # Only when the learned steps did the job: when they failed, the message says so and what was done instead.
+    if result.get("usedRoutine") and not (result.get("modelCalls") or 0) and result.get("outcome") == p.ROUTINE_SUCCEEDED:
         inputs = ", ".join(f"{k} = {v}" for k, v in (result.get("usedInputs") or {}).items())
-        calls = result.get("modelCalls") or 0
-        picked = f"{calls} model call picked it" if calls == 1 else f"{calls} model calls picked it" if calls else "it was named"
-        lines.append(f'Ran the saved routine "{result["usedRoutine"]}"' + (f" with {inputs}" if inputs else "") +
-                     f": {picked}, and its steps ran without the model.")
+        lines.append("Ran the steps FlowDesk learned the first time this was asked" + (f" (with {inputs})" if inputs else "") +
+                     ", without the model.")
     log = result.get("log") or []
     if log:
         lines.append("What FlowDesk did:")
@@ -881,17 +923,16 @@ def result_text(result: dict) -> str:
 
 def agent_card(url: str):
     scheme = "flowdeskKey"
-    routines = get_routine_store().list()
     return pb.AgentCard(
         name="FlowDesk web routines",
         description=(
             "Does work on websites on one paired computer, in its own browser: open a web address, choose values, "
             "search, collect the links of a list across all its pages and download the files, saved in the download "
             "folder set in FlowDesk there. Say what to do in plain words, with the web address, for example: Open "
-            "https://…, choose Reports as the category, click Search and download the PDF files. FlowDesk runs "
-            "the saved routine that does it, without the model; when none does, it does the work with its model once "
-            "and keeps the steps for next time. The answer says what was saved, where, and what failed. A saved "
-            "routine can also be run by name: Run \"<routine name>\" with <input> = <value>.\n\n" + routines_text(routines)
+            "https://…, choose Reports as the category, click Search and download the PDF files. The first time, "
+            "FlowDesk does it with its model and keeps the steps; the next time the same request is made (with the "
+            "same or other values, such as another category), the steps run without the model. The answer says what "
+            "was saved, where, and what failed."
         ),
         version="1.0.0",
         supported_interfaces=[
@@ -907,12 +948,10 @@ def agent_card(url: str):
         default_output_modes=["text/plain", "application/json"],
         skills=[pb.AgentSkill(
             id="web-routine",
-            name="Run a web routine",
-            description="Does a website task said in plain words (or a saved routine by name), and reports the files it "
-                        "saved.",
+            name="Do web work",
+            description="Does a website task said in plain words, and reports the files it saved.",
             tags=["web", "routine", "download", "automation"],
-            examples=(["Open https://example.org/reports, choose March as the month, click Search and download the PDF "
-                       "files"] + [f'Run "{r.name}"' for r in routines if r.approved][:2]),
+            examples=[EXAMPLE_REQUEST],
         )],
     )
 
@@ -962,9 +1001,9 @@ class _Started:
 
 
 class RoutineRequestHandler(RequestHandler):
-    """Does web work on the computer whose key the request carries: a request in plain words (the saved routine it
-    matches, or with the model), a saved routine by name, or learning one. A blocking send is answered with one
-    Message; a stream is a task whose steps are `working` updates, ending `completed`, `failed` or `canceled`."""
+    """Does web work said in plain words on the computer whose key the request carries: with the steps learned the
+    first time the same request was made, or with the model. A blocking send is answered with one Message; a stream is
+    a task whose steps are `working` updates, ending `completed`, `failed` or `canceled`."""
 
     async def _start(self, params, context) -> _Started:
         device_id = context.state["flowdesk_device_id"]
@@ -976,8 +1015,6 @@ class RoutineRequestHandler(RequestHandler):
         text = "\n".join(t for t in get_text_parts(message.parts) if t).strip()
         if len(text) > MAX_INSTRUCTIONS:
             raise InvalidParamsError(message=f"Keep the message under {MAX_INSTRUCTIONS} characters.")
-        routines = get_routine_store().list()
-
         def reply(words: str, outcome: str = p.ROUTINE_FAILED, **extra) -> _Started:
             return _Started(reply=_answer(message, words, {"outcome": outcome, "message": words, **extra}))
 
@@ -988,28 +1025,11 @@ class RoutineRequestHandler(RequestHandler):
                 return reply("Stopping the web routine FlowDesk is running.", p.ROUTINE_CANCELLED, runId=current)
             return reply("FlowDesk is not running a web routine on this computer.", p.ROUTINE_CANCELLED)
 
-        asked = parse_request(text, data, routines)
+        asked = parse_request(text, data)
         if not asked:
-            return reply("Say what FlowDesk should do on which web address, for example: Open https://…, choose "
-                         "Reports as the category, click Search and download the PDF files.\n\n"
-                         + routines_text(routines))
-        status = (await get_broker().list_statuses()).get(device_id)
+            return reply("Say what FlowDesk should do on which web address, for example: " + EXAMPLE)
         try:
-            if "learn" in asked:
-                run_id = await start_run(device_id, learn=asked["learn"], name=asked.get("name"))
-            elif "prompt" in asked and (supports_prompts(status) or asked.get("routine") is None):
-                # A FlowDesk too old to match a request to the saved routines learns and does it.
-                run_id = await start_run(device_id, prompt=asked["prompt"], folder=asked.get("folder"),
-                                         name=asked.get("name"))
-            else:
-                routine = asked.get("routine")
-                if routine is None:
-                    return reply(f'There is no web routine named "{asked["asked"]}".\n\n' + routines_text(routines))
-                if not routine.approved:
-                    return reply(f'The routine "{routine.name}" waits for approval on the FlowDesk server\'s admin page '
-                                 "(Web routines, shown with FLOWDESK_ADMIN_ADVANCED=true), so it cannot run yet.")
-                run_id = await start_run(device_id, routine=routine, inputs=asked.get("inputs"),
-                                         folder=asked.get("folder"))
+            run_id = await start_run(device_id, asked["prompt"], folder=asked.get("folder"), name=asked.get("name"))
         except RunRefused as refused:
             return reply(str(refused))
         return _Started(run_id, context_id=message.context_id or run_id)
@@ -1176,51 +1196,20 @@ async def routines_route(request: Request) -> Response:
 
 
 async def _admin_body(request: Request) -> tuple[dict | None, Response | None]:
-    from .server import _admin, _json_object
+    from .server import _admin
 
     if (denied := _admin(request)) is not None:
         return None, denied
-    if request.method in ("GET", "DELETE"):
-        return {}, None
-    body = await _json_object(request)
-    if body is None:
-        return None, JSONResponse({"error": "Send a JSON object."}, 400)
-    return body, None
+    return {}, None
 
 
 async def list_routines(request: Request) -> Response:
+    """The learned web tasks, the most recently used first."""
     _, denied = await _admin_body(request)
     if denied:
         return denied
-    return JSONResponse([r.public() for r in get_routine_store().list()], headers={"Cache-Control": "no-store"})
-
-
-async def add_routine(request: Request) -> Response:
-    body, denied = await _admin_body(request)
-    if denied:
-        return denied
-    routine, error = validate_routine(body)
-    if routine is None:
-        return JSONResponse({"error": error}, 400)
-    item, error = get_routine_store().add(routine, approved=body.get("approved") is not False, source="admin")
-    if item is None:
-        return JSONResponse({"error": error}, 409)
-    return JSONResponse(item.public(), status_code=201)
-
-
-async def update_routine(request: Request) -> Response:
-    body, denied = await _admin_body(request)
-    if denied:
-        return denied
-    routine = None
-    if set(body) - {"approved"}:  # the whole routine; {"approved": true} alone only approves it
-        routine, error = validate_routine(body)
-        if routine is None:
-            return JSONResponse({"error": error}, 400)
-    item, error = get_routine_store().update(request.path_params["routine_id"], routine, body.get("approved") is True)
-    if item is None:
-        return JSONResponse({"error": error}, 404 if error == "not found" else 409)
-    return JSONResponse(item.public())
+    items = sorted(get_routine_store().list(), key=_last_used, reverse=True)
+    return JSONResponse([r.public() for r in items], headers={"Cache-Control": "no-store"})
 
 
 async def delete_routine(request: Request) -> Response:
@@ -1230,50 +1219,6 @@ async def delete_routine(request: Request) -> Response:
     if not get_routine_store().delete(request.path_params["routine_id"]):
         return JSONResponse({"error": "not found"}, 404)
     return Response(status_code=204)
-
-
-def _device_id(body: dict) -> tuple[str | None, Response | None]:
-    from .server import get_device_store
-
-    device_id = body.get("deviceId")
-    if not isinstance(device_id, str) or get_device_store().get(device_id) is None:
-        return None, JSONResponse({"error": "Choose a paired computer."}, 400)
-    return device_id, None
-
-
-async def try_routine(request: Request) -> Response:
-    body, denied = await _admin_body(request)
-    if denied:
-        return denied
-    routine = get_routine_store().get(request.path_params["routine_id"])
-    if routine is None:
-        return JSONResponse({"error": "not found"}, 404)
-    device_id, problem = _device_id(body)
-    if problem:
-        return problem
-    try:
-        run_id = await start_run(device_id, routine=routine, inputs=body.get("inputs"), folder=body.get("folder"))
-    except RunRefused as refused:
-        return JSONResponse({"error": str(refused)}, 409)
-    return JSONResponse({"runId": run_id}, status_code=202)
-
-
-async def learn_routine(request: Request) -> Response:
-    body, denied = await _admin_body(request)
-    if denied:
-        return denied
-    device_id, problem = _device_id(body)
-    if problem:
-        return problem
-    instructions = body.get("instructions")
-    if not isinstance(instructions, str):
-        return JSONResponse({"error": "Say what FlowDesk should do, and on which site."}, 400)
-    try:
-        run_id = await start_run(device_id, learn=instructions,
-                                 name=body.get("name") if isinstance(body.get("name"), str) else None)
-    except RunRefused as refused:
-        return JSONResponse({"error": str(refused)}, 409)
-    return JSONResponse({"runId": run_id}, status_code=202)
 
 
 async def get_run(request: Request) -> Response:
@@ -1292,10 +1237,6 @@ routes = [
     Route(ROUTINES_PATH, routines_route, methods=["POST"]),
     *[Route(ROUTINES_PATH + path, agent_card_route, methods=["GET"]) for path in CARD_PATHS],
     Route("/flowdesk/routines", list_routines, methods=["GET"]),
-    Route("/flowdesk/routines", add_routine, methods=["POST"]),
-    Route("/flowdesk/routines/learn", learn_routine, methods=["POST"]),
     Route("/flowdesk/routines/runs/{run_id:str}", get_run, methods=["GET"]),
-    Route("/flowdesk/routines/{routine_id:str}", update_routine, methods=["PUT"]),
     Route("/flowdesk/routines/{routine_id:str}", delete_routine, methods=["DELETE"]),
-    Route("/flowdesk/routines/{routine_id:str}/run", try_routine, methods=["POST"]),
 ]

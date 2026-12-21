@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using FlowDesk.Agent.Hosting;
 using FlowDesk.Agent.Routines;
+using FlowDesk.Agent.Tools;
 using FlowDesk.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -320,6 +321,12 @@ public sealed class WebRoutineBrowserTests : IAsyncLifetime
         Assert.StartsWith("Learned \"Document PDFs\" in 5 steps.", learned.Message);
         Assert.DoesNotContain("approval", learned.Message); // the server says what happens to the steps
 
+        // The task's page was open before the model's first turn: its view came with the task.
+        var first = string.Join("\n", model.Requests[0].SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Select(r => r.Result?.ToString()));
+        Assert.Contains("Opened " + _site.Page, first);
+        Assert.Contains("[1] dropdown \"Category\"", first);
+        Assert.IsType<string>(model.Requests[0].SelectMany(m => m.Contents.OfType<FunctionResultContent>()).First().Result); // plain text
+
         // What the model saw: the short view, with the fields numbered and the list's sample rows, not the whole page.
         var view = string.Join("\n", model.Requests[1].SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Select(r => r.Result?.ToString()));
         Assert.Contains("[1] dropdown \"Category\" (chosen: All) options: All | Policies | Manuals | Reports", view);
@@ -411,7 +418,7 @@ public sealed class WebRoutineBrowserTests : IAsyncLifetime
         Assert.Equal(new Dictionary<string, string> { ["category"] = "Manuals" }, result.UsedInputs);
         Assert.Null(result.Learned);
         AssertSavedAre(result, FakeDocumentSite.In("Manuals"));
-        Assert.Contains("Using the saved routine \"Document PDFs\" with category = Manuals: its steps run without the model.", lines);
+        Assert.Contains("Using the steps of \"Document PDFs\" with category = Manuals: they run without the model.", lines);
         // The model saw the request and the routines, as data.
         var asked = string.Join("\n", model.Requests[0].Select(m => m.Text));
         Assert.Contains("select the category as Manuals", asked);
@@ -434,7 +441,7 @@ public sealed class WebRoutineBrowserTests : IAsyncLifetime
 
         Assert.True(result.Outcome == WebRoutineOutcome.Succeeded, result.Message + "\n" + string.Join("\n", result.Log));
         Assert.Equal(new Dictionary<string, string> { ["category"] = "Reports" }, result.UsedInputs);
-        Assert.Contains("Using the saved routine \"Document PDFs\" with category = Reports (as last time: the request did not say): its steps run without the model.", lines);
+        Assert.Contains("Using the steps of \"Document PDFs\" with category = Reports (as last time: the request did not say): they run without the model.", lines);
         AssertSavedAre(result, FakeDocumentSite.In("Reports"));
     }
 
@@ -504,6 +511,187 @@ public sealed class WebRoutineBrowserTests : IAsyncLifetime
         // The model was told, and the empty collect was not recorded.
         var told = string.Join("\n", model.Requests[2].SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Select(r => r.Result?.ToString()));
         Assert.Contains("Nothing was collected: the list had 40 row(s), but none showing \"Customs Duty\"", told);
+    }
+
+    [BrowserFact]
+    public async Task A_request_done_before_runs_the_steps_the_server_sends_without_any_model_call()
+    {
+        await using var browser = RealBrowserSearchTests.Browser(Path.Combine(_root, "profile"));
+        var model = new ScriptedChatClient(); // any call would answer "nothing more to do", and be counted
+        var runner = new WebRoutineRunner(browser, new FakeAgentFactory(model, checker: model), Options);
+        var lines = new List<string>();
+
+        var result = await runner.RunAsync(new WebRoutineRequest
+        {
+            RunId = "k1", Prompt = $"Open {_site.Page}, choose Policies as the category, click Search and download the PDF files", Llm = Llm,
+            Routine = Routine(), Inputs = new Dictionary<string, string> { ["category"] = "Policies" },
+            Candidates = [new WebRoutine { Name = "Ignored", Steps = [new() { Action = WebRoutineActions.Open, Url = _site.Page }] }],
+        }, CancellationToken.None, lines.Add);
+
+        Assert.True(result.Outcome == WebRoutineOutcome.Succeeded, result.Message + "\n" + string.Join("\n", result.Log));
+        Assert.Equal(0, result.ModelCalls);
+        Assert.Empty(model.Requests);
+        Assert.Equal("Document PDFs", result.Used);
+        Assert.Null(result.Learned);
+        Assert.False(result.Replaces);
+        Assert.Equal(11, result.Files.Count(f => f.Status == WebRoutineFileStatus.Saved)); // Policy-Broken.pdf is not a PDF
+        Assert.Equal("FlowDesk has done this request before: it runs the steps it learned then, without the model.", lines[0]);
+    }
+
+    [BrowserFact]
+    public async Task Learned_steps_that_fail_are_done_again_with_the_model_from_the_page_already_open()
+    {
+        await using var browser = RealBrowserSearchTests.Browser(Path.Combine(_root, "profile"));
+        var options = new WebRoutineOptions { DownloadFolder = Path.Combine(_root, "downloads"), AllowLocalPages = true, StepTimeout = TimeSpan.FromSeconds(2) };
+        var model = new ScriptedChatClient([.. LearnScript("Manuals").Skip(1)]); // no open: the page is already open
+        var runner = new WebRoutineRunner(browser, new FakeAgentFactory(model, checker: model), options);
+        var broken = Routine();
+        broken = new WebRoutine { Name = broken.Name, Inputs = broken.Inputs, Steps = [.. broken.Steps.Select(s => s.Action == WebRoutineActions.Collect
+            ? new WebRoutineStep { Action = s.Action, Target = "div.old-list > div.row", Where = s.Where, FileTypes = s.FileTypes } : s)] };
+
+        var result = await runner.RunAsync(new WebRoutineRequest
+        {
+            RunId = "k2", Prompt = $"Open {_site.Page}, choose Manuals, search and download the PDFs", Llm = Llm, Routine = broken,
+            Inputs = new Dictionary<string, string> { ["category"] = "Manuals" },
+        }, CancellationToken.None);
+
+        Assert.True(result.Outcome == WebRoutineOutcome.Succeeded, result.Message + "\n" + string.Join("\n", result.Log));
+        Assert.Equal(5, result.ModelCalls); // choose, click, collect, download, finish
+        Assert.True(result.Replaces);
+        Assert.Equal("Document PDFs", result.Used);
+        Assert.Equal("Document PDFs", result.Learned!.Name);
+        Assert.Equal(WebRoutineActions.Open, result.Learned.Steps[0].Action);
+        Assert.Equal("div.results > div.row:not(.header)", result.Learned.Steps.Single(s => s.Action == WebRoutineActions.Collect).Target);
+        Assert.Contains("The learned steps of \"Document PDFs\" did not work this time", result.Message);
+        AssertSavedAre(result, FakeDocumentSite.In("Manuals"));
+    }
+
+    [BrowserFact]
+    public async Task A_list_that_moved_is_found_again_and_the_steps_come_back_repaired()
+    {
+        await using var browser = RealBrowserSearchTests.Browser(Path.Combine(_root, "profile"));
+        var options = new WebRoutineOptions
+        {
+            DownloadFolder = Path.Combine(_root, "downloads"), AllowLocalPages = true, FindListAfter = TimeSpan.FromSeconds(1),
+        };
+        var runner = new WebRoutineRunner(browser, new FakeAgentFactory(new ScriptedChatClient()), options);
+        var moved = Routine();
+        moved = new WebRoutine { Name = moved.Name, Inputs = moved.Inputs, Steps = [.. moved.Steps.Select(s => s.Action == WebRoutineActions.Collect
+            ? new WebRoutineStep { Action = s.Action, Target = "div.results-old > div.row", Where = s.Where, FileTypes = s.FileTypes } : s)] };
+        var lines = new List<string>();
+
+        var result = await runner.RunAsync(new WebRoutineRequest
+        {
+            RunId = "m1", Routine = moved, Inputs = new Dictionary<string, string> { ["category"] = "Manuals" },
+        }, CancellationToken.None, lines.Add);
+
+        Assert.True(result.Outcome == WebRoutineOutcome.Succeeded, result.Message + "\n" + string.Join("\n", result.Log));
+        Assert.Equal(0, result.ModelCalls);
+        AssertSavedAre(result, FakeDocumentSite.In("Manuals"));
+        Assert.True(result.Replaces);
+        Assert.Equal("Document PDFs", result.Used);
+        var repaired = result.Learned!.Steps[3];
+        Assert.NotEqual("div.results-old > div.row", repaired.Target);
+        Assert.Equal("{category}", repaired.Where); // only the selector changed
+        Assert.Equal("{category}", result.Learned.Steps[1].Value);
+        Assert.Contains(lines, l => l.Contains("FlowDesk found it again"));
+
+        // The repaired steps run as they are.
+        var again = await runner.RunAsync(new WebRoutineRequest
+        {
+            RunId = "m2", Routine = result.Learned, Inputs = new Dictionary<string, string> { ["category"] = "Reports" },
+        }, CancellationToken.None);
+        Assert.True(again.Outcome == WebRoutineOutcome.Succeeded, again.Message);
+        Assert.Null(again.Learned);
+        AssertSavedAre(again, FakeDocumentSite.In("Reports"));
+    }
+
+    [BrowserFact]
+    public async Task Stop_ends_a_learning_run_in_the_middle_of_an_action()
+    {
+        await using var browser = RealBrowserSearchTests.Browser(Path.Combine(_root, "profile"));
+        // No row shows the value: collect waits for the list to change, which it never does.
+        var model = new ScriptedChatClient(
+            ScriptedChatClient.Call("collect", new() { ["list"] = "L1", ["only_rows_with"] = "Customs Duty", ["file_types"] = "pdf" }),
+            ScriptedChatClient.Call("finish", new() { ["summary"] = "Done." }));
+        var runner = new WebRoutineRunner(browser, new FakeAgentFactory(model), Options);
+        using var stop = new CancellationTokenSource();
+        var lines = new List<string>();
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        var run = runner.RunAsync(new WebRoutineRequest { RunId = "s1", Learn = $"On {_site.Page} download the Customs Duty PDFs", Llm = Llm },
+            stop.Token, line => { lock (lines) lines.Add(line); });
+        while (model.Requests.Count < 1 && timer.Elapsed < TimeSpan.FromSeconds(20)) await Task.Delay(50);
+        await Task.Delay(1500); // collect is under way
+        stop.Cancel();
+        var result = await run;
+
+        Assert.Equal(WebRoutineOutcome.Cancelled, result.Outcome);
+        Assert.True(timer.Elapsed < TimeSpan.FromSeconds(9), $"took {timer.Elapsed}"); // not the 10 s collect waits for a change
+    }
+
+    [Fact]
+    public void A_task_names_the_address_to_open_first()
+    {
+        Assert.Equal("https://example.org/docs?a=1", LearnTools.FirstAddress("Open https://example.org/docs?a=1, choose Reports."));
+        Assert.Equal("http://example.org/x", LearnTools.FirstAddress("go to (http://example.org/x) and https://other.example/"));
+        Assert.Equal("https://example.org/list", LearnTools.FirstAddress("Open \"https://example.org/list\"."));
+        Assert.Null(LearnTools.FirstAddress("Open the documents page and download the PDFs"));
+        Assert.Null(LearnTools.FirstAddress("see file:///etc/passwd or javascript:alert(1)"));
+        Assert.Null(LearnTools.FirstAddress("https://"));
+    }
+
+    [Fact]
+    public void A_list_found_again_is_the_one_most_like_the_old()
+    {
+        Assert.Equal(3, FlowDesk.Agent.Routines.WebPage.Alike("div.results > div.row:not(.header)", "div.results-new > div.row:not(.header)"));
+        Assert.Equal(0, FlowDesk.Agent.Routines.WebPage.Alike("table#old tr", "ul.items > li"));
+        Assert.Equal(2, FlowDesk.Agent.Routines.WebPage.Alike("#list li.item", "ol#list > li"));
+    }
+
+    [Fact]
+    public async Task A_slow_model_call_says_it_is_still_waiting()
+    {
+        Assert.Equal("Still waiting for the model (2 min)…", ModelWait.Waiting(TimeSpan.FromMinutes(2)));
+        Assert.Equal("Still waiting for the model (30 s)…", ModelWait.Waiting(TimeSpan.FromSeconds(30)));
+        var quick = new SlowChatClient(TimeSpan.FromMilliseconds(1100), "done");
+        var agent = new FakeAgentFactory(quick, checker: quick).Create(Llm, new Microsoft.Agents.AI.ChatClientAgentOptions { Name = "t" });
+        var lines = new List<string>();
+        var response = await ModelWait.RunAsync(agent, [new ChatMessage(ChatRole.User, "hi")], TimeSpan.FromMilliseconds(400), lines.Add, CancellationToken.None);
+        Assert.Equal("done", response.Text);
+        Assert.Equal(2, lines.Count);
+        Assert.All(lines, l => Assert.StartsWith("Still waiting for the model (", l));
+        // Stopped while waiting: no more notices, and the call ends.
+        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+        var never = new SlowChatClient(TimeSpan.FromSeconds(30), "never");
+        var slow = new FakeAgentFactory(never, checker: never).Create(Llm, new Microsoft.Agents.AI.ChatClientAgentOptions { Name = "t" });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            ModelWait.RunAsync(slow, [new ChatMessage(ChatRole.User, "hi")], TimeSpan.FromMilliseconds(100), _ => { }, stop.Token));
+    }
+
+    private sealed class SlowChatClient(TimeSpan delay, string text) : IChatClient
+    {
+        public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(delay, cancellationToken);
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, text));
+        }
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task Tool_results_reach_the_model_as_plain_text()
+    {
+        var tool = ToolResults.Plain(AIFunctionFactory.Create(() => "Line one\n\"quoted\"", "say"));
+        var result = await ((AIFunction)tool).InvokeAsync(new AIFunctionArguments());
+        Assert.Equal("Line one\n\"quoted\"", result);
+        Assert.Same(tool, ToolResults.Plain(tool));
+        var number = await ((AIFunction)ToolResults.Plain(AIFunctionFactory.Create(() => 4, "four"))).InvokeAsync(new AIFunctionArguments());
+        Assert.Equal(4, ((System.Text.Json.JsonElement)number!).GetInt32()); // only text is unwrapped
     }
 
     [Fact]

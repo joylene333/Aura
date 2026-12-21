@@ -4,7 +4,7 @@
 const $ = id => document.getElementById(id);
 const label = p => p === 'openai-compatible' ? 'OpenAI-compatible' : p;
 const embed = document.body.dataset.mode === 'embed';
-// FLOWDESK_ADMIN_ADVANCED=true: the server marks the page, which then also shows the tips, the web routines and names.
+// FLOWDESK_ADMIN_ADVANCED=true: the server marks the page, which then also shows the tips and names.
 const advanced = document.body.dataset.advanced === 'true';
 const base = embed ? '../' : '';
 const tokenKey = embed ? 'flowdeskEmbedSession' : 'flowdeskAdminToken';
@@ -32,7 +32,8 @@ function show(signedIn) {
   clearInterval(refreshTimer);
   if (!signedIn) return;
   loadModel(); loadComputers();
-  if (advanced) { loadNotes(); loadRoutines(); }
+  loadRoutines();
+  if (advanced) loadNotes();
   refreshTimer = setInterval(loadComputers, 5000);
 }
 
@@ -123,35 +124,7 @@ $('noteAdd').onclick = async () => {
   loadNotes();
 };
 
-// ---- web routines ----
-
-const example = {
-  name: 'Document PDFs',
-  description: 'Downloads the PDFs of one category.',
-  inputs: [{ name: 'category', default: 'Reports', label: 'Category' }],
-  steps: [
-    { action: 'open', url: 'https://example.org/documents' },
-    { action: 'choose', label: 'Category', value: '{category}' },
-    { action: 'click', label: 'Search' },
-    { action: 'collect', target: 'div.results > div.row', where: '{category}', fileTypes: ['pdf'] },
-    { action: 'download' },
-  ],
-};
-$('routineJson').value = JSON.stringify(example, null, 2);
-
-function fillRoutineComputers(devices) {
-  const select = $('routineDevice');
-  const chosen = select.value;
-  const online = devices.filter(d => d.online);
-  select.innerHTML = '';
-  if (!online.length) { select.add(new Option('No computer online', '')); return; }
-  for (const d of online) {
-    const features = (d.status && d.status.features) || [];
-    const label = d.name + (features.includes('webRoutines') ? '' : ' (update FlowDesk for routines)');
-    select.add(new Option(label, d.id));
-  }
-  if (online.some(d => d.id === chosen)) select.value = chosen;
-}
+// ---- learned web tasks ----
 
 function el(tag, text, className) {
   const e = document.createElement(tag);
@@ -160,165 +133,44 @@ function el(tag, text, className) {
   return e;
 }
 
-function routineJson(r) {
-  return JSON.stringify({ name: r.name, description: r.description, inputs: r.inputs, steps: r.steps }, null, 2);
-}
-
-function showRun(result, title) {
-  const out = $('routineOut');
-  const lines = [title, result.message || ''];
-  if (result.folder) lines.push(`Folder: ${result.folder}`);
-  const files = result.files || [];
-  if (files.length) {
-    const count = s => files.filter(f => f.status === s).length;
-    lines.push(`Files: ${count('saved')} saved, ${count('alreadyThere')} already there, ${count('failed')} failed`);
-    for (const f of files.slice(0, 40)) lines.push(`  ${f.status === 'failed' ? '✗' : '✓'} ${f.name}${f.error ? ' (' + f.error + ')' : ''}`);
-    if (files.length > 40) lines.push(`  …and ${files.length - 40} more`);
-  }
-  if (result.modelCalls !== undefined) lines.push(`Model calls: ${result.modelCalls}`);
-  if (result.durationSeconds !== undefined) lines.push(`Took ${Math.round(result.durationSeconds)} s`);
-  if ((result.log || []).length) lines.push('', 'Steps:', ...result.log.map(l => '  ' + l));
-  out.textContent = lines.filter(l => l !== '').join('\n');
-}
-
-let routinePoll = null;
-async function followRun(runId, title) {
-  clearTimeout(routinePoll);
-  const started = Date.now();
-  const tick = async () => {
-    const r = await api('GET', `routines/runs/${encodeURIComponent(runId)}`);
-    if (!r.ok) { message('routineMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
-    if (r.data.state === 'done') {
-      const ok = r.data.result.outcome === 'succeeded';
-      message('routineMsg', ok ? 'Done.' : 'It did not work.', ok);
-      showRun(r.data.result, title);
-      loadRoutines();
-      return;
-    }
-    const steps = r.data.progress || [];
-    message('routineMsg', `${title}: working on the computer… ${Math.round((Date.now() - started) / 1000)} s` +
-      (steps.length ? ` · ${steps[steps.length - 1]}` : ''), true);
-    routinePoll = setTimeout(tick, 3000);
-  };
-  tick();
-}
-
-$('routineLearn').onclick = async () => {
-  const deviceId = $('routineDevice').value;
-  if (!deviceId) { message('routineMsg', 'Choose a computer that is online.', false); return; }
-  const r = await api('POST', 'routines/learn', { deviceId, name: $('routineLearnName').value, instructions: $('routineLearnText').value });
-  if (!r.ok) { message('routineMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
-  $('routineOut').textContent = '';
-  followRun(r.data.runId, 'Learning');
-};
-
-$('routineAdd').onclick = async () => {
-  let body;
-  try { body = JSON.parse($('routineJson').value); } catch { message('routineMsg', 'That is not valid JSON.', false); return; }
-  const r = await api('POST', 'routines', body);
-  if (!r.ok) { message('routineMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
-  message('routineMsg', `Added "${r.data.name}".`, true);
-  loadRoutines();
-};
-
-function tryPanel(r, row) {
-  const tr = el('tr', null, 'panel');
-  const td = el('td'); td.colSpan = 4;
-  const fields = el('div', null, 'fields');
-  const boxes = {};
-  for (const input of r.inputs) {
-    const box = el('div');
-    const id = `try-${r.id}-${input.name}`;
-    const label = el('label', input.label || input.name); label.htmlFor = id;
-    const field = el('input'); field.id = id; field.value = input.default || ''; field.maxLength = 500;
-    box.append(label, field); fields.appendChild(box); boxes[input.name] = field;
-  }
-  const folderBox = el('div');
-  const folderLabel = el('label', 'Folder inside the download folder (optional)'); folderLabel.htmlFor = `try-${r.id}-folder`;
-  const folder = el('input'); folder.id = `try-${r.id}-folder`; folder.placeholder = r.name; folder.maxLength = 200;
-  folderBox.append(folderLabel, folder); fields.appendChild(folderBox);
-  const actions = el('div', null, 'actions tight');
-  const run = el('button', 'Run on the chosen computer');
-  run.onclick = async () => {
-    const deviceId = $('routineDevice').value;
-    if (!deviceId) { message('routineMsg', 'Choose a computer that is online.', false); return; }
-    const inputs = Object.fromEntries(Object.entries(boxes).map(([k, f]) => [k, f.value]));
-    const res = await api('POST', `routines/${encodeURIComponent(r.id)}/run`, { deviceId, inputs, folder: folder.value || undefined });
-    if (!res.ok) { message('routineMsg', (res.data && res.data.error) || `Error ${res.status}`, false); return; }
-    $('routineOut').textContent = '';
-    followRun(res.data.runId, `Running "${r.name}"`);
-    tr.remove();
-  };
-  const close = el('button', 'Close', 'secondary'); close.onclick = () => tr.remove();
-  actions.append(run, close);
-  td.append(fields, actions); tr.appendChild(td);
-  row.after(tr);
-}
-
-function editPanel(r, row) {
-  const tr = el('tr', null, 'panel');
-  const td = el('td'); td.colSpan = 4;
-  const area = el('textarea', null, 'json'); area.value = routineJson(r); area.spellcheck = false;
-  const actions = el('div', null, 'actions tight');
-  const save = el('button', 'Save');
-  save.onclick = async () => {
-    let body;
-    try { body = JSON.parse(area.value); } catch { message('routineMsg', 'That is not valid JSON.', false); return; }
-    const res = await api('PUT', `routines/${encodeURIComponent(r.id)}`, { ...body, approved: r.approved });
-    if (!res.ok) { message('routineMsg', (res.data && res.data.error) || `Error ${res.status}`, false); return; }
-    message('routineMsg', 'Saved.', true);
-    loadRoutines();
-  };
-  const close = el('button', 'Close', 'secondary'); close.onclick = () => tr.remove();
-  actions.append(save, close);
-  td.append(area, actions); tr.appendChild(td);
-  row.after(tr);
-}
-
+// The web requests FlowDesk has learned: the first time a request is made, FlowDesk does it with the model and the
+// server keeps the steps; the same request (with the same or other values) then runs them without the model.
 async function loadRoutines() {
   const r = await api('GET', 'routines');
   if (!r.ok) return;
   const body = $('routineRows');
   body.innerHTML = '';
-  const routines = r.data.slice().sort((a, b) => (a.approved - b.approved) || a.name.localeCompare(b.name));
-  const waiting = routines.filter(x => !x.approved).length;
-  $('navRoutines').textContent = String(waiting);
-  $('navRoutines').classList.toggle('hidden', waiting === 0);
-  if (!routines.length) { body.innerHTML = '<tr><td colspan="4" class="hint">No routines yet.</td></tr>'; return; }
-  for (const x of routines) {
+  $('navRoutines').textContent = String(r.data.length);
+  if (!r.data.length) {
+    body.innerHTML = '<tr><td colspan="4" class="hint">Nothing learned yet: the first web request FlowDesk is given is learned here.</td></tr>';
+    return;
+  }
+  for (const x of r.data) {
     const tr = el('tr');
-    const name = el('td', x.name);
-    if (x.description) name.appendChild(el('span', x.description, 'small'));
-    const inputs = x.inputs.map(i => i.default ? `${i.name} = ${i.default}` : i.name).join(', ');
-    name.appendChild(el('span', inputs ? `Inputs: ${inputs}` : 'No inputs', 'small'));
-    if (x.instructions && x.instructions !== x.description) name.appendChild(el('span', `Learned from: ${x.instructions}`, 'small'));
+    const request = el('td', x.request || x.description || x.name);
+    const inputs = x.inputs.filter(i => i.default).map(i => `${i.label || i.name}: ${i.default}`).join(', ');
+    if (inputs) request.appendChild(el('span', `Can change: ${inputs}`, 'small'));
     const steps = el('td');
     const ol = el('ol');
     for (const s of x.stepsInWords) ol.appendChild(el('li', s));
     steps.appendChild(ol);
-    const status = el('td');
-    status.appendChild(el('span', x.approved ? 'Approved' : 'Waiting for approval', 'badge ' + (x.approved ? 'ok' : 'wait')));
-    if (x.source === 'learned') status.appendChild(el('span', `learned${x.computer ? ' on ' + x.computer : ''}`, 'small'));
-    if (x.lastRun) status.appendChild(el('span', `Last run: ${x.lastRun.outcome}, ${x.lastRun.files} file(s), ${x.lastRun.at.replace('T', ' ').slice(0, 16)}`, 'small'));
+    const used = el('td');
+    if (x.lastRun) {
+      const ok = x.lastRun.outcome === 'succeeded';
+      used.appendChild(el('span', ok ? 'Worked' : 'Did not work', 'badge ' + (ok ? 'ok' : 'wait')));
+      used.appendChild(el('span', `${x.lastRun.at.replace('T', ' ').slice(0, 16)}${x.lastRun.computer ? ' on ' + x.lastRun.computer : ''}, ${x.lastRun.files} file(s)`, 'small'));
+    } else used.appendChild(el('span', `Learned ${x.updatedAt.replace('T', ' ').slice(0, 16)}${x.computer ? ' on ' + x.computer : ''}`, 'small'));
     const actions = el('td');
-    const approve = el('button', x.approved ? 'Unapprove' : 'Approve', x.approved ? 'secondary' : '');
-    approve.onclick = async () => {
-      const res = await api('PUT', `routines/${encodeURIComponent(x.id)}`, { approved: !x.approved });
-      if (!res.ok) { message('routineMsg', (res.data && res.data.error) || `Error ${res.status}`, false); return; }
-      message('routineMsg', x.approved ? 'Unapproved: A2A clients can no longer run it.' : 'Approved: A2A clients can run it.', true);
+    const forget = el('button', 'Forget', 'danger');
+    forget.title = 'The next such request is learned again, with the model';
+    forget.onclick = async () => {
+      if (!confirm('Forget these steps? The next such request is done with the model again, and learned anew.')) return;
+      const res = await api('DELETE', `routines/${encodeURIComponent(x.id)}`);
+      message('routineMsg', res.ok ? 'Forgotten.' : (res.data && res.data.error) || `Error ${res.status}`, res.ok);
       loadRoutines();
     };
-    const tryBtn = el('button', 'Try', 'secondary'); tryBtn.title = 'Run it on the computer chosen above';
-    tryBtn.onclick = () => tryPanel(x, tr);
-    const edit = el('button', 'Edit', 'secondary'); edit.onclick = () => editPanel(x, tr);
-    const del = el('button', 'Delete', 'danger');
-    del.onclick = async () => {
-      if (!confirm(`Delete the routine "${x.name}"?`)) return;
-      await api('DELETE', `routines/${encodeURIComponent(x.id)}`);
-      loadRoutines();
-    };
-    actions.append(approve, tryBtn, edit, del);
-    tr.append(name, steps, status, actions);
+    actions.append(forget);
+    tr.append(request, steps, used, actions);
     body.appendChild(tr);
   }
 }
@@ -403,7 +255,6 @@ async function loadComputers() {
     td.appendChild(btn); tr.appendChild(td);
     return tr;
   });
-  if (!embed && advanced) fillRoutineComputers(r.data);
   $('statPaired').textContent = String(r.data.length);
   $('statOnline').textContent = String(r.data.filter(d => d.online).length);
   $('navPcs').textContent = String(r.data.length);
@@ -771,7 +622,7 @@ else if (token) signIn(); else api('GET', 'llm').then(r => {
 });
 
 // The side bar marks the section in view.
-const sections = advanced ? ['computers', 'notes', 'routines'] : ['computers'];
+const sections = advanced ? ['computers', 'notes', 'routines'] : ['computers', 'routines'];
 const links = [...document.querySelectorAll('#nav a')];
 function markSection() {
   let current = sections[0];

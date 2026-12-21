@@ -759,7 +759,8 @@ Many web tasks are the same few steps every time: open a page, choose a category
 PDF in the list, across all its pages. A model is slow and unsteady at that, and needs none of its judgement once the
 steps are known. A **web routine** is those steps written down, so FlowDesk repeats them **without a model**, on any
 website. It is a third A2A agent at `/flowdesk/a2a/routines` (`flowdesk_server/routines.py`), opened by the computer's
-A2A key, with its own card that lists the approved routines and their inputs.
+A2A key. Agents never handle routines: they send a request in plain words; the first time, FlowDesk does it with the
+model and the server keeps the steps; after that, the same request runs them.
 
 * **Data, never code.** A routine (`FlowDesk.Contracts.WebRoutine`) is a name, inputs (such as `category`, with a
   default) and at most 60 steps from a fixed set: `open` (a web address), `fill` and `choose` (a field, and a value
@@ -787,23 +788,32 @@ A2A key, with its own card that lists the approved routines and their inputs.
   `collect`, `download`, `finish`, `give_up`) on a short text view of the page (its fields with their options, its
   lists with their row counts, links by file type and pages, and its headings), one tool call per turn. Every tool
   it uses is recorded as a step, with stable selectors chosen by FlowDesk's own script, and each value it chose
-  becomes an input with that value as its default. A learning run usually makes 6 to 15 model calls, and stops after 30
-  actions or 20 minutes.
+  becomes an input with that value as its default. FlowDesk opens the address in the request before the model's first
+  turn (one call fewer), tool answers reach the model as plain text (`ToolResults`), and while a slow model has not
+  answered the run says so every minute (`ModelWait`). A learning run usually makes 5 to 15 model calls, and stops
+  after 30 actions or 20 minutes; Stop ends it, also in the middle of a long collect or download.
 * **A request in plain words** (`routine.start` with `prompt`) is how agents use routines, as they use desktop tasks:
-  *"Open https://…, choose Manuals, click Search and download the PDFs"*. The server sends the approved routines
-  whose first address is on the site the request names (all of them when it names none; at most 15) as candidates.
-  FlowDesk asks the model once (`WebRoutineRunner.MatchInstructions`, JSON only) which candidate does the job and with
-  which inputs, checks the answer against the candidates, and replays it. With no match it learns: the model does the
-  request, the files are downloaded in that run, and the steps come back. When the replay fails (the site changed), it
-  learns again, and the new steps replace the routine's (`Replaces`).
+  *"Open https://…, choose Manuals, click Search and download the PDFs"*. The server keeps each learned routine with
+  the request it was learned from, and knows a request again **by its words**, with no model (`learned_for`): the
+  learned request's words, where the values of the routine's inputs (what that request asked for) are the parts that
+  may change. Words are compared one by one, without case or the punctuation around them; a value is a few words on
+  one line. The closest match wins (the same values first), then the one used last. The server sends the routine with
+  the values the request says (`routine`, `inputs`), and FlowDesk replays it. A request seen for the first time is
+  learned: the model does it, the files are downloaded in that run, and the steps come back. The learned routines are
+  shared by all the paired computers.
+* **When the site changes.** A `collect` whose rows selector matches nothing looks for the list again after a few
+  seconds (`WebPage.FindListAgainAsync`): among the page's lists, one with the wanted file types and rows showing the
+  value, most like the old selector. The run then returns the routine with the new selector, which replaces the
+  stored one. When a replay still fails, FlowDesk does the request with the model, and the new steps replace the
+  routine's (`Replaces`) when they are for the same request (the same values, or the same kinds of steps); otherwise
+  they are kept beside it.
 * **Only what worked is kept.** A `collect` that gives nothing fails its step with why (the list was not found, or
   none of its rows shows the value), instead of a run that "finished" with 0 files. While learning, such a collect is
   not recorded and the model is told; and a learning run that collected or downloaded nothing returns no steps.
-* **Saving.** The server keeps learned steps as an approved routine at once (`FLOWDESK_ROUTINE_AUTO_SAVE`, default on):
-  whoever holds the computer's A2A key can already give it any desktop task, and only runs that did the job are kept.
-  With it off, they are saved as **pending** for a person to read (steps in words) and approve; pending routines are
-  not used. Routines never type into password fields, and local or private addresses (localhost, 10.x, 192.168.x) are
-  refused on the computer.
+* **Keeping.** The server keeps learned steps at once, with nothing to approve: whoever holds the computer's A2A key
+  can already give it any desktop task, and only runs that did the job are kept. The admin page lists them (steps in
+  words) with **Forget**. At most 300 are kept; the least recently used make room. Routines never type into password
+  fields, and local or private addresses (localhost, 10.x, 192.168.x) are refused on the computer.
 * **Progress and Stop.** FlowDesk sends a `routine.progress` line for each step (`webRoutinePrompts` in its
   `features`), and stops a run on `routine.cancel`. A streaming A2A client gets them as `working` updates of a task
   whose id is the run's; CancelTask, the word `stop`, or the caller hanging up stops the run. A blocking caller
@@ -812,7 +822,7 @@ A2A key, with its own card that lists the approved routines and their inputs.
   `webRoutines` in its `features`). It runs beside desktop tasks without touching them; at most 2 routines run at
   once on a computer, each for at most 30 minutes. The result has the folder, each file (saved, already there or
   failed, with why), the links found, a line per step, the routine used and its inputs, and how many model calls it
-  made (0 for a run by name, 1 for a request a saved routine did).
+  made (0 when learned steps did it).
 
 ```mermaid
 sequenceDiagram
@@ -821,15 +831,14 @@ sequenceDiagram
     participant A as FlowDesk (PC)
     participant B as Edge/Chrome (hidden)
     L->>G: Open https://…, choose Manuals, Search, download the PDFs (x-api-key)
-    G->>G: the approved routines of that site
-    G->>A: routine.start (prompt, candidates)
-    A->>A: one model call: "Document library", category = Manuals
+    G->>G: known by its words: learned steps, category = Manuals
+    G->>A: routine.start (prompt, routine, inputs)
     A->>B: open, choose, click Search
     A-->>G: routine.progress (each step)
     A->>B: collect: rows on page 1, 2, 3
     A->>B: fetch each PDF (the site's cookies)
     A->>A: saved in Downloads/FlowDesk/Document library
-    A->>G: routine.result (files, log, 1 model call)
+    A->>G: routine.result (files, log, 0 model calls)
     G-->>L: Message: 21 files saved in ... + data
 ```
 

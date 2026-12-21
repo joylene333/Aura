@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
+using FlowDesk.Agent.Tools;
 using FlowDesk.Contracts;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -13,7 +14,8 @@ namespace FlowDesk.Agent.Routines;
 /// Learns a routine: FlowDesk's model does the task once in the hidden browser, with tools that see a page the short
 /// way (its fields, its lists, a few sample rows) and that do the hard parts themselves (waiting for a list that updates
 /// in place, going through every page of a list, keeping only the rows asked for, checking each file). Each action that
-/// works is recorded. The recording comes back as a routine, to be approved by a person before any run uses it.
+/// works is recorded. The recording comes back as a routine, which the server keeps so the same request later runs
+/// without the model.
 /// </summary>
 internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory agentFactory, WebRoutineOptions options, ILogger logger)
 {
@@ -21,7 +23,8 @@ internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory a
         You are FlowDesk. You teach yourself a web routine: do the task once in FlowDesk's own browser with these tools.
         Every action that works is recorded, and later runs replay the recording without you, so take the direct path.
 
-        - Start with open, using the address in the task. Each tool answers with a short view of the page: its fields and
+        - FlowDesk has already opened the address in the task: the first tool answer shows that page. Use open only for
+          another address, or when the task gave none. Each tool answers with a short view of the page: its fields and
           buttons numbered [1], [2]…, and its lists [L1], [L2]… with a few sample rows, their links and their pages.
         - Choose dropdown values with choose, type with type_text, press buttons and links with click. A click may change
           the page in place (a search updates its list): read the new view in the tool's answer before going on.
@@ -55,7 +58,8 @@ internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory a
         try
         {
             await using var page = await WebPage.OpenAsync(browser, options, logger, cancellationToken);
-            tools = new LearnTools(page, options, given, name => WebRoutineRules.FolderFor(options.DownloadFolder, request.Folder, name), logger, progress);
+            tools = new LearnTools(page, options, given, name => WebRoutineRules.FolderFor(options.DownloadFolder, request.Folder, name), logger, progress,
+                cancellationToken);
             var agent = agentFactory.Create(request.Llm, new ChatClientAgentOptions
             {
                 Name = "FlowDeskRoutines",
@@ -72,11 +76,18 @@ internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory a
             });
 
             var history = new List<ChatMessage> { new(ChatRole.User, $"The task:\n{task}") };
+            // The task's page is opened before the first model call, as if the model had asked for it: one slow call fewer.
+            if (LearnTools.FirstAddress(task) is { } address)
+            {
+                var call = new FunctionCallContent("open-first", "open", new Dictionary<string, object?> { ["address"] = address });
+                history.Add(new ChatMessage(ChatRole.Assistant, [call]));
+                history.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent(call.CallId, await tools.OpenFirstAsync(address))]));
+            }
             var idle = 0;
             for (var turn = 0; turn < options.MaxLearnActions + 6 && tools.Outcome == LearnOutcome.None; turn++)
             {
                 ShortenOldViews(history);
-                var response = await RunModelAsync(agent, history, cancellationToken);
+                var response = await RunModelAsync(agent, history, progress, cancellationToken);
                 calls++;
                 history.AddRange(response.Messages);
                 ComputerUseAgent.CloseDanglingToolCalls(history);
@@ -151,13 +162,13 @@ internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory a
         return null;
     }
 
-    private async Task<AgentResponse> RunModelAsync(AIAgent agent, List<ChatMessage> history, CancellationToken cancellationToken)
+    private async Task<AgentResponse> RunModelAsync(AIAgent agent, List<ChatMessage> history, Action<string>? progress, CancellationToken cancellationToken)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                return await agent.RunAsync(history, session: null, options: null, cancellationToken);
+                return await ModelWait.RunAsync(agent, history, options.ModelWaitNotice, progress, cancellationToken);
             }
             catch (Exception ex) when (attempt <= options.ModelRetries && TransientErrors.IsTransient(ex, cancellationToken))
             {
@@ -215,8 +226,9 @@ internal enum LearnOutcome
 }
 
 /// <summary>The learning run's tools. Every action that works adds a step to the routine.</summary>
+/// <param name="stop">The run's stop: Stop, or its time limit, ends an action under way (a long list, many files).</param>
 internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string? name, Func<string, string> folderFor, ILogger logger,
-    Action<string>? progress = null)
+    Action<string>? progress = null, CancellationToken stop = default)
 {
     public const string ViewHeading = "--- The page now ---";
     private static readonly string[] KnownTypes = ["pdf", "xls", "xlsx", "xlsm", "csv", "doc", "docx", "ppt", "pptx", "zip", "rar", "7z", "txt", "xml", "json", "rtf", "odt", "ods", "jpg", "jpeg", "png", "tif", "tiff", "file", "page"];
@@ -259,8 +271,9 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
     public LearnOutcome Outcome { get; private set; }
     public string? OutcomeMessage { get; private set; }
 
-    public IList<AITool> Create() =>
-    [
+    /// <summary>The tools; they answer the model with plain text (see <see cref="ToolResults"/>).</summary>
+    public IList<AITool> Create() => new AITool[]
+    {
         AIFunctionFactory.Create(Look, "look"),
         AIFunctionFactory.Create(Open, "open"),
         AIFunctionFactory.Create(Choose, "choose"),
@@ -270,7 +283,7 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
         AIFunctionFactory.Create(Download, "download"),
         AIFunctionFactory.Create(Finish, "finish"),
         AIFunctionFactory.Create(GiveUp, "give_up"),
-    ];
+    }.Select(ToolResults.Plain).ToList();
 
     public WebRoutine Routine(string name, string description) => new()
     {
@@ -329,11 +342,27 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
         return Describe(await page.ViewAsync(everything));
     }
 
+    /// <summary>Opens the task's address before the model's first turn (counted as one of its actions).</summary>
+    public Task<string> OpenFirstAsync(string address) => Open(address);
+
+    /// <summary>The first web address (http or https) in the task, without the punctuation that ends a sentence; or null.</summary>
+    internal static string? FirstAddress(string task)
+    {
+        var at = task.IndexOf("https://", StringComparison.OrdinalIgnoreCase);
+        var plain = task.IndexOf("http://", StringComparison.OrdinalIgnoreCase);
+        if (at < 0 || (plain >= 0 && plain < at)) at = plain;
+        if (at < 0) return null;
+        var end = at;
+        while (end < task.Length && !char.IsWhiteSpace(task[end]) && task[end] is not ('"' or '\'' or '<' or '>' or '`')) end++;
+        var address = task[at..end].TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}');
+        return Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && uri.Host.Length > 0 ? address : null;
+    }
+
     [Description("Opens a web page by its address.")]
     private Task<string> Open([Description("The address, starting with https:// or http://.")] string address) => Act(async () =>
     {
         address = address.Trim();
-        await page.GoAsync(address, CancellationToken.None);
+        await page.GoAsync(address, stop);
         // Opening the same page again starts over: what was done after it the first time is not part of the routine.
         var again = _steps.FindIndex(s => s.Action == WebRoutineActions.Open && s.Url == address);
         if (again >= 0) _steps.RemoveRange(again, _steps.Count - again);
@@ -378,7 +407,7 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
         [Description("The option's text, as listed.")] string option) => Act(async () =>
     {
         var f = Field(field, "dropdown");
-        var chosen = await page.ChooseAsync(f.Css, f.Label, option, CancellationToken.None);
+        var chosen = await page.ChooseAsync(f.Css, f.Label, option, stop);
         Record(new WebRoutineStep { Action = WebRoutineActions.Choose, Target = f.Css, Label = f.Label, Kind = "dropdown", Value = InputFor(f, chosen) });
         Note($"Chose \"{chosen}\" in \"{f.Label}\"");
         return $"Chose \"{chosen}\" in \"{f.Label}\".";
@@ -391,7 +420,7 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
     {
         var f = Field(field, "textbox", "password");
         if (f.Kind == "password") throw new RoutineStepException("FlowDesk's routines never type passwords.");
-        await page.FillAsync(f.Css, f.Label, text, CancellationToken.None);
+        await page.FillAsync(f.Css, f.Label, text, stop);
         Record(new WebRoutineStep { Action = WebRoutineActions.Fill, Target = f.Css, Label = f.Label, Kind = "textbox", Value = InputFor(f, text) });
         Note($"Typed \"{text}\" in \"{f.Label}\"");
         return $"Typed \"{text}\" in \"{f.Label}\".";
@@ -401,11 +430,15 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
     private Task<string> Click([Description("Its number, such as 4 for [4].")] int field) => Act(async () =>
     {
         var f = Field(field);
-        var result = await page.ClickAsync(f.Css, f.Label, f.Kind, CancellationToken.None);
+        var result = await page.ClickAsync(f.Css, f.Label, f.Kind, stop);
         if (result.Downloads.Count > 0)
         {
             var saved = new List<WebRoutineFile>();
-            foreach (var download in result.Downloads) saved.Add(await page.SaveAsync(download, Folder, _names));
+            foreach (var download in result.Downloads)
+            {
+                stop.ThrowIfCancellationRequested();
+                saved.Add(await page.SaveAsync(download, Folder, _names));
+            }
             Files.AddRange(saved);
             _steps.Add(new WebRoutineStep { Action = WebRoutineActions.ClickDownload, Target = f.Css, Label = f.Label, Kind = f.Kind });
             Note($"Clicked \"{f.Label}\", which downloaded {string.Join(", ", saved.Select(s => s.Name))}");
@@ -434,7 +467,7 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
             throw new RoutineStepException($"\"{unknown}\" is not a kind of file FlowDesk knows. Use one of: {string.Join(", ", KnownTypes)}.");
         var where = only_rows_with.Trim();
         WantedFiles = true;
-        var result = await page.CollectAsync(l.RowsCss, null, where, types, all_pages, options.MaxPages, line => Note(line), CancellationToken.None);
+        var result = await page.CollectAsync(l.RowsCss, null, where, types, all_pages, options.MaxPages, line => Note(line), stop);
         foreach (var link in result.Links.Where(n => Collected.All(c => c.Url != n.Url))) Collected.Add(link);
         if (WebRoutinePlayer.EmptyList(result, where, types, options) is { } empty)
         {
@@ -467,7 +500,7 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
     {
         WantedFiles = true;
         if (Collected.Count == 0) throw new RoutineStepException("Nothing has been collected yet: use collect on a list first.");
-        var got = await page.DownloadAsync(Collected, Folder, _names, _ => { }, CancellationToken.None);
+        var got = await page.DownloadAsync(Collected, Folder, _names, _ => { }, stop);
         Files.AddRange(got);
         if (_steps.All(s => s.Action != WebRoutineActions.Download)) _steps.Add(new WebRoutineStep { Action = WebRoutineActions.Download });
         var failed = got.Where(f => f.Status == WebRoutineFileStatus.Failed).ToList();

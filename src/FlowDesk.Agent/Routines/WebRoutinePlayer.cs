@@ -6,9 +6,11 @@ using Microsoft.Playwright;
 namespace FlowDesk.Agent.Routines;
 
 /// <summary>
-/// Replays a saved routine in FlowDesk's hidden browser, step by step, without any model. A step that cannot be done
+/// Replays a routine in FlowDesk's hidden browser, step by step, without any model. A step that cannot be done
 /// stops the run with the step's number and the reason ("could not find the dropdown Category"), so a person knows
-/// what to fix; nothing is guessed.
+/// what to fix; nothing is guessed. The one repair it makes itself: a list whose rows selector no longer matches (the
+/// site changed its page) is found again by its look and its rows, and the run's result then carries the routine with
+/// the new selector (<see cref="WebRoutineResult.Learned"/>, <see cref="WebRoutineResult.Replaces"/>) for next time.
 /// </summary>
 internal sealed class WebRoutinePlayer(IRoutineBrowser browser, WebRoutineOptions options, ILogger logger)
 {
@@ -40,6 +42,7 @@ internal sealed class WebRoutinePlayer(IRoutineBrowser browser, WebRoutineOption
         var files = new List<WebRoutineFile>();
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var notes = new List<string>();
+        var repaired = new Dictionary<int, string>();
         var step = 0;
         try
         {
@@ -92,6 +95,11 @@ internal sealed class WebRoutinePlayer(IRoutineBrowser browser, WebRoutineOption
                                 progress?.Invoke(text);
                             }, cancellationToken);
                         if (EmptyList(result, Value(s.Where), s.FileTypes ?? [], options) is { } empty) throw new RoutineStepException(empty);
+                        if (result.FoundAgain is { } css)
+                        {
+                            repaired[step - 1] = css;
+                            Note($"{step}. The list on the page had changed: FlowDesk found it again, and keeps the new way to find it for next time.");
+                        }
                         foreach (var link in result.Links.Where(l => collected.All(c => c.Url != l.Url))) collected.Add(link);
                         line += $": {result.Links.Count} links from {result.Rows} rows on {result.Pages} page(s)" +
                                 (result.Skipped > 0 ? $", {result.Skipped} rows of other kinds left out" : "");
@@ -128,8 +136,24 @@ internal sealed class WebRoutinePlayer(IRoutineBrowser browser, WebRoutineOption
                 files.Count > 0 ? folder : null, files, collected, step);
         }
 
-        return Finish(WebRoutineOutcome.Succeeded, Summary(routine.Name, files, collected, folder, notes), files.Count > 0 ? folder : null, files, collected);
+        var done = Finish(WebRoutineOutcome.Succeeded, Summary(routine.Name, files, collected, folder, notes), files.Count > 0 ? folder : null, files, collected);
+        return repaired.Count == 0 ? done : new WebRoutineResult
+        {
+            RunId = done.RunId, Outcome = done.Outcome, Message = done.Message, Folder = done.Folder, Files = done.Files, Links = done.Links,
+            Log = done.Log, Duration = done.Duration, Used = routine.Name, Replaces = true, Learned = Repaired(routine, repaired),
+        };
     }
+
+    /// <summary>The routine with new rows selectors for the lists that were found again (step index to selector).</summary>
+    internal static WebRoutine Repaired(WebRoutine routine, IReadOnlyDictionary<int, string> targets) => new()
+    {
+        Name = routine.Name, Description = routine.Description, Inputs = routine.Inputs,
+        Steps = routine.Steps.Select((s, i) => !targets.TryGetValue(i, out var css) ? s : new WebRoutineStep
+        {
+            Action = s.Action, Url = s.Url, Target = css, Label = s.Label, Kind = s.Kind, Value = s.Value, Text = s.Text, Where = s.Where,
+            Links = s.Links, FileTypes = s.FileTypes, AllPages = s.AllPages, MaxPages = s.MaxPages,
+        }).ToList(),
+    };
 
     /// <summary>
     /// Why a list gave nothing, or null when it gave links. A routine that collects nothing is not a success: the site
