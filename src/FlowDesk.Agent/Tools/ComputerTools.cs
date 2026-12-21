@@ -165,7 +165,8 @@ internal sealed partial class ComputerTools(
     /// <summary>
     /// A tool as the model calls it: a call with an argument missing, or one that cannot be read, is answered with what
     /// the tool needs, instead of failing (a few failed calls in a row would end the task). Its time counts as FlowDesk
-    /// acting, waiting for people excepted. Otherwise it works exactly as the original.
+    /// acting, waiting for people excepted, and its text answer reaches the model as plain text (see
+    /// <see cref="ToolResults"/>). Otherwise it works exactly as the original.
     /// </summary>
     private sealed class CheckedFunction(AIFunction inner, ComputerTools tools) : DelegatingAIFunction(inner)
     {
@@ -176,7 +177,7 @@ internal sealed partial class ComputerTools(
                 return tools.BadCall(Name, ToolCalls.MissingMessage(Name, JsonSchema, missing, arguments));
             try
             {
-                return await tools.Times.TimeAsync(() => InnerFunction.InvokeAsync(arguments, cancellationToken).AsTask(), tools.Times.AddActing);
+                return ToolResults.Plain(await tools.Times.TimeAsync(() => InnerFunction.InvokeAsync(arguments, cancellationToken).AsTask(), tools.Times.AddActing));
             }
             catch (Exception ex) when (ToolCalls.IsUnreadable(ex))
             {

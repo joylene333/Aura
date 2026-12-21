@@ -159,7 +159,6 @@
     #routineRows tr:not(.panel) td:last-child button { margin: 0 0 6px 6px; }
     #routineRows tr.panel td { background: var(--surface-2); text-align: left; }
     textarea.json { min-height: 220px; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-    #routineLearnText { min-height: 84px; resize: vertical; }
     .run-out { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line);
                font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; }
     .run-out:empty { display: none; }
@@ -276,7 +275,7 @@
     <nav id="nav">
       <a href="#computers" class="on"><svg width="18" height="18"><use href="#i-pc"/></svg><span class="label">Computers</span><span class="count" id="navPcs">0</span></a>
       <a href="#notes" class="advanced"><svg width="18" height="18"><use href="#i-tip"/></svg><span class="label">App tips</span><span class="count alert hidden" id="navTips" title="Tips waiting for approval">0</span></a>
-      <a href="#routines" class="advanced"><svg width="18" height="18"><use href="#i-route"/></svg><span class="label">Web routines</span><span class="count alert hidden" id="navRoutines" title="Routines waiting for approval">0</span></a>
+      <a href="#routines"><svg width="18" height="18"><use href="#i-route"/></svg><span class="label">Learned web tasks</span><span class="count" id="navRoutines" title="Web requests FlowDesk has learned">0</span></a>
     </nav>
     <div class="side-foot">
       <a class="side-link" href="demo/" target="_blank" rel="noopener" title="A chat page to give FlowDesk tasks with a computer's A2A key, for demos">Open the demo page ↗</a>
@@ -456,51 +455,24 @@
           </div>
         </div>
       </section>
-      <section id="routines" class="hidden advanced">
+      <section id="routines" class="hidden">
         <div class="card-head">
           <span class="icon"><svg width="19" height="19"><use href="#i-route"/></svg></span>
-          <div><h2>Web routines</h2>
-            <p class="sub">Website tasks a computer repeats without a model: choose, search, collect the links, download.</p></div>
+          <div><h2>Learned web tasks</h2>
+            <p class="sub">Web requests FlowDesk has done once with the model, and now repeats without it.</p></div>
         </div>
         <div class="card-body">
-          <p class="hint">A routine runs in FlowDesk's own browser on the computer and saves its files in the download folder set in
-            FlowDesk there. A2A clients (an A2A Agent in Langflow) send work at <code>/flowdesk/a2a/routines</code> with the computer's
-            A2A key, in plain words: <code>Open https://…, choose Manuals as the category, click Search and download the
-            PDFs</code>. FlowDesk runs the approved routine that does it, without the model; when none does, it does the work with
-            the model and keeps the steps as a routine for next time (approved at once, unless
-            <code>FLOWDESK_ROUTINE_AUTO_SAVE</code> is off: then it waits here for you). A run that found nothing is never kept.
-            You can also run one by name: <code>Run "Document PDFs" with category = Manuals</code>. Routines never type
-            passwords.</p>
-          <div class="fields">
-            <div>
-              <label for="routineDevice">Computer</label>
-              <select id="routineDevice"><option value="">No computer online</option></select>
-            </div>
-            <div>
-              <label for="routineLearnName">Name for the new routine (optional)</label>
-              <input id="routineLearnName" placeholder="Document PDFs" maxlength="100">
-            </div>
-            <div class="wide">
-              <label for="routineLearnText">What FlowDesk should do, and on which web address</label>
-              <textarea id="routineLearnText" maxlength="4000" placeholder="Open https://example.org/documents, choose Reports as the category, click Search, and download every PDF in the list from all pages"></textarea>
-            </div>
-          </div>
-          <div class="actions">
-            <button id="routineLearn">Learn the routine</button>
-            <span id="routineMsg" class="msg" role="status"></span>
-          </div>
-          <div id="routineOut" class="run-out" aria-live="polite"></div>
-          <details>
-            <summary>Add a routine as JSON</summary>
-            <p class="hint" style="margin-top:10px">Steps are <code>open</code> (url), <code>fill</code> and <code>choose</code>
-              (target or label, value), <code>click</code>, <code>waitFor</code>, <code>collect</code> (target: the list's rows,
-              where, fileTypes, allPages), <code>download</code> and <code>clickDownload</code>. Write <code>{name}</code> for an input.</p>
-            <textarea id="routineJson" class="json" spellcheck="false"></textarea>
-            <div class="actions tight"><button id="routineAdd" class="secondary">Add routine</button></div>
-          </details>
+          <p class="hint">A2A clients (an A2A Agent in Langflow) send web work at <code>/flowdesk/a2a/routines</code> with a
+            computer's A2A key, in plain words: <code>Open https://…, choose Manuals as the category, click Search and
+            download the PDFs</code>. The first time, FlowDesk does it with the model in its own browser on the computer and
+            the steps that worked are kept here. The next time the same request is made, on any computer, those steps run
+            without the model, also with other values (another category). When they no longer work, FlowDesk does it with
+            the model again and keeps the new steps. A run that found nothing is never kept, and FlowDesk never types
+            passwords. Forget a task to have it learned anew.</p>
+          <span id="routineMsg" class="msg" role="status"></span>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Routine</th><th>Steps</th><th>Status</th><th></th></tr></thead>
+              <thead><tr><th>Request</th><th>Steps</th><th>Last run</th><th></th></tr></thead>
               <tbody id="routineRows"><tr><td colspan="4" class="hint">Loading…</td></tr></tbody>
             </table>
           </div>

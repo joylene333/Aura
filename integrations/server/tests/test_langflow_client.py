@@ -189,11 +189,11 @@ async def test_a_caller_that_stays_does_not_stop_the_task(store, broker, server_
 
 async def test_langflows_a2a_agent_does_web_work_in_plain_words(store, broker, server_url):
     """An A2A Agent component whose Agent URL ends in /routines, asked in plain words, as in a Robility Flow playground."""
-    from test_routines import PROMPTS, RoutineFlowDesk
+    from test_routines import RoutineFlowDesk
 
     device, _ = store.pair("Front desk")
     _, key = store.create_a2a_key(device.id)
-    flowdesk = RoutineFlowDesk(broker, device, features=PROMPTS, progress=["Opened https://example.org/documents"])
+    flowdesk = RoutineFlowDesk(broker, device, progress=["Opened https://example.org/documents"])
     await flowdesk.connect()
     prompt = ("Open https://example.org/documents, select the category as Reports, click Search and download "
               "the PDF files")
@@ -201,19 +201,19 @@ async def test_langflows_a2a_agent_does_web_work_in_plain_words(store, broker, s
     component.set_attributes({"mode": "External", "agent_url": server_url + "/routines", "api_key": key, "timeout": 900,
                               "input_value": prompt})
     answer = str(getattr(reply := await asyncio.wait_for(component.send_to_agent(), 30), "text", reply))
-    assert answer.startswith("Learned it.") and "saved as the routine" in answer and "- A.pdf: saved" in answer
+    assert answer.startswith("Learned it.") and "the next request like this runs them without the model" in answer and "- A.pdf: saved" in answer
     assert flowdesk.runs[0]["prompt"] == prompt
 
 
 async def test_stopping_the_flow_stops_the_web_routine(store, broker, server_url, monkeypatch):
     """Stop in Langflow (or Robility Flow) hangs up the call, which stops the routine on the computer."""
     from flowdesk_server import routines as routines_module
-    from test_routines import PROMPTS, RoutineFlowDesk
+    from test_routines import RoutineFlowDesk
 
     monkeypatch.setattr(routines_module, "POLL_SECONDS", 0.1)
     device, _ = store.pair("Front desk")
     _, key = store.create_a2a_key(device.id)
-    flowdesk = RoutineFlowDesk(broker, device, features=PROMPTS, delay=60)
+    flowdesk = RoutineFlowDesk(broker, device, delay=60)
     await flowdesk.connect()
     call = asyncio.ensure_future(langflow(server_url + "/routines", key, "Open https://example.org/ and get the PDFs"))
     for _ in range(100):
@@ -238,12 +238,12 @@ async def test_closing_a_routine_stream_stops_the_run(store, broker, server_url,
     from a2a.types import a2a_pb2 as pb
 
     from flowdesk_server import routines as routines_module
-    from test_routines import PROMPTS, RoutineFlowDesk
+    from test_routines import RoutineFlowDesk
 
     monkeypatch.setattr(routines_module, "POLL_SECONDS", 0.1)
     device, _ = store.pair("Front desk")
     _, key = store.create_a2a_key(device.id)
-    flowdesk = RoutineFlowDesk(broker, device, features=PROMPTS, delay=60, progress=["Opened the page"])
+    flowdesk = RoutineFlowDesk(broker, device, delay=60, progress=["Opened the page"])
     await flowdesk.connect()
     client = await create_client(server_url + "/routines", client_config=ClientConfig(
         streaming=True, httpx_client=httpx.AsyncClient(headers={"x-api-key": key}, timeout=30)))

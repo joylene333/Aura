@@ -10,11 +10,16 @@ A web routine does a repeatable job on a public website, in a browser on the use
 filters or types a search, clicks, collects the links in a results list (on every page of the list), and downloads
 the files into a folder on that computer.
 
-- **First time for a job on a site:** FlowDesk works the site out with the model, step by step, and downloads the
-  files. The steps that worked are kept as a routine. This takes a few minutes, and usually 6 to 10 model calls.
-- **Every time after:** one model call picks the saved routine and its values (for example category = Manuals).
-  The steps then run without the model, usually in about a minute.
-- **If the site changed:** FlowDesk does the job again with the model, and the routine gets the new steps.
+- **First time a request is made:** FlowDesk works the site out with the model, step by step, and downloads the
+  files. The FlowDesk server keeps the steps that worked, with the request. This takes a few minutes, and usually 5
+  to 10 model calls. Nothing has to be saved or approved.
+- **Every time after:** the server knows the request by its words, also with other values (another category, another
+  year), and the steps run **without the model**, usually in about a minute, on any paired computer.
+- **If the site changed:** FlowDesk finds a list that moved by itself; otherwise it does the job again with the
+  model, and the new steps replace the old ones.
+
+Because a request is known again **by its words**, send the same job in the same words each time, changing only the
+values. Other or more words make a new request, which is learned once too.
 
 **Good fits:** repeatable jobs on public websites where only a value changes. For example: published documents,
 reports, statistics, notices or manuals, by category, year or keyword.
@@ -63,21 +68,23 @@ person's computer.
 
 How to call run_web_routine:
 - Send one request in plain words that says everything: the full web address (https://...), each value to choose or
-  type exactly as the person said it, what to click, and which files to download. For example: "Open
-  https://example.org/documents, select the category as Reports, click Search and download the PDF
-  files."
+  type exactly as the person said it, what to click, and which files to download. If the person's message already
+  says all that, send it word for word. Otherwise write it in this form: "Open <web address>, select the <field> as
+  <value>, click <button> and download the <file type> files." For example: "Open https://example.org/documents,
+  select the category as Reports, click Search and download the PDF files."
+- Use the same words every time for the same job, changing only the values: FlowDesk recognises a job it has done
+  before by its words, and then does it without the model.
 - If the person did not give the web address or a value the job needs (which category, which year), ask them first.
   Never guess a web address or a value.
 - Send one request per job. For two categories, call the tool twice, one category each time.
-- If the person names a saved routine, send: Run "<routine name>" with <input> = <value>. For example: Run "Download
-  pdf files from Document library (example.org)" with category = Policies.
 - Never put passwords, keys or personal data in a request. Web routines do not log in to sites.
 
 How to handle the reply:
 - When it has finished, tell the person what it did: how many files were saved, failed or already there, and the
   folder. Then show the list of steps FlowDesk gives, as given. Copy the folder path and the file names exactly.
-- The reply says which values a saved routine ran with (Ran the saved routine "..." with category = ...). If a value is
-  not what the person asked for, tell them which value was used, and offer to run it again with the value they want.
+- The reply says which values the learned steps ran with ("Ran the steps FlowDesk learned the first time this was
+  asked (with category = ...)"). If a value is not what the person asked for, tell them which value was used, and
+  offer to run it again with the value they want.
 - If the reply says FlowDesk is still working, tell the person and show its latest steps. When they want an update,
   call run_web_routine with "check". To end it, call it with "stop".
 - If it failed, tell the person why, in FlowDesk's words (for example "the list was not found on the page"). Do not
@@ -98,8 +105,7 @@ Give the web address, the values and what to download, in one message:
 | Good request | Why it works |
 |---|---|
 | Open https://example.org/documents, select the category as Reports, click Search and download the PDF files. | Address, value, button and file type are all there. |
-| Go to https://example.org/documents, choose Manuals as the category, search and get me all the PDFs. | Worded differently, but the same job: the saved routine is reused. |
-| Run "Download pdf files from Document library (example.org)" with category = Policies | By name: no model call at all. |
+| Open https://example.org/documents, select the category as Manuals, click Search and download the PDF files. | The same words with another value: the learned steps run, with no model call. |
 
 Requests that work badly:
 
@@ -107,6 +113,7 @@ Requests that work badly:
 |---|---|
 | Download the documents. | No web address, and no category. |
 | Get the Reports and Policies PDFs. | Two jobs in one request: send two requests. |
+| Go to https://example.org/documents, pick Manuals, search and fetch all the PDFs. | Works, but other words: it is learned again, with the model, instead of reusing the steps. |
 | Log in to the supplier portal and download my invoices. | Needs a login: use `run_on_flowdesk`. |
 | What does the latest policy say? | A question to answer: use `search_the_web`. |
 
@@ -116,24 +123,22 @@ Requests that work badly:
 
 | Send | What happens |
 |---|---|
-| A request in plain words | FlowDesk uses a saved routine that does the job, or works it out with the model and keeps the steps. |
-| `Run "<name>" with <input> = <value>` | Runs that saved routine directly, with no model call. |
+| A request in plain words | The steps learned for the same request run without the model; a new request is worked out with the model, and its steps are kept. |
 | `check` (or `status`, `progress`, `is it done`) | Gives the latest steps of the request that is still running, or its result. |
 | `stop` (or `cancel`) | Stops the running request on the computer. Files already saved stay in the folder. |
 
 ## Timing
 
-- A request that reuses a saved routine usually takes about a minute. The first time for a job takes longer.
+- A request done before usually takes about a minute. The first time takes longer; while a slow model thinks, the
+  steps say "Still waiting for the model".
 - Langflow's A2A component waits for the answer. Keep its timeout at `900` seconds. After
   `FLOWDESK_A2A_WAIT_SECONDS` (default 600) the server answers "still working" with the latest steps, and the next
   message gets the result.
 - Stopping the flow in the playground stops the run on the computer.
 
-## Saved routines
+## Learned web tasks
 
-- Learned routines are saved and reused automatically. With `FLOWDESK_ROUTINE_AUTO_SAVE=false` on the server, they
-  wait for approval on the FlowDesk admin page instead (its Web routines section, shown with
-  `FLOWDESK_ADMIN_ADVANCED=true`).
-- A routine is named after what it gets and where, for example *Download pdf files from Document library
-  (example.org)*. With `FLOWDESK_ADMIN_ADVANCED=true` you can rename, edit, try or delete it on the admin page.
-- Only runs that actually got files are kept.
+- The steps of each request are kept on the FlowDesk server and reused automatically, by every paired computer.
+- The admin page's **Learned web tasks** list shows each request with its steps; **Forget** one to have it learned
+  anew.
+- Only runs that actually got files or links are kept.

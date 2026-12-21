@@ -7,9 +7,8 @@ A2A client works.
 
 It serves:
 
-* `/flowdesk/` — the admin page: add computers and get their pairing key and A2A key; with
-  `FLOWDESK_ADMIN_ADVANCED=true`, also tips, web routines and
-  application names.
+* `/flowdesk/` — the admin page: add computers and get their pairing key and A2A key, and see the learned web tasks;
+  with `FLOWDESK_ADMIN_ADVANCED=true`, also tips and application names.
 * `/flowdesk/a2a` — the A2A endpoint (A2A 1.0 and 0.3, on the official `a2a-sdk`). Its agent card is at
   `/flowdesk/a2a/.well-known/agent-card.json`.
 * `/flowdesk/demo/` — a demo page: give FlowDesk desktop tasks, web searches and web routines with a computer's A2A
@@ -85,8 +84,9 @@ On the admin page, sign in with `FLOWDESK_ADMIN_TOKEN`. It shows the model in us
   settings for all computers are the admin's. The defaults are kept in `computer-settings.json` beside the paired
   computers.
 
-With `FLOWDESK_ADMIN_ADVANCED=true` the page also shows **Tips about applications**, **Web routines**, and on each
-row **Remove A2A key** and **Langflow + preview**.
+The **Learned web tasks** list shows the web requests FlowDesk has learned ([below](#web-routines)), with **Forget**.
+With `FLOWDESK_ADMIN_ADVANCED=true` the page also shows **Tips about applications**, and on each row **Remove A2A key**
+and **Langflow + preview**.
 
 The same from a shell:
 
@@ -201,24 +201,26 @@ tasks). In the playground, ask for example:
 
 What happens:
 
-1. FlowDesk looks for a **saved routine** for that site (the approved routines whose first address is on the site the
-   request names) and asks the model once which one does the job, and with which inputs (*category = Manuals*).
-2. If one does, it **runs that routine's steps without the model** (about a minute for the request above).
-3. If none does, FlowDesk **does the work with the model**, in the browser, step by step, and downloads the files in
-   that same run. The steps that worked are **kept as a routine**, so the next request like it (say, for another
-   category) runs without the model. Each value it chose, such as the category, becomes an input. The routine is
-   named after what it gets and where (*Download pdf files from Document library (example.org)*),
-   not after the request's words, since it is reused with other values; rename it on the admin page (with `FLOWDESK_ADMIN_ADVANCED=true`) if you like.
-4. If a saved routine no longer works (the site changed), FlowDesk does the request again with the model, and the
-   steps that work become that routine's new version.
+1. **The first time** a request is made, FlowDesk **does the work with the model**, in the browser, step by step, and
+   downloads the files in that same run. FlowDesk opens the address in the request before the model's first turn,
+   and says "still waiting for the model" while a slow model thinks. The server keeps the steps that worked, with the
+   request they came from: nothing to save or approve. Each value FlowDesk chose or typed, such as the category,
+   becomes an input.
+2. **The next times**, the server knows the request by its words (no model call): the same words, with the inputs'
+   values free, so *…select the category as Manuals…* reuses the steps learned from *…as Reports…*. Case, spacing and
+   punctuation do not matter. FlowDesk **runs the steps without the model** (about a minute for the request above).
+   The learned steps are shared by all the paired computers; each saves into its own folder.
+3. **If the site changed**: a list whose rows are no longer where the steps say is found again on the page (the list
+   with the files and rows asked for, most like the old one), and the steps are updated. If the steps still fail,
+   FlowDesk does the request with the model again, and the new steps replace the old ones.
+
+* **A request worded differently is a new request.** Other or more words (not just another value) are learned once
+  too. Two values side by side (*March 2025*) cannot be told apart, so such a request is only known word for word.
 
 * **Only runs that did the job are kept.** A list that gives nothing fails at its step with the reason ("the list was
   not found on the page", "none of its rows shows Reports"), instead of finishing with 0 files, and the steps of
   a run that collected or downloaded nothing are never kept.
-* **The reply says which values a saved routine ran with.** A value the request did not give keeps the routine's
-  last one, and the steps say so ("category = Manuals (as last time: the request did not say)").
-* **Kept routines are approved at once.** With `FLOWDESK_ROUTINE_AUTO_SAVE=false` they wait, as pending, until a
-  person approves them on the admin page (with `FLOWDESK_ADMIN_ADVANCED=true`); pending routines are not used.
+* **The reply says which values the learned steps ran with.**
 * **Progress and Stop.** A streaming client sees each step as a `working` update, and the run ends `completed`,
   `failed` or `canceled`, with the result as the `result` artifact; **CancelTask** stops it. Langflow's component sends
   one blocking call: it gets the answer at the end, with the steps, or after `FLOWDESK_A2A_WAIT_SECONDS` "still
@@ -227,24 +229,23 @@ What happens:
 * The reply's text is FlowDesk's summary, the folder, the files and the steps; its data part has `runId`, `outcome`
   (`succeeded`, `failed` or `cancelled`), `message`, `folder`, `files` (name, url, status `saved`, `alreadyThere` or
   `failed`, bytes, error), `links`, `log`, `failedStep`, `modelCalls`, `durationSeconds`, `usedRoutine` and
-  `usedInputs` (the saved routine that ran), and `learnedRoutineId`, `learnedRoutineName` and
-  `learnedRoutineApproved` (the steps kept).
-* A saved routine can also be run by name: `Run "Document library" with category = Manuals, folder = manuals/2026`,
-  or a data part `{"routine": "Document library", "inputs": {"category": "Manuals"}, "folder": "manuals/2026"}`.
-  `Learn: <what to do, on which address>` only learns. A request in plain words can also come as `{"prompt": "..."}`.
+  `usedInputs` (the learned steps that ran, and their values), and `learnedRoutineId` and `learnedRoutineName` (the
+  steps kept).
+* A request can also come as a data part `{"prompt": "...", "folder": "manuals/2026"}`, or say `folder = manuals/2026`.
 * Files go into the computer's folder for web routine downloads (set on the admin page, default
-  `Downloads/FlowDesk`), in a folder named after the routine or `folder`. A file already there is not fetched again.
+  `Downloads/FlowDesk`), in a folder named after the task or `folder`. A file already there is not fetched again.
   A run stops after 30 minutes on the computer, learning alone after 20; the server waits
   `FLOWDESK_ROUTINE_WAIT_SECONDS` (1860 by default).
 * Routines never type passwords and do not open local or private addresses. Pages that need a sign-in, a captcha or
   reading pictures are not for routines: use a desktop task.
-* The admin page's **Web routines** section (shown with `FLOWDESK_ADMIN_ADVANCED=true`) lists the saved routines with their steps in words: **Try**, **Edit**
-  (JSON), **Approve**/**Unapprove** and **Delete**. You can also learn one there, or write one as JSON. They are kept
-  in `web-routines.json` beside the paired computers. The admin API (admin token): `GET/POST /flowdesk/routines`,
-  `PUT/DELETE /flowdesk/routines/{id}` (`{"approved": true}` alone approves), `POST /flowdesk/routines/{id}/run
-  {deviceId, inputs, folder}` and `POST /flowdesk/routines/learn {deviceId, instructions, name}` (both return a
-  `runId`), and `GET /flowdesk/routines/runs/{runId}` (with the steps so far while it runs).
-* A FlowDesk too old for requests in plain words (it does not list `webRoutinePrompts`) learns and does each one.
+* The admin page's **Learned web tasks** list shows each learned request, the values that may change, its steps in
+  words and its last run; **Forget** removes it, and the next such request is learned anew. They are kept in
+  `web-routines.json` beside the paired computers (at most 300: the least recently used make room). The admin API
+  (admin token): `GET /flowdesk/routines`, `DELETE /flowdesk/routines/{id}` and `GET /flowdesk/routines/runs/{runId}`
+  (with the steps so far while it runs).
+* Routines saved or added by hand with earlier versions are no longer run (they have no request to be known by):
+  Forget them. A FlowDesk older than this server learns each request again; one too old for requests in plain words
+  (it does not list `webRoutinePrompts`) learns and does each one.
 
 ## Demo page
 
@@ -261,8 +262,7 @@ page served by this server:
    * **Search the web**: ask a question; the answer comes with its numbered sources.
    * **Run a web routine**: say what to do on which web address, as in Langflow. The steps appear as FlowDesk takes
      them, and **Stop** stops it. The result shows the files saved, already there and failed, the folder, the model
-     calls (0 when a saved routine did it) and which routine ran or was kept. **Or run a saved routine** picks one by
-     name, with its inputs.
+     calls (0 when learned steps did it), and whether the steps were learned or reused.
 3. **Watch live** opens the computer's live page; **New chat** clears the page; **Change computer** asks for another
    key.
 
@@ -281,7 +281,7 @@ See `.env.example`.
 | Variable | What it is |
 |---|---|
 | `FLOWDESK_ADMIN_TOKEN` | Your password for the admin page and its APIs. Empty turns them off. |
-| `FLOWDESK_ADMIN_ADVANCED` | `true` also shows tips about applications, web routines and application names on the admin page (and in the RobilityFlow menu: names). Default `false`: computers only. |
+| `FLOWDESK_ADMIN_ADVANCED` | `true` also shows tips about applications and application names on the admin page (and in the RobilityFlow menu: names). Default `false`: computers only. |
 | `FLOWDESK_HOST`, `FLOWDESK_PORT` | Where `flowdesk-server` listens. Default `127.0.0.1` and `2024`. |
 | `FLOWDESK_PUBLIC_URL` | The server's address **as people and FlowDesk reach it**. Screenshot links and pairing keys use it, so set it to an address the person using Langflow can open, e.g. `http://192.168.1.20:2024`. |
 | `FLOWDESK_DEVICE_URL` | Where FlowDesk connects, if different from `FLOWDESK_PUBLIC_URL`. |
@@ -289,7 +289,6 @@ See `.env.example`.
 | `FLOWDESK_A2A_WAIT_SECONDS` | How long a call waits for FlowDesk before answering "still working". Default 600; keep it below the client's timeout. |
 | `FLOWDESK_SEARCH_WAIT_SECONDS` | How long a web search may take before the caller is told FlowDesk did not answer. Default 100. |
 | `FLOWDESK_DEMO_PAGE` | `false` turns off the demo page (`/flowdesk/demo/`). Default on. |
-| `FLOWDESK_ROUTINE_AUTO_SAVE` | Keep the steps FlowDesk learned while doing a web request as an approved routine at once (default `true`), so the next request like it runs without the model. `false`: they wait for approval on the admin page (Web routines, with `FLOWDESK_ADMIN_ADVANCED=true`). |
 | `FLOWDESK_ROUTINE_WAIT_SECONDS` | How long a web routine may take before the caller is told FlowDesk did not finish it. Default 1860 (FlowDesk stops a run after 30 minutes). |
 | `FLOWDESK_A2A_STOP_WHEN_CALLER_LEAVES` | Stop the task on the computer when the caller hangs up on its call, which is what stopping a flow in Langflow or Robility Flow does. Default on; `false` lets the task carry on. |
 | `FLOWDESK_A2A_REQUIRE_APPROVAL` | `false` stops FlowDesk asking before it saves, submits or deletes. Questions about missing values still come. Default on. |

@@ -35,27 +35,25 @@ def test_the_computer_endpoint_needs_the_computers_a2a_key(store):
     device, _ = store.pair("Front desk")
     _, key = store.create_a2a_key(device.id)
     body = client.get("/flowdesk/demo/computer", headers={"x-api-key": key}).json()
-    assert body["name"] == "Front desk" and body["online"] is False and body["features"] == [] and body["routines"] == []
+    assert body["name"] == "Front desk" and body["online"] is False and body["features"] == []
     assert body["watch"].startswith(f"computers/{device.id}/watch?exp=")
     # The watch link works.
     assert client.get("/flowdesk/" + body["watch"]).status_code == 200
 
 
-async def test_the_computer_endpoint_says_what_flowdesk_can_do_and_lists_only_approved_routines(store, broker):
+async def test_the_computer_endpoint_says_what_flowdesk_can_do(store, broker):
     device, _ = store.pair("Front desk")
     _, key = store.create_a2a_key(device.id)
     flowdesk = FakeFlowDesk(broker, device, status={"features": ["webSearch", "webRoutines"]})
     await flowdesk.connect()
     routine = {"name": "Reports", "description": "Monthly reports.", "inputs": [{"name": "month", "default": "May"}],
                "steps": [{"action": "open", "url": "https://example.org/reports"}, {"action": "download"}]}
-    store_ = routines_module.get_routine_store()
-    store_.add(validate_routine(routine)[0], approved=True, source="admin")
-    store_.add(validate_routine({**routine, "name": "Pending"})[0], approved=False, source="learned")
+    routines_module.get_routine_store().add(validate_routine(routine)[0], instructions="Get the May reports")
 
     body = TestClient(app).get("/flowdesk/demo/computer", headers={"x-api-key": key}).json()
     assert body["online"] is True and body["machineName"] == "PC-7" and body["state"] == "idle"
     assert body["features"] == ["webSearch", "webRoutines"]
-    assert body["routines"] == [{"name": "Reports", "description": "Monthly reports.", "inputs": [{"name": "month", "default": "May"}]}]
+    assert "routines" not in body  # learned steps are found by the request's words, not picked on the page
 
 
 def test_the_demo_page_can_be_turned_off(monkeypatch, store):

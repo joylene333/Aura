@@ -23,8 +23,8 @@ Routes
 - GET  /flowdesk/a2a/search/.well-known/agent-card.json  The web search agent's card
 - POST /flowdesk/a2a/search                A web search on that computer (A2A, same key): see search.py
 - GET  /flowdesk/a2a/routines/.well-known/agent-card.json  The web routines agent's card
-- POST /flowdesk/a2a/routines              Web work on that computer in plain words, or a saved web routine by name
-                                           (A2A, same key): see routines.py
+- POST /flowdesk/a2a/routines              Web work on that computer in plain words: learned the first time, then
+                                           repeated without the model (A2A, same key): see routines.py
 - PUT /flowdesk/devices/{id}/applications  Names people use for its applications, or program paths (same)
 - GET /flowdesk/settings, PUT /flowdesk/settings  The settings for all computers (read: admin token or a menu session;
                                            change: admin token): see computer_settings.py
@@ -34,8 +34,8 @@ Routes
 - GET/PUT/DELETE /flowdesk/llm             The model FlowDesk uses, never the key (admin token)
 - GET/PUT/DELETE /flowdesk/llm/vision      The optional vision model, for hard looks, never the key (admin token)
 - GET/POST /flowdesk/notes, PUT/DELETE /flowdesk/notes/{id}  Tips about using applications (admin token): see notes.py
-- GET/POST /flowdesk/routines, PUT/DELETE /flowdesk/routines/{id}, POST /flowdesk/routines/{id}/run,
-  POST /flowdesk/routines/learn, GET /flowdesk/routines/runs/{id}  Web routines (admin token): see routines.py
+- GET /flowdesk/routines, DELETE /flowdesk/routines/{id}, GET /flowdesk/routines/runs/{id}  The learned web tasks,
+                                           forgetting one, and a run (admin token): see routines.py
 - WS /aura/ws, GET /aura/                  The addresses from before the rename to FlowDesk, still served
 """
 

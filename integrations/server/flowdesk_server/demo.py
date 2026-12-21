@@ -1,5 +1,5 @@
 """The demo page (/flowdesk/demo/): a page of its own to show FlowDesk without Langflow, Robility Flow or any other
-application in front of it. Type a task, a question or pick a web routine, and see FlowDesk do it on the paired
+application in front of it. Type a task, a question or some web work, and see FlowDesk do it on the paired
 computer, live: its steps and screenshots, its questions (answered on the page), and its result.
 
 It is an A2A client like any other: it calls this server's own A2A agents (/flowdesk/a2a, /flowdesk/a2a/search,
@@ -10,7 +10,7 @@ Routes (see server.py for the others):
 - GET /flowdesk/demo/            The page (FLOWDESK_DEMO_PAGE=false turns it off)
 - GET /flowdesk/demo/demo.js     Its script
 - GET /flowdesk/demo/computer    The computer the A2A key belongs to: its name, whether FlowDesk is connected, what it
-                                 can do, its approved web routines, and the link to watch it live (x-api-key header)
+                                 can do, and the link to watch it live (x-api-key header)
 """
 
 from __future__ import annotations
@@ -61,7 +61,6 @@ async def demo_script(request: Request) -> Response:
 async def demo_computer(request: Request) -> Response:
     if not enabled():
         return _off()
-    from .routines import get_routine_store
     from .server import get_device_store
 
     device = get_device_store().find_by_a2a_key(_api_key(request))
@@ -69,15 +68,12 @@ async def demo_computer(request: Request) -> Response:
         return JSONResponse({"error": "That A2A key is not right. Copy the computer's A2A key from the FlowDesk admin "
                                       "page (Computers, A2A key)."}, 401, headers={"Cache-Control": "no-store"})
     status = (await get_broker().list_statuses()).get(device.id) or {}
-    routines = [{"name": r.name, "description": r.description, "inputs": r.inputs}
-                for r in get_routine_store().list() if r.approved]
     return JSONResponse({
         "name": device.name,
         "online": bool(status),
         "machineName": status.get("machineName"),
         "state": status.get("state"),
         "features": status.get("features") or [],
-        "routines": routines,
         # Relative to /flowdesk/, as the page is served by this server whatever FLOWDESK_PUBLIC_URL says.
         "watch": f"computers/{device.id}/watch?{signed_query(get_config(), 'watch:' + device.id)}",
     }, headers={"Cache-Control": "no-store"})

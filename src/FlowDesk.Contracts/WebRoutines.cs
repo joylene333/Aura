@@ -103,14 +103,17 @@ public sealed class WebRoutineStep
 }
 
 /// <summary>
-/// Sent by the server: replay a routine, learn a new one (with the model) from instructions, or do a request in plain
-/// words (<see cref="Prompt"/>): replay the saved routine it matches, else do it with the model and record the steps.
+/// Sent by the server: do a request in plain words (<see cref="Prompt"/>), replay a routine, or learn one (with the
+/// model) from instructions.
 /// </summary>
 public sealed class WebRoutineRequest
 {
     public required string RunId { get; init; }
 
-    /// <summary>The routine to replay. No model is used.</summary>
+    /// <summary>
+    /// The routine to replay; no model is used. With <see cref="Prompt"/>: the steps learned the first time the same
+    /// request was done, replayed first (the request is done with the model again only when they fail).
+    /// </summary>
     public WebRoutine? Routine { get; init; }
 
     /// <summary>Values for the routine's inputs; the others keep their defaults.</summary>
@@ -126,14 +129,14 @@ public sealed class WebRoutineRequest
     public string? Name { get; init; }
 
     /// <summary>
-    /// A request in plain words ("open https://…, choose Reports, click Search and download the PDFs"). FlowDesk
-    /// asks the model once whether it is one of <see cref="Candidates"/> (and with which inputs) and replays that one;
-    /// otherwise, or when the replay fails, it does the request with the model and records the steps, as for
-    /// <see cref="Learn"/>.
+    /// A request in plain words ("open https://…, choose Reports, click Search and download the PDFs"). With
+    /// <see cref="Routine"/>, its steps are replayed with <see cref="Inputs"/>; otherwise (or when the replay fails)
+    /// FlowDesk does the request with the model and records the steps, as for <see cref="Learn"/>. With only
+    /// <see cref="Candidates"/> (older servers), the model picks one of them first.
     /// </summary>
     public string? Prompt { get; init; }
 
-    /// <summary>For <see cref="Prompt"/>: the saved routines it may be.</summary>
+    /// <summary>For <see cref="Prompt"/>, from older servers: the saved routines it may be (one model call picks).</summary>
     public IReadOnlyList<WebRoutine>? Candidates { get; init; }
 
     /// <summary>The model, for learning and for matching a prompt. Its key is kept in memory only.</summary>
@@ -178,15 +181,15 @@ public sealed class WebRoutineResult
     /// </summary>
     public WebRoutine? Learned { get; init; }
 
-    /// <summary>For a prompt: the saved routine it matched and that was replayed (or tried first).</summary>
+    /// <summary>The routine that was replayed (or tried first).</summary>
     public string? Used { get; init; }
 
     /// <summary>For a prompt: the inputs the matched routine was run with.</summary>
     public IReadOnlyDictionary<string, string>? UsedInputs { get; init; }
 
     /// <summary>
-    /// For a prompt whose saved routine (<see cref="Used"/>) failed and was done again with the model: the
-    /// <see cref="Learned"/> steps are its new version.
+    /// The <see cref="Learned"/> steps are the new version of <see cref="Used"/>: its replay failed and the request was
+    /// done again with the model, or a list it reads had changed and was found again.
     /// </summary>
     public bool Replaces { get; init; }
 

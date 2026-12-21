@@ -196,7 +196,7 @@ function showComputer() {
         : '';
   $('banner').textContent = banner;
   $('banner').classList.toggle('hidden', !banner);
-  $('send').disabled = $('routineRun').disabled = busy || !!banner;
+  $('send').disabled = busy || !!banner;
 }
 
 async function connect(entered) {
@@ -216,12 +216,11 @@ async function connect(entered) {
   $('key').value = '';
   $('connect').classList.add('hidden');
   $('chat').classList.remove('hidden');
-  fillRoutines();
   showComputer();
   if (!$('timeline').children.length) showEmpty();
   clearInterval(refresh);
   refresh = setInterval(async () => {
-    try { const latest = await loadComputer(); const had = JSON.stringify(computer.routines); computer = latest; if (JSON.stringify(latest.routines) !== had) fillRoutines(); showComputer(); }
+    try { computer = await loadComputer(); showComputer(); }
     catch { /* keep the last state; the next try may work */ }
   }, 5000);
   $('prompt').focus();
@@ -246,7 +245,6 @@ $('newChat').onclick = () => { if (busy) return; contextId = uuid(); $('timeline
 function setMode(next) {
   mode = next;
   for (const b of document.querySelectorAll('.modes button')) b.setAttribute('aria-selected', String(b.dataset.mode === mode));
-  $('savedRoutines').classList.toggle('hidden', mode !== 'routine' || !((computer && computer.routines) || []).length);
   $('prompt').placeholder = mode === 'search' ? 'Ask a question…' : mode === 'routine' ? 'Open https://…, choose …, click Search and download the PDF files'
     : 'Tell FlowDesk what to do…';
   $('hint').textContent = mode === 'search' ? 'Ctrl+Enter to send. The answer cites the pages FlowDesk read.'
@@ -521,63 +519,11 @@ function routineResult(c, d, text, title) {
   }
   if (d.usedRoutine || d.learnedRoutineName) {
     const meta = el('div', { class: 'meta' });
-    if (d.learnedRoutineName) meta.append(el('span', {}, d.learnedRoutineApproved ? 'Steps kept as ' : 'Steps saved for approval as ', el('b', { text: d.learnedRoutineName })));
-    else meta.append(el('span', {}, d.outcome === 'succeeded' ? 'Ran the saved routine ' : 'Tried the saved routine ', el('b', { text: d.usedRoutine })));
+    if (d.learnedRoutineName) meta.append(el('span', { text: 'FlowDesk keeps the steps: the next request like this runs them without the model.' }));
+    else meta.append(el('span', { text: d.outcome === 'succeeded' ? 'Ran the steps learned the first time, without the model.' : 'Tried the steps learned the first time.' }));
     c.body.append(meta);
   }
 }
-
-function fillRoutines() {
-  const select = $('routineName');
-  const chosen = select.value;
-  select.textContent = '';
-  for (const r of (computer && computer.routines) || []) select.append(el('option', { value: r.name, text: r.name }));
-  if ([...select.options].some(o => o.value === chosen)) select.value = chosen;
-  showRoutine();
-  $('savedRoutines').classList.toggle('hidden', mode !== 'routine' || !select.options.length);
-}
-
-function showRoutine() {
-  const fields = $('routineFields');
-  while (fields.children.length > 1) fields.lastChild.remove();
-  const r = ((computer && computer.routines) || []).find(x => x.name === $('routineName').value);
-  $('routineDesc').textContent = r ? (r.description || '') : '';
-  if (!r) return;
-  for (const input of r.inputs || []) {
-    const id = 'in-' + input.name;
-    fields.append(el('div', {}, el('label', { for: id, text: input.label || input.name }),
-      el('input', { id, 'data-input': input.name, value: input.default || '', maxlength: '500' })));
-  }
-  fields.append(el('div', {}, el('label', { for: 'routineFolder', text: 'Folder (optional)' }),
-    el('input', { id: 'routineFolder', placeholder: r.name, maxlength: '200' })));
-}
-$('routineName').onchange = showRoutine;
-
-$('routineRun').onclick = async () => {
-  if (busy) return;
-  const name = $('routineName').value;
-  if (!name) return;
-  const inputs = {};
-  for (const i of document.querySelectorAll('#routineFields input[data-input]')) inputs[i.dataset.input] = i.value.trim();
-  const folder = ($('routineFolder') || {}).value || '';
-  const said = Object.entries(inputs).map(([k, v]) => `${k} = ${v}`).join(', ');
-  you(`Run "${name}"${said ? ' with ' + said : ''}${folder ? `, folder = ${folder}` : ''}`);
-  setBusy(true);
-  const c = card(`Running "${name}" on ${computer.name}…`);
-  try {
-    const data = { routine: name, inputs };
-    if (folder.trim()) data.folder = folder.trim();
-    const reply = await rpc(AGENTS.routine, 'message/send', { message: message('', data) });
-    routineResult(c, dataOf(reply.parts), textOf(reply.parts), `"${name}" on ${computer.name}`);
-  } catch (e) {
-    c.done('Failed', 'bad');
-    c.body.append(el('div', { class: 'msg bad', text: e.message }));
-  } finally {
-    setBusy(false);
-    scrollDown();
-  }
-};
-
 
 // Web work in plain words, as an A2A Agent in Langflow sends it: the steps stream in, and Stop ends it.
 function webWork(text) {
@@ -607,7 +553,7 @@ function webWork(text) {
     if (ev.kind === 'status-update') {
       const msg = ev.status && ev.status.message;
       if (['completed', 'failed', 'canceled'].includes(ev.status.state)) end(run.result || { outcome: 'failed' }, textOf(msg && msg.parts));
-      else if (msg) step(textOf(msg.parts), /^(Using the saved|No saved routine|FlowDesk does|Checking the saved|The saved routine)/.test(textOf(msg.parts)) ? 'note' : undefined);
+      else if (msg) step(textOf(msg.parts), /^(Using the |No saved routine|FlowDesk does|FlowDesk has|Checking the saved|The saved routine|The learned steps|Still waiting for the model|\d+\. The list on the page)/.test(textOf(msg.parts)) ? 'note' : undefined);
     }
   };
   stop.onclick = async () => {
