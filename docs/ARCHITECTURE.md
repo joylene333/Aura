@@ -801,6 +801,16 @@ model and the server keeps the steps; after that, the same request runs them.
   the values the request says (`routine`, `inputs`), and FlowDesk replays it. A request seen for the first time is
   learned: the model does it, the files are downloaded in that run, and the steps come back. The learned routines are
   shared by all the paired computers.
+* **The same job in other words.** A request not known by its words is sent with `candidates`: up to 5 routines
+  learned on the same website (the host of the request's first web address, `www.` aside; `same_site_candidates`),
+  the closest in words first. FlowDesk asks its model once (`MatchInstructions`) which one, if any, does the same job,
+  and with which values. The answer counts only when each value is in the request word for word, and a value the
+  learned request said (an input default in the routine's description) is given again (`WebRoutineRunner.Unsaid`);
+  otherwise the request is learned. On a match the steps replay, and the server keeps the request's words with the
+  routine (`wordings`, each with the values it said, at most 20), which `learned_for` matches like the learned
+  request: the next request in those words needs no model. When the replay fails and the request is learned again,
+  the new steps replace the routine's and the old request stays one of its wordings. No same-site routine, or an
+  older FlowDesk: learned as before.
 * **When the site changes.** A `collect` whose rows selector matches nothing looks for the list again after a few
   seconds (`WebPage.FindListAgainAsync`): among the page's lists, one with the wanted file types and rows showing the
   value, most like the old selector. The run then returns the routine with the new selector, which replaces the

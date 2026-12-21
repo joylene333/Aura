@@ -317,7 +317,9 @@ remembers how, so the next time it needs **no model call**, on any website.
 * A run that finds nothing fails at its step with the reason ("the list was not found on the page"), and its steps
   are never kept. The admin page's **Learned web tasks** list shows each learned request with its steps in words;
   **Forget** one to have it learned anew.
-* A request worded differently (more or other words, not just another value) is a new request: it is learned once too.
+* The same job in other words (*Go to https://…, pick Manuals as the category and get all the PDFs*) is recognised
+  with one short model call against the tasks learned on the same website; the learned steps run, and those words
+  are known from then on with no model call. A different job is learned once too.
 * A routine is a list of steps from a fixed set (open, fill, choose, click, wait, collect links, download), never
   code. Routines never type passwords, and do not open addresses on the computer's own network. Pages behind a
   sign-in or a captcha are not for routines: use a desktop task.

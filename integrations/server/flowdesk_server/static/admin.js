@@ -150,6 +150,15 @@ async function loadRoutines() {
     const request = el('td', x.request || x.description || x.name);
     const inputs = x.inputs.filter(i => i.default).map(i => `${i.label || i.name}: ${i.default}`).join(', ');
     if (inputs) request.appendChild(el('span', `Can change: ${inputs}`, 'small'));
+    const wordings = x.wordings || [];
+    if (wordings.length) {
+      const also = el('details', null, 'small');
+      also.appendChild(el('summary', `Also asked as (${wordings.length})`));
+      const list = el('ul');
+      for (const w of wordings) list.appendChild(el('li', w));
+      also.appendChild(list);
+      request.appendChild(also);
+    }
     const steps = el('td');
     const ol = el('ol');
     for (const s of x.stepsInWords) ol.appendChild(el('li', s));

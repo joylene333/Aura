@@ -357,6 +357,113 @@ async def test_a_list_found_again_on_replay_updates_the_steps_but_not_the_reques
     assert kept.id == item.id and kept.steps[3]["target"] == "div.list > div.item" and kept.instructions == FIRST
 
 
+# ---- the same job in other words --------------------------------------------------------------
+
+REWORDED = "Go to https://www.example.org/documents and pick the category as Forms, then search and get all the PDF files"
+
+
+def recognise(run, values=None):
+    """What FlowDesk answers when the model recognised the request as the first learned task on the same website."""
+    if not run.get("candidates"):
+        return {"outcome": "succeeded", "message": "Learned it.", "learned": LEARNED, "modelCalls": 6}
+    return {"outcome": "succeeded", "message": "Saved 2 files.", "used": run["candidates"][0]["name"],
+            "usedInputs": values or {"category": "Forms"}, "modelCalls": 1}
+
+
+async def test_a_request_in_other_words_is_checked_against_the_tasks_learned_on_its_website(store, broker):
+    item = saved()
+    elsewhere = saved({**LEARNED, "name": "Elsewhere", "steps": [{**LEARNED["steps"][0], "url": "https://other.example/x"},
+                                                                 *LEARNED["steps"][1:]]}, "Open https://other.example/x and get the PDFs")
+    _, key, flowdesk = await computer(store, broker, prompt_result=recognise)
+    text, data = await ask(key, REWORDED)
+    [run] = flowdesk.runs
+    # Not known by its words: FlowDesk asks its model once, with the tasks learned on example.org (www. aside) only.
+    assert "routine" not in run and run["prompt"] == REWORDED and "llm" in run
+    assert [c["name"] for c in run["candidates"]] == ["Manuals list"] and "id" not in run["candidates"][0]
+    assert data["usedRoutine"] == "Manuals list" and data["recognisedAs"] == "Manuals list" and data["modelCalls"] == 1
+    assert 'FlowDesk recognised this request as "Manuals list", done before in other words' in text
+    assert 'Recognised as "Manuals list", asked before in other words (one short model call)' in text
+    kept = routines_module.get_routine_store().get(item.id)
+    assert kept.instructions == FIRST and kept.last_run["outcome"] == "succeeded"
+    assert kept.wordings == [{"request": REWORDED, "values": {"category": "Forms"}}]
+    assert kept.public()["wordings"] == [REWORDED]
+    assert routines_module.get_routine_store().get(elsewhere.id).wordings == []
+
+    # The next request in those words, with another value, is known by its words: replayed with no model call.
+    again = REWORDED.replace("Forms", "Annual Policies")
+    await ask(key, again)
+    run = flowdesk.runs[-1]
+    assert run["routine"]["name"] == "Manuals list" and run["inputs"] == {"category": "Annual Policies"}
+    # And words FlowDesk knows already are not kept twice.
+    await ask(key, REWORDED)
+    assert routines_module.get_routine_store().get(item.id).wordings == kept.wordings
+
+
+async def test_without_a_task_learned_on_the_website_nothing_is_checked(store, broker):
+    saved()
+    _, key, flowdesk = await computer(store, broker, prompt_result=recognise)
+    await ask(key, "Go to https://shop.example/orders and get all the invoices")
+    await ask(key, "Get all the PDF files from the documents page")  # no web address
+    assert [r["candidates"] for r in flowdesk.runs] == [[], []]
+    # An older FlowDesk is sent no candidates: it learns, as before.
+    _, old_key, old = await computer(store, broker, features=(p.FEATURE_WEB_SEARCH, p.FEATURE_WEB_ROUTINES))
+    await ask(old_key, REWORDED)
+    assert old.runs[-1].get("learn") == REWORDED and "candidates" not in old.runs[-1]
+
+
+async def test_a_recognised_task_whose_steps_failed_is_learned_again_under_the_new_words(store, broker):
+    item = saved()
+    relearned = {**LEARNED, "inputs": [{"name": "category", "default": "Forms"}]}
+    _, key, _ = await computer(store, broker, prompt_result=lambda run: {
+        "outcome": "succeeded", "message": "Done again.", "used": run["candidates"][0]["name"], "replaces": True,
+        "usedInputs": {"category": "Forms"}, "learned": relearned, "modelCalls": 7})
+    text, data = await ask(key, REWORDED)
+    assert data["learnedRoutineId"] == item.id and "recognisedAs" not in data
+    [kept] = routines_module.get_routine_store().list()
+    # The new words are the request now; the old ones are still a way of asking, with the value they said.
+    assert kept.instructions == REWORDED
+    assert kept.wordings == [{"request": FIRST, "values": {"category": "Manuals"}}]
+    assert learned_for(FIRST.replace("Manuals", "Forms"), [kept]) == (kept, {"category": "Forms"})
+
+
+async def test_a_failed_run_keeps_no_new_words(store, broker):
+    item = saved()
+    _, key, _ = await computer(store, broker, prompt_result=lambda run: {
+        "outcome": "failed", "message": "The page did not load.", "used": run["candidates"][0]["name"], "modelCalls": 1})
+    _, data = await ask(key, REWORDED)
+    assert data["outcome"] == "failed" and routines_module.get_routine_store().get(item.id).wordings == []
+
+
+def test_other_wordings_are_kept_once_and_at_most_twenty(store):
+    item = saved()
+    routines = routines_module.get_routine_store()
+    assert not routines.add_wording(item.id, FIRST.upper())  # the request it was learned from
+    assert routines.add_wording(item.id, REWORDED, {"category": "Forms", "year": "2020"})
+    assert not routines.add_wording(item.id, REWORDED + "!")
+    assert not routines.add_wording("no-such-id", REWORDED)
+    assert routines.get(item.id).wordings == [{"request": REWORDED, "values": {"category": "Forms"}}]  # values it says only
+    for n in range(25):
+        routines.add_wording(item.id, f"Open https://example.org/documents and get set {n} of the PDF files")
+    kept = routines.get(item.id).wordings
+    assert len(kept) == routines_module.MAX_WORDINGS and kept[-1]["request"].endswith("set 24 of the PDF files")
+    # Kept in the file: a new store reads them back.
+    routines_module.reset_routine_store()
+    assert routines_module.get_routine_store().get(item.id).wordings == kept
+
+
+def test_the_website_of_a_request_and_the_closest_candidates_first():
+    assert routines_module.request_site("Open https://WWW.Example.org/a?b=1, then") == "example.org"
+    assert routines_module.request_site("open example.org") == ""
+    near = routines_module.WebRoutine(id="1", name="near", description="", inputs=[], steps=LEARNED["steps"],
+                                      instructions="choose the category and download the PDF files")
+    far = routines_module.WebRoutine(id="2", name="far", description="", inputs=[], steps=LEARNED["steps"],
+                                     instructions="sign in", last_run={"at": "2999-01-01T00:00:00Z"})
+    many = [far, near] + [routines_module.WebRoutine(id=str(n), name=str(n), description="", inputs=[], steps=LEARNED["steps"])
+                          for n in range(3, 10)]
+    found = routines_module.same_site_candidates(REWORDED, many)
+    assert [r.name for r in found][:2] == ["near", "far"] and len(found) == routines_module.MAX_CANDIDATES
+
+
 async def test_the_same_request_learned_twice_is_kept_once(store, broker):
     _, key, flowdesk = await computer(store, broker, features=(p.FEATURE_WEB_SEARCH, p.FEATURE_WEB_ROUTINES))
     for _ in range(2):

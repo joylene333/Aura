@@ -928,6 +928,56 @@ public class WebRoutineHostTests
     }
 
     [Fact]
+    public void A_match_in_other_words_is_kept_only_when_the_request_says_its_values()
+    {
+        var routine = new WebRoutine
+        {
+            Name = "Document PDFs", Description = "Open https://example.org/documents, select the category as Reports and download the PDF files",
+            Inputs = [new WebRoutineInput { Name = "category", Default = "Reports" }], Steps = [],
+        };
+        const string request = "On https://example.org/documents choose the category as Annual  reports, then get all the PDF files";
+        static Dictionary<string, string> Given(string value) => new() { ["category"] = value };
+
+        Assert.Null(WebRoutineRunner.Unsaid(request, routine, Given("annual REPORTS"))); // case, spaces and punctuation aside
+        Assert.Null(WebRoutineRunner.Unsaid(request, routine, Given("Annual reports.")));
+        Assert.Contains("does not say the value", WebRoutineRunner.Unsaid(request, routine, Given("Manuals")));
+        Assert.Contains("does not say the value", WebRoutineRunner.Unsaid(request, routine, Given("reports annual")));
+        // The earlier request said a category: this one must say one too, or the steps would run with the last one.
+        Assert.Contains("gave no value for category", WebRoutineRunner.Unsaid(request, routine, new Dictionary<string, string>()));
+        // A value the earlier request did not say (one found on the page, say) may keep its last value.
+        var quiet = new WebRoutine { Name = routine.Name, Description = "Open https://example.org/documents and download the PDF files", Inputs = routine.Inputs, Steps = [] };
+        Assert.Null(WebRoutineRunner.Unsaid(request, quiet, new Dictionary<string, string>()));
+    }
+
+    [Fact]
+    public async Task A_match_whose_values_the_request_does_not_say_is_no_match()
+    {
+        var routine = new WebRoutine
+        {
+            Name = "Document PDFs", Description = "Open https://example.org/documents, select the category as Reports and download the PDF files",
+            Inputs = [new WebRoutineInput { Name = "category", Default = "Reports" }],
+            Steps = [new() { Action = WebRoutineActions.Open, Url = "https://example.org/documents" }],
+        };
+        const string request = "On https://example.org/documents choose the category as Manuals, then get all the PDF files";
+        async Task<WebRoutine?> Matched(string answer)
+        {
+            var model = new ScriptedChatClient(ScriptedChatClient.Say(answer));
+            var runner = new WebRoutineRunner(new NoBrowser(), new FakeAgentFactory(model, checker: model));
+            var (match, _, calls) = await runner.MatchAsync(request, [routine],
+                new LlmSettings { Provider = "openai", Model = "test-model", ApiKey = "test-" + "key" }, CancellationToken.None);
+            Assert.Equal(1, calls);
+            Assert.Contains(request, string.Join("\n", model.Requests[0].Select(m => m.Text)));
+            return match;
+        }
+
+        Assert.Equal("Document PDFs", (await Matched("""{"routine": "Document PDFs", "inputs": {"category": "manuals"}}"""))?.Name);
+        Assert.Null(await Matched("""{"routine": "Document PDFs", "inputs": {"category": "Reports"}}""")); // the earlier value, not this one
+        Assert.Null(await Matched("""{"routine": "Document PDFs", "inputs": {}}"""));                      // no value: the last one would run
+        Assert.Null(await Matched("""{"routine": null}"""));
+        Assert.Contains("in other words", WebRoutineRunner.MatchInstructions);
+    }
+
+    [Fact]
     public async Task A_routine_reports_its_progress_and_the_server_can_stop_it()
     {
         await using var server = await FakeSocketServer.StartAsync();
@@ -951,7 +1001,7 @@ public class WebRoutineHostTests
         });
         var progress = (await server.NextAsync(AgentSocketProtocol.MessageTypes.RoutineProgress)).RoutineProgress!;
         Assert.Equal("run3", progress.RunId);
-        Assert.StartsWith("Checking the saved routines", progress.Text);
+        Assert.StartsWith("Checking whether FlowDesk has done this before", progress.Text);
 
         await server.SendAsync(new SocketMessage { Type = AgentSocketProtocol.MessageTypes.RoutineCancel, RunId = "run3" });
         var result = (await server.NextAsync(AgentSocketProtocol.MessageTypes.RoutineResult)).RoutineResult!;

@@ -210,12 +210,19 @@ What happens:
    values free, so *…select the category as Manuals…* reuses the steps learned from *…as Reports…*. Case, spacing and
    punctuation do not matter. FlowDesk **runs the steps without the model** (about a minute for the request above).
    The learned steps are shared by all the paired computers; each saves into its own folder.
-3. **If the site changed**: a list whose rows are no longer where the steps say is found again on the page (the list
+3. **The same job in other words.** A request that is not known by its words, on a website FlowDesk has learned
+   tasks on (the host of its first web address), is sent with up to 5 of them, the closest in words first. FlowDesk
+   asks its model once whether the request is one of those jobs, and with which values ("Checking whether FlowDesk
+   has done this before…"). The match counts only when every value it gives is in the request, word for word, and a
+   value the learned request said is said again; then the learned steps run, and the request's words are kept with
+   the task (`wordings`, at most 20), so the next request in those words is known at once, with no model call. With
+   no match, the request is learned as a new one. A FlowDesk older than this is sent no tasks, and learns as before.
+4. **If the site changed**: a list whose rows are no longer where the steps say is found again on the page (the list
    with the files and rows asked for, most like the old one), and the steps are updated. If the steps still fail,
    FlowDesk does the request with the model again, and the new steps replace the old ones.
 
-* **A request worded differently is a new request.** Other or more words (not just another value) are learned once
-  too. Two values side by side (*March 2025*) cannot be told apart, so such a request is only known word for word.
+* **A different job is a new request.** Other words for the same job are recognised (3. above); a different job
+  on the same site, or a request on another site, is learned once too. Two values side by side (*March 2025*) cannot be told apart, so such a request is only known word for word.
 
 * **Only runs that did the job are kept.** A list that gives nothing fails at its step with the reason ("the list was
   not found on the page", "none of its rows shows Reports"), instead of finishing with 0 files, and the steps of
