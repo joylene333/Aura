@@ -22,6 +22,11 @@ They never see or type the FlowDesk admin token. FlowDesk's model is set in the 
 (allowed applications, recording, logging, the screen frame, start at sign-in, names for applications), and each
 computer's row has its folder for web routine downloads; the settings for all computers stay with the admin.
 
+The menu shows only Computers and Settings. Two other pages stay with the admin and are not in the menu: the
+**Learned web tasks** list, with **Forget** (on the admin page, `/flowdesk/` with the admin token), and the **demo
+page** (`/flowdesk/demo/`, opened with a computer's A2A key). Using FlowDesk in flows is in
+[Step 7](#step-7-use-flowdesk-in-your-flows).
+
 ## What you will change
 
 | Where | What | Step |
@@ -31,6 +36,7 @@ computer's row has its folder for web routine downloads; the settings for all co
 | RobilityFlow backend code | 1 new file (`flowdesk.py`) and 2 lines in `router.py` | 3 |
 | RobilityFlow frontend code | **Way A** (inside RobilityFlow): 1 new page, 1 route, 1 menu item. **Way B** (new tab): 1 menu item only | 4 |
 | IIS | Only if RobilityFlow uses https | 5 |
+| Your flows | 1 to 3 A2A Agent components, with the timeouts below | 7 |
 
 Choose the frontend way in Step 4:
 
@@ -369,17 +375,57 @@ A browser will not show an `http://` frame inside an `https://` page. Either giv
 3. Set `FLOWDESK_PUBLIC_URL=https://<robilityflow address>` (without `/flowdesk`). `FLOWDESK_EMBED_ORIGINS` can then
    stay empty, because the page is framed by its own site.
 
+**Do not send your flows' A2A calls through this rule.** A desktop task or a web routine can take many minutes, and
+ARR's proxy time-out is 120 seconds by default, so IIS would cut the call off long before FlowDesk answers. Point the
+A2A components at FlowDesk directly instead (Step 7): the call goes from RobilityFlow's backend to FlowDesk, so it can
+use `http://localhost:2024` or FlowDesk's internal address. If the calls must go through IIS, raise the time-out above
+900 seconds: in IIS Manager, the server's **Application Request Routing Cache** → **Server Proxy Settings** →
+**Time-out (seconds)**.
+
 ## Step 6: Try it
 
 1. Sign in to RobilityFlow and click **FlowDesk**. You should see the Computers page with "Signed in as" your user name.
 2. Type a computer name and click **Add computer**. The page shows two keys. On that PC, paste the **pairing key**
    into FlowDesk (tray icon → Settings → Pairing key). Within a few seconds the row shows **online**.
-3. Copy the **A2A key**. In your flow's **A2A** component, set the Agent URL shown with it (`…/flowdesk/a2a` for
-   desktop tasks, `…/flowdesk/a2a/search` for web search, `…/flowdesk/a2a/routines` for web routines) and paste the
-   key. The A2A key is shown only once: if it is lost, click **New A2A key** (the old one stops working).
+3. Copy the **A2A key**. Use it in your flow's A2A components as Step 7 shows. The A2A key is shown only once: if it
+   is lost, click **New A2A key** (the old one stops working).
 4. Sign in as another RobilityFlow user. They should **not** see your computer, unless `FLOWDESK_EMBED_SHARED=true`.
 5. Way A: copy the frame's address (its `src`, in the browser's developer tools) and open it in a new tab. It should
    say "This link cannot be used", because the link was already used.
+
+## Step 7: Use FlowDesk in your flows
+
+FlowDesk is three A2A agents. Add an **A2A Agent** component for each one the flow needs, in **Tool mode**, connected
+to the flow's Agent, with the computer's A2A key as its **API key**:
+
+| FlowDesk agent | Agent URL | Timeout | What for |
+|---|---|---|---|
+| Desktop tasks | `http://<flowdesk>:2024/flowdesk/a2a` | 900 | Work in the computer's applications, on its screen |
+| Web search | `http://<flowdesk>:2024/flowdesk/a2a/search` | 120 | A question answered from web pages, with sources |
+| Web routines | `http://<flowdesk>:2024/flowdesk/a2a/routines` | 900 | Downloads from a website: learned the first time, then replayed without the model |
+
+- `<flowdesk>` is how **RobilityFlow's backend** reaches FlowDesk (the same as `FLOWDESK_SERVER_URL` in Step 2), not
+  the IIS address of Step 5: see the time-out note there.
+- The Timeout must be above FlowDesk's own wait (`FLOWDESK_A2A_WAIT_SECONDS`, 600 by default) and web search's
+  (`FLOWDESK_SEARCH_WAIT_SECONDS`, 100). Langflow's default of 60 is too short for all three.
+- The flow's Agent needs instructions for these tools. The sample flow
+  [integrations/langflow/flowdesk-flow.json](../integrations/langflow/flowdesk-flow.json) has them for desktop tasks
+  and web search; [WEB-ROUTINE-AGENT.md](WEB-ROUTINE-AGENT.md) adds those for web routines (how to word a request,
+  and when to use which tool).
+
+**What the demo page shows is what your flows get.** The demo page calls these same three agents with the same key,
+so the work on the computer, the files, the learned steps and the results are the same. What differs is that a
+RobilityFlow agent sits between the person and FlowDesk:
+
+| | Demo page | In a flow |
+|---|---|---|
+| Steps | Shown live, as FlowDesk works | All in the reply at the end: Langflow's component waits for one complete answer |
+| A long run | Keeps showing progress | After 600 seconds the reply is "FlowDesk is still working… Send another message to check on it". Any next message, such as "status", gets the result (a learning run with a slow model can take this long) |
+| Stop | The Stop button | Send `stop`, or stop the flow |
+| The request | Sent as typed | The agent sends it, and may reword it. A web routine asked in other words is still recognised, with one short model call the first time |
+| A question during a desktop task | A question box | The agent shows the question; the answer is the person's next message |
+| The answer | FlowDesk's own text | The agent writes it from FlowDesk's reply, and may shorten it |
+| Model calls | FlowDesk's only | FlowDesk's, plus the flow's Agent: about two more calls (choosing the tool, writing the answer) |
 
 ## If something goes wrong
 
@@ -394,6 +440,9 @@ A browser will not show an `http://` frame inside an `https://` page. Either giv
 | "This FlowDesk link has expired" or "already used" | More than 2 minutes passed between the click and the page loading, or the page was reloaded with an old link. Click the menu again: each click makes a new link. |
 | "Your FlowDesk session has ended" after a while | The 8-hour session ended, or FlowDesk restarted without `FLOWDESK_SIGNING_KEY`. Click the menu again. |
 | Computers paired earlier on the admin page are missing | Each user sees only the computers they paired from the menu. Pair them again from the menu, or set `FLOWDESK_EMBED_SHARED=true`. |
+| A flow's FlowDesk call fails after about 2 minutes, while the computer keeps working | The call goes through IIS (Step 5), whose proxy time-out is 120 seconds. Point the A2A component at FlowDesk directly, or raise ARR's time-out (Step 5). |
+| A flow's FlowDesk call fails after 60 seconds | The A2A component's **Timeout** is Langflow's default. Set it as in Step 7. |
+| The flow says FlowDesk is still working | A run took longer than `FLOWDESK_A2A_WAIT_SECONDS`. Send another message ("status") to get the result, or `stop` to end it. |
 | Copy does nothing | The iframe needs `allow="clipboard-write"` (Step 4, Way A). The key is selected instead, so Ctrl+C works. |
 
 ## The FlowDesk API this uses
