@@ -179,6 +179,10 @@ connected to the Agent's **Tools**. The shipped flow has it already, as `search_
   FlowDesk is a person, FlowDesk tries once more after 3 seconds, then uses the next engine (Bing, DuckDuckGo,
   Wikipedia), and tries that engine last for the next hour. If all turn it away, the answer says so.
 * FlowDesk's model writes the answer, on the computer. Without one, the answer lists what was found.
+* Tables are read row by row with their column headings, and the top of each page (where today's value usually is)
+  is always offered to the model. "Today", "current" and "latest" get the newest value the pages show, with how they
+  date it. Each source is marked as read now or the engine's summary only. Answers are reused for an hour, those
+  about now for 5 minutes. Bing ranks the sites of the computer's own country first.
 * A computer that is offline, or runs a FlowDesk without web search, is answered with a message saying so. A search
   gives up after `FLOWDESK_SEARCH_WAIT_SECONDS` (100 by default; FlowDesk itself stops after 75).
 * The computer needs Microsoft Edge, Google Chrome or Chromium installed. Its searches come from its own internet

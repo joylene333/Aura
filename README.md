@@ -286,6 +286,11 @@ read, with numbered sources and their links.
   yours, and the searches come from that computer's own internet connection.
 * FlowDesk's model writes the answer, from the pages only: if they do not say, the answer says so.
   Without a model, you get the list of results.
+* Tables are read row by row, each value with its column's heading, so prices and results keep what they are. For
+  "today", "current" or "latest", the answer gives the newest value the pages show and how they date it, and a
+  repeated question about now is searched again after 5 minutes (other answers are kept for an hour).
+* Bing is asked for the sites of the computer's country (its "Country or region" on Windows, its region on Mac, LANG
+  on Linux), also behind a company proxy or VPN that leaves from another country.
 * The flow's agent is told to search for anything that can change over time (winners, results, news, prices,
   versions), even when it thinks it knows, and has the **Current Date** tool. Small models otherwise answer such
   questions from memory, out of date, without calling the tool. If you build your own flow, give its agent the

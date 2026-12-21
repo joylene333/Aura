@@ -111,15 +111,18 @@ public static partial class Passages
     /// The best passages for the question, with each page's title: at most <paramref name="perSource"/> from one page,
     /// <paramref name="count"/> in all. Rarer words count for more; close spellings count a little less than the same
     /// word; a passage that has none of the question's numbers (and whose page title has none either) counts for less;
-    /// and a page whose title is about the question counts for more.
+    /// and a page whose title is about the question counts for more. For the pages in <paramref name="topOf"/>, the first
+    /// passage at their top (of the first two) that is about the question at all is taken first: a page's current value
+    /// (today's rate, the latest result) is usually there, while its tables of earlier values repeat the words more often.
     /// </summary>
-    public static IReadOnlyList<Passage> Best(string question, IEnumerable<(int Source, string Title, string Text)> pages, int count = 8, int perSource = 3)
+    public static IReadOnlyList<Passage> Best(string question, IEnumerable<(int Source, string Title, string Text)> pages, int count = 8, int perSource = 3,
+        IReadOnlyCollection<int>? topOf = null)
     {
         var terms = Words(question).Distinct().ToList();
         var all = pages.SelectMany(p =>
         {
             var title = Words(p.Title ?? "");
-            return Split(p.Text).Select(t => (p.Source, Text: t, Words: Words(t), Title: title));
+            return Split(p.Text).Select((t, position) => (p.Source, Text: t, Words: Words(t), Title: title, Position: position));
         }).ToList();
         if (all.Count == 0) return [];
         if (terms.Count == 0)
@@ -160,18 +163,21 @@ public static partial class Passages
             if (numbers.Count > 0 && !numbers.Any(n => p.Words.Contains(n) || p.Title.Contains(n))) score *= 0.5;
             if (p.Title.Count > 0)
                 score *= 1 + 0.5 * terms.Select(t => p.Title.Select(w => Like(t, w)).DefaultIfEmpty(0).Max()).Sum() / terms.Count;
-            return new Passage(p.Source, p.Text, score);
-        }).Where(p => p.Score > 0).OrderByDescending(p => p.Score).ToList();
+            return (Passage: new Passage(p.Source, p.Text, score), p.Position);
+        }).Where(p => p.Passage.Score > 0).OrderByDescending(p => p.Passage.Score).ToList();
 
         var picked = new List<Passage>();
         var fromSource = new Dictionary<int, int>();
-        foreach (var passage in scored)
+        void Take(Passage passage)
         {
-            if (picked.Count >= count) break;
-            if (fromSource.GetValueOrDefault(passage.Source) >= perSource) continue;
+            if (picked.Count >= count || picked.Contains(passage) || fromSource.GetValueOrDefault(passage.Source) >= perSource) return;
             fromSource[passage.Source] = fromSource.GetValueOrDefault(passage.Source) + 1;
             picked.Add(passage);
         }
+        foreach (var source in (topOf ?? []).Distinct())
+            if (scored.Where(p => p.Passage.Source == source && p.Position < 2).OrderBy(p => p.Position).FirstOrDefault() is { Passage: { } top })
+                Take(top);
+        foreach (var (passage, _) in scored) Take(passage);
         return picked;
     }
 }
