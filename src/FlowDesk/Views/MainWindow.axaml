@@ -188,10 +188,10 @@
               </Border>
               <Button Grid.Column="1" Grid.Row="1" Grid.RowSpan="2" VerticalAlignment="Center"
                       Classes="danger" Content="Stop" Command="{Binding StopCommand}"
-                      ToolTip.Tip="Stop the task FlowDesk is doing" />
+                      ToolTip.Tip="Stop what FlowDesk is doing: the desktop task, and any web search or web routine" />
             </Grid>
           </Border>
-          <ProgressBar DockPanel.Dock="Top" IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="3" MinHeight="3"
+          <ProgressBar DockPanel.Dock="Top" IsIndeterminate="True" IsVisible="{Binding IsWorking}" Height="3" MinHeight="3"
                        Margin="12,-3,12,0" Foreground="#512BD4" Background="Transparent" />
 
           <!-- The log -->
@@ -203,7 +203,7 @@
                         Padding="12,4" FontSize="12" />
               </Grid>
               <Grid>
-                <TextBlock Classes="hint" Text="Nothing yet. Each step of a task is listed here, newest first."
+                <TextBlock Classes="hint" Text="Nothing yet. Each step of a task, web search and web routine is listed here, newest first."
                            HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="20"
                            IsVisible="{Binding !Activity.Count}" />
                 <ListBox Classes="log" ItemsSource="{Binding Activity}" Background="Transparent">

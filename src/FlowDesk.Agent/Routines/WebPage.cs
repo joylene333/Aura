@@ -69,11 +69,28 @@ internal sealed class WebPage : IAsyncDisposable
         page.Popup += (_, popup) => { lock (_popups) _popups.Add(popup); };
     }
 
-    public static async Task<WebPage> OpenAsync(IRoutineBrowser browser, WebRoutineOptions options, ILogger log, CancellationToken cancellationToken) =>
-        new(browser, await browser.OpenTabAsync(cancellationToken), options, log);
+    public static async Task<WebPage> OpenAsync(IRoutineBrowser browser, WebRoutineOptions options, ILogger log, CancellationToken cancellationToken)
+    {
+        var page = new WebPage(browser, await browser.OpenTabAsync(cancellationToken), options, log);
+        // When the run is being recorded, the recording takes a picture of this tab after each step.
+        page._recording = WebRunRecording.Current?.Watch(page.PictureAsync);
+        return page;
+    }
+
+    private IAsyncDisposable? _recording;
+
+    /// <summary>A picture of what the tab shows (its visible part), for the run's recording.</summary>
+    private async Task<byte[]> PictureAsync(CancellationToken cancellationToken) =>
+        await Page.ScreenshotAsync(new PageScreenshotOptions { Type = ScreenshotType.Jpeg, Quality = 70, Animations = ScreenshotAnimations.Disabled })
+            .WaitAsync(cancellationToken);
 
     public async ValueTask DisposeAsync()
     {
+        if (_recording is not null)
+        {
+            try { await _recording.DisposeAsync(); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { _log.LogDebug(ex, "Could not take the last picture of the page"); }
+        }
         List<IPage> popups;
         lock (_popups) popups = [.. _popups];
         foreach (var popup in popups)

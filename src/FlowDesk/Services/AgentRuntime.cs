@@ -85,6 +85,9 @@ public sealed class AgentRuntime : IAsyncDisposable
     public event Action<RunningTask>? TaskStarted;
     public event Action<TaskProgress>? ProgressReported;
     public event Action<TaskResult>? TaskFinished;
+    public event Action<WebRunStarted>? WebRunStarted;
+    public event Action<WebRunProgress>? WebRunProgressed;
+    public event Action<WebRunFinished>? WebRunFinished;
 
     /// <summary>The running task asked the web app's chat something (null once it has the answer).</summary>
     public event Action<UserInputRequest?>? WaitingForUser;
@@ -94,6 +97,9 @@ public sealed class AgentRuntime : IAsyncDisposable
     public event Action<ComputerSettings>? SettingsReceived;
 
     public bool IsBusy => _host?.CurrentTask is not null;
+
+    /// <summary>How many web searches and web routines are running now (beside any desktop task).</summary>
+    public int ActiveWebRuns => (_host as SocketAgentHost)?.ActiveWebRuns ?? 0;
 
     public async Task ApplyAsync(FlowDeskSettings settings)
     {
@@ -155,8 +161,13 @@ public sealed class AgentRuntime : IAsyncDisposable
             DeviceToken = settings.DeviceToken,
             LocalSettings = ManagedSettings.Local(settings),
             SettingsProblem = settings.SettingsProblem,
-        }, agent, launcher, _loggers.CreateLogger<SocketAgentHost>(), Searcher(), Routines(settings));
+        }, agent, launcher, _loggers.CreateLogger<SocketAgentHost>(), Searcher(), Routines(settings),
+            // Web searches and routines are recorded beside the desktop tasks, when recording is on.
+            settings.RecordSessions ? new FileWebRunRecorder(RecordingsDirectory, _loggers.CreateLogger<FileWebRunRecorder>()) : null);
         socketHost.WaitingForUser += r => WaitingForUser?.Invoke(r);
+        socketHost.WebRunStarted += r => WebRunStarted?.Invoke(r);
+        socketHost.WebRunProgressed += p => WebRunProgressed?.Invoke(p);
+        socketHost.WebRunFinished += r => WebRunFinished?.Invoke(r);
         socketHost.SettingsReceived += s => SettingsReceived?.Invoke(s);
         _host = socketHost;
 
@@ -169,6 +180,9 @@ public sealed class AgentRuntime : IAsyncDisposable
     }
 
     public void CancelCurrentTask() => _host?.CancelCurrentTask();
+
+    /// <summary>Stops the web searches and web routines running now; how many were stopped.</summary>
+    public int StopWebRuns() => (_host as SocketAgentHost)?.StopWebRuns() ?? 0;
 
     /// <summary>The kind of computer this is, for the wording and shortcuts the agent uses.</summary>
     public static DesktopPlatform CurrentPlatform =>

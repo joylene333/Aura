@@ -51,7 +51,7 @@ public partial class App : Application
             viewModel.StatusChanged += status =>
             {
                 if (_tray is not null) _tray.ToolTipText = status;
-                if (_stopItem is not null) _stopItem.IsEnabled = _runtime.IsBusy;
+                if (_stopItem is not null) _stopItem.IsEnabled = viewModel.IsWorking;
             };
 
             CreateTrayIcon(desktop);
@@ -92,6 +92,7 @@ public partial class App : Application
         {
             _log.LogInformation("Stop requested from the tray menu");
             _runtime?.CancelCurrentTask();
+            _runtime?.StopWebRuns(); // and the web searches and web routines running now
         };
 
         var quit = new NativeMenuItem("Quit FlowDesk");
