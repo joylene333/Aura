@@ -37,6 +37,7 @@ flowchart LR
 |---|---|
 | `integrations/server` | The FlowDesk server (`flowdesk-server`): the WebSocket endpoint FlowDesk connects to, the A2A endpoint agents send tasks to, and the admin page. |
 | `integrations/langflow` | A Langflow flow: Chat Input, an Agent with the A2A Agent component as its FlowDesk tool, Chat Output. |
+| `integrations/robilityflow` | FlowDesk components for RobilityFlow and Langflow (Desktop Task, Web Search, Web Routine), each a stand-alone file that calls one of the server's A2A agents, and sample flows. See [ROBILITYFLOW-COMPONENTS.md](ROBILITYFLOW-COMPONENTS.md). |
 | `src/FlowDesk.Contracts` | The messages exchanged with FlowDesk (task, progress, questions, result) and the pairing key format. |
 | `src/FlowDesk.Agent` | The agent: the observe/act loop, the tools the model can call, UI Automation and the Windows input layer (`Windows/`), the Mac layer (`MacOS/`), the Linux layer (`Linux/`), the WebSocket host. |
 | `src/FlowDesk` | The Avalonia tray app: pairing settings, a status window, Stop. |

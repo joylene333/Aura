@@ -323,6 +323,8 @@ RobilityFlow, or any other Langflow-based application, can show FlowDesk's compu
 under a menu of its own, without its users typing the admin token. Its backend keeps the token and asks
 `POST /flowdesk/embed/links` for a one-time link for the signed-in user. The page in the frame swaps that link for a
 session that reaches only that user's computers. Step-by-step guide: [docs/ROBILITYFLOW-MENU.md](../../docs/ROBILITYFLOW-MENU.md).
+In flows, FlowDesk's own components call the three A2A agents with a computer's A2A key:
+[docs/ROBILITYFLOW-COMPONENTS.md](../../docs/ROBILITYFLOW-COMPONENTS.md).
 
 ## Good to know
 
