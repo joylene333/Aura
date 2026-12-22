@@ -191,6 +191,7 @@ public sealed partial class WebRoutineRunner
                 ChatOptions = new ChatOptions { Instructions = MatchInstructions, MaxOutputTokens = llm.MaxOutputTokens ?? 1_000 },
             });
             var asked = System.Diagnostics.Stopwatch.StartNew();
+            using var labelled = ModelCallLabel.Use("routine match"); // what the call is for, for a model gateway
             var response = await ModelWait.RunAsync(agent, [new ChatMessage(ChatRole.User, $"The saved routines:\n\n{list}\n\nThe request:\n{request}")],
                 _options.ModelWaitNotice, line => Say(progress, line), cancellationToken);
             var (routine, inputs) = ParseMatch(response.Text, candidates);

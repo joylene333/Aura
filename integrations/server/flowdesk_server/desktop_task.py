@@ -94,7 +94,8 @@ async def start_task(broker: Broker, config: FlowDeskConfig, device_id: str, sta
                                         "at": time.time(), **dispatched})
     request = {k: v for k, v in request.items() if v is not None}
     request.setdefault("llm", current_llm_settings(config))
-    if "visionLlm" not in request and (vision := current_vision_settings()):
+    gateway = bool(request["llm"].get("modelGateway"))  # the caller's model for this run, and no other
+    if "visionLlm" not in request and not gateway and (vision := current_vision_settings()):
         request["visionLlm"] = vision
     if "appNotes" not in request and (notes := approved_notes()):
         request["appNotes"] = notes

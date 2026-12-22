@@ -85,6 +85,7 @@ from .a2a import wait_seconds as a2a_wait_seconds
 from .broker import get_broker
 from .config import env, get_config
 from .desktop_task import model_problem
+from .gateway import WEB_ROUTINE, GatewayRefused, hide_tokens_in_logs, model_for, take_token
 from .settings import current_llm_settings
 
 logger = logging.getLogger("flowdesk_server")
@@ -706,10 +707,12 @@ CHECK_WORDS = {"", "status", "check", "update", "any update", "progress", "how i
                "continue", "go on", "wait", "check again", "and now", "still working"}
 
 
-async def start_run(device_id: str, prompt: str, *, folder: str | None = None, name: str | None = None) -> str:
+async def start_run(device_id: str, prompt: str, *, folder: str | None = None, name: str | None = None,
+                    llm: dict | None = None) -> str:
     """Sends a request in plain words to the computer and returns the run's id; raises RunRefused. A request done
     before goes with the steps learned then and the values it says, to run without the model; a new one is done
-    with the model, and its steps come back to be kept."""
+    with the model, and its steps come back to be kept. `llm` is the caller's gateway for this run (else FlowDesk's
+    own model)."""
     broker = get_broker()
     status, computer = await _computer(device_id)
     if status is None:
@@ -732,7 +735,7 @@ async def start_run(device_id: str, prompt: str, *, folder: str | None = None, n
         request["folder"] = folder.strip()
     if name and _clean(name):
         request["name"] = _clean(name)[:MAX_NAME]
-    llm = current_llm_settings(get_config())
+    llm = llm or current_llm_settings(get_config())
     no_model = model_problem(llm)
     routine, said = learned_for(prompt, get_routine_store().list()) if supports_prompts(status) else (None, {})
     if routine is not None:
@@ -1160,6 +1163,10 @@ class RoutineRequestHandler(RequestHandler):
     async def _start(self, params, context) -> _Started:
         device_id = context.state["flowdesk_device_id"]
         message = params.message
+        try:  # first, so that nothing below sees the token
+            llm, refusal = model_for(message, WEB_ROUTINE, get_config()), ""
+        except GatewayRefused as refused:  # turned away if the message would start a run; stop still goes
+            llm, refusal = None, str(refused)
         data: dict = {}
         for part in get_data_parts(message.parts):
             if isinstance(part, dict):
@@ -1177,11 +1184,14 @@ class RoutineRequestHandler(RequestHandler):
                 return reply("Stopping the web routine FlowDesk is running.", p.ROUTINE_CANCELLED, runId=current)
             return reply("FlowDesk is not running a web routine on this computer.", p.ROUTINE_CANCELLED)
 
+        if refusal:
+            return reply(refusal)
         asked = parse_request(text, data)
         if not asked:
             return reply("Say what FlowDesk should do on which web address, for example: " + EXAMPLE)
         try:
-            run_id = await start_run(device_id, asked["prompt"], folder=asked.get("folder"), name=asked.get("name"))
+            run_id = await start_run(device_id, asked["prompt"], folder=asked.get("folder"), name=asked.get("name"),
+                                     llm=llm)
         except RunRefused as refused:
             return reply(str(refused))
         return _Started(run_id, context_id=message.context_id or run_id)
@@ -1192,6 +1202,7 @@ class RoutineRequestHandler(RequestHandler):
         text = "\n".join(t for t in get_text_parts(params.message.parts) if t).strip()
         waiting = await broker.get_value(_waiting_key(device_id))
         if waiting and text.lower().rstrip(".!") not in STOP_WORDS:
+            take_token(params.message)  # nothing starts, so a token is not used
             note = "" if text.lower().rstrip(".!?") in CHECK_WORDS else (
                 "This is how the earlier request went; your new message did not start anything: send it again. ")
             return await self._follow(params.message, device_id, waiting, note)
@@ -1313,6 +1324,7 @@ _dispatcher = None
 def _get_dispatcher():
     global _dispatcher
     if _dispatcher is None:
+        hide_tokens_in_logs()
         _dispatcher = JsonRpcDispatcher(request_handler=RoutineRequestHandler(), context_builder=_ContextBuilder(),
                                         enable_v0_3_compat=True)
     return _dispatcher

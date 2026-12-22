@@ -1021,8 +1021,10 @@ FlowDesk's model comes from the server's environment (`FLOWDESK_LLM_PROVIDER`, `
 Studio, LiteLLM, ...), `openai`, `azure-openai` or `anthropic`. The admin page shows which model is in use, never its
 key. (The server's `PUT /flowdesk/llm` API can still replace it in memory until a restart, for scripts; the page no
 longer offers it. Because the key and every screenshot go to that address, plain `http` is accepted there only for
-loopback, private-network and single-label or `.local` host names.) Later, RobilityFlow is to provide the model
-instead: see [the FlowDesk menu guide](ROBILITYFLOW-MENU.md#later-robilityflow-provides-the-model-and-the-traces).
+loopback, private-network and single-label or `.local` host names.) A calling application may instead give one run
+its own model, through its model gateway (`FLOWDESK_MODEL_GATEWAY_URL`) with a short-lived token in the A2A message's
+metadata: the token is taken out of the message at once, goes to the computer with that run only, and is never stored or
+logged; each call carries `X-FlowDesk-Agent` and `X-FlowDesk-Step` headers. See [MODEL-GATEWAY.md](MODEL-GATEWAY.md).
 
 For OpenAI-compatible servers FlowDesk accepts an empty key (local servers often need none) and leaves the
 output-token limit to the server unless the task sets `maxOutputTokens`, since self-hosted models often

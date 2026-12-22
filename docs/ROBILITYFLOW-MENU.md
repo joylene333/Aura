@@ -460,9 +460,11 @@ RobilityFlow agent sits between the person and FlowDesk:
 
 ## Later: RobilityFlow provides the model and the traces
 
-Planned, not built yet. Today FlowDesk's three agents (desktop tasks, web search and web routines) use the one model
-in the FlowDesk server's `.env`, and RobilityFlow's traces show only the A2A call, not the model calls FlowDesk makes
-behind it. The plan is to let the RobilityFlow agent that calls FlowDesk decide the model, and to see FlowDesk's work
+**FlowDesk's side is built; RobilityFlow's side is not yet.** FlowDesk takes a model token from an A2A message and
+calls the model through the gateway set in `FLOWDESK_MODEL_GATEWAY_URL`, with each call labelled: see
+[MODEL-GATEWAY.md](MODEL-GATEWAY.md), which is also the contract for the gateway. Until RobilityFlow has the gateway,
+FlowDesk's three agents (desktop tasks, web search and web routines) use the one model in the FlowDesk server's `.env`,
+and RobilityFlow's traces show only the A2A call, not the model calls FlowDesk makes behind it. The plan is to let the RobilityFlow agent that calls FlowDesk decide the model, and to see FlowDesk's work
 in that agent's traces.
 
 ```
@@ -489,5 +491,5 @@ RobilityFlow agent (its model provider)          FlowDesk server                
   task stops at once with "The model … does not accept images" (FlowDesk already does this), while web search and web
   routines work with any model.
 
-The details (token format, how the gateway names the session, how long a token lives) are to be agreed before it is
-built.
+Still to be agreed on RobilityFlow's side: the token's format, how the gateway names the session, and how long a token
+lives.

@@ -90,7 +90,7 @@ internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory a
             {
                 ShortenOldViews(history);
                 var asked = Stopwatch.StartNew();
-                var response = await RunModelAsync(agent, history, progress, cancellationToken);
+                var response = await RunModelAsync(agent, history, progress, cancellationToken, $"learning step {calls + 1}");
                 calls++;
                 logger.LogInformation("Model call {Call} answered in {Seconds:0.0}s ({Elapsed:0}s into learning)", calls, asked.Elapsed.TotalSeconds,
                     timer.Elapsed.TotalSeconds);
@@ -144,6 +144,12 @@ internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory a
                 ModelCalls = calls, Duration = timer.Elapsed,
             };
         }
+        catch (Exception ex) when (ModelGateway.Problem(ex, request.Llm) is { } gatewayProblem)
+        {
+            // The caller's gateway for this run refused or is not there: no other model to fall back to.
+            logger.LogWarning(ex, "The model gateway ended learning routine {Name}", given ?? "unnamed");
+            return Fail(gatewayProblem, tools, calls);
+        }
         catch (Exception ex) when (ex is PlaywrightException or InvalidOperationException or ArgumentException or NotSupportedException or IOException
                                        || TransientErrors.IsTransient(ex, cancellationToken))
         {
@@ -169,8 +175,10 @@ internal sealed class WebRoutineLearner(IRoutineBrowser browser, IAgentFactory a
         return null;
     }
 
-    private async Task<AgentResponse> RunModelAsync(AIAgent agent, List<ChatMessage> history, Action<string>? progress, CancellationToken cancellationToken)
+    private async Task<AgentResponse> RunModelAsync(AIAgent agent, List<ChatMessage> history, Action<string>? progress, CancellationToken cancellationToken,
+        string label)
     {
+        using var labelled = ModelCallLabel.Use(label); // what the call is for, for a model gateway
         for (var attempt = 1; ; attempt++)
         {
             try

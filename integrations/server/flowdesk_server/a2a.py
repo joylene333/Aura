@@ -30,7 +30,9 @@ Message saying so, with the state in a data part: such clients take any other fi
 agent should read "FlowDesk stopped" rather than "the call failed". GetTask and streaming still give the task's state.
 
 The task lives in the broker, so this works with Redis and several server processes. FlowDesk's model and key come
-from the admin page or the environment; they never appear in A2A messages.
+from the admin page or the environment; they never appear in A2A messages. A caller with a model gateway may instead
+give a task a model token in the message's metadata (see gateway.py): it is taken out of the message at once, and only
+the run it starts uses it.
 """
 
 from __future__ import annotations
@@ -68,6 +70,7 @@ from a2a.utils.errors import (
 from . import protocol as p
 from .broker import Broker, get_broker
 from .config import env, get_config
+from .gateway import DESKTOP_TASK, GatewayRefused, hide_tokens_in_logs, model_for
 from .desktop_task import (
     VIA_A2A,
     app_names,
@@ -478,6 +481,10 @@ class FlowDeskRequestHandler(RequestHandler):
         broker = get_broker()
         device_id = self._device(context)
         message = params.message
+        try:  # first, so that nothing below sees the token
+            llm: dict | GatewayRefused | None = model_for(message, DESKTOP_TASK, get_config())
+        except GatewayRefused as refused:  # turned away if the message would start a task; an answer or stop still goes
+            llm = refused
         text = "\n".join(t for t in get_text_parts(message.parts) if t).strip()
         data: dict = {}
         for part in get_data_parts(message.parts):
@@ -513,7 +520,7 @@ class FlowDeskRequestHandler(RequestHandler):
             if pending is not None and not new_task:
                 words = _words(text)
                 if words in CONFIRM_WORDS:
-                    return await self._replace(broker, device_id, view, pending)
+                    return await self._replace(broker, device_id, view, pending, llm)
                 await broker.set_value(_pending_key(device_id), "")
                 if words in KEEP_WORDS:
                     return self._kept(view)
@@ -521,7 +528,7 @@ class FlowDeskRequestHandler(RequestHandler):
             if new_task or other_conversation:
                 return await self._ask_to_replace(broker, device_id, view, message, text, data, other_conversation)
             return await self._continue(broker, device_id, view, text, data, routed=not message.task_id)
-        return await self._start(broker, device_id, message, text, data)
+        return await self._start(broker, device_id, message, text, data, llm)
 
     async def _other_conversation(self, broker: Broker, device_id: str, view: TaskView, context_id: str) -> bool:
         """Whether a message comes from another conversation than the task's. Only once this computer's caller has been
@@ -578,8 +585,12 @@ class FlowDeskRequestHandler(RequestHandler):
             return _Sent("checked", view.task_id, len(view.events) - 1, note=note)
         return _Sent("checked", view.task_id, len(view.events), note=note)
 
-    async def _replace(self, broker: Broker, device_id: str, view: TaskView, pending: dict) -> _Sent:
-        """Stops the earlier task, as the person confirmed, and starts the new task they sent."""
+    async def _replace(self, broker: Broker, device_id: str, view: TaskView, pending: dict,
+                       llm: "dict | GatewayRefused | None") -> _Sent:
+        """Stops the earlier task, as the person confirmed, and starts the new task they sent. The kept new task holds no
+        model token: the confirming message's own token (`llm`), if any, is the new task's."""
+        if isinstance(llm, GatewayRefused):
+            return _Sent("rejected", rejected=_rejected(str(llm), view.context_id or None))
         await broker.set_value(_pending_key(device_id), "")
         logger.info("Stopping task %s for a new task, as the person confirmed", view.task_id)
         await self._continue(broker, device_id, view, "stop", {})
@@ -591,7 +602,7 @@ class FlowDeskRequestHandler(RequestHandler):
             await asyncio.sleep(0.2)
         message = pb.Message(message_id=pending.get("messageId") or uuid.uuid4().hex, role=pb.Role.ROLE_USER,
                              context_id=pending.get("contextId") or "")
-        return await self._start(broker, device_id, message, pending.get("text") or "", pending.get("data") or {})
+        return await self._start(broker, device_id, message, pending.get("text") or "", pending.get("data") or {}, llm)
 
     async def _continue(self, broker: Broker, device_id: str, view: TaskView, text: str, data: dict,
                         routed: bool = False) -> _Sent:
@@ -633,7 +644,10 @@ class FlowDeskRequestHandler(RequestHandler):
                 'as a new task, send it again starting with "new task:" (FlowDesk asks before it stops the task it is on). ')
         return _Sent("checked", view.task_id, len(view.events), note=note)
 
-    async def _start(self, broker: Broker, device_id: str, message, text: str, data: dict) -> _Sent:
+    async def _start(self, broker: Broker, device_id: str, message, text: str, data: dict,
+                     llm: "dict | GatewayRefused | None" = None) -> _Sent:
+        if isinstance(llm, GatewayRefused):
+            return _Sent("rejected", rejected=_rejected(str(llm), message.context_id or None))
         if not text and not data:
             raise InvalidParamsError(message="Send the task's instructions as text.")
         status = (await broker.list_statuses()).get(device_id)
@@ -666,6 +680,7 @@ class FlowDeskRequestHandler(RequestHandler):
             "requireApproval": require_approval(),
             "maxSteps": int(max_steps) if max_steps is not None else None,
             "metadata": {"via": VIA_A2A, "contextId": context_id},
+            "llm": llm,  # the caller's gateway for this run; None: FlowDesk's own model
         }
         await start_task(broker, get_config(), device_id, status, request,
                          {"via": VIA_A2A, "contextId": context_id, "message": text, "messageId": message.message_id,
@@ -890,6 +905,7 @@ _dispatcher = None
 def _get_dispatcher():
     global _dispatcher
     if _dispatcher is None:
+        hide_tokens_in_logs()
         _dispatcher = JsonRpcDispatcher(request_handler=FlowDeskRequestHandler(), context_builder=_ContextBuilder(),
                                         enable_v0_3_compat=True)
     return _dispatcher

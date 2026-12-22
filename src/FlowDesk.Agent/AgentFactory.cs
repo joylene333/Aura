@@ -38,7 +38,8 @@ public sealed class AgentFactory : IAgentFactory
         return provider switch
         {
             LlmProviders.OpenAICompatible => CreateOpenAIClient(
-                    string.IsNullOrWhiteSpace(llm.ApiKey) ? NoKey : llm.ApiKey, ToCompatibleEndpoint(llm.Endpoint))
+                    string.IsNullOrWhiteSpace(llm.ApiKey) ? NoKey : llm.ApiKey, ToCompatibleEndpoint(llm.Endpoint),
+                    ModelGateway.Uses(llm) ? new ModelGateway.Headers(llm.AgentKind) : null)
                 .GetChatClient(llm.Model).AsAIAgent(options),
             LlmProviders.Anthropic => CreateAnthropicClient(llm).AsAIAgent(options),
             LlmProviders.OpenAI => CreateOpenAIClient(llm.ApiKey, llm.Endpoint).GetChatClient(llm.Model).AsAIAgent(options),
@@ -59,7 +60,7 @@ public sealed class AgentFactory : IAgentFactory
             : client.WithOptions(o => o with { BaseUrl = llm.Endpoint });
     }
 
-    private static OpenAIClient CreateOpenAIClient(string apiKey, string? endpoint)
+    private static OpenAIClient CreateOpenAIClient(string apiKey, string? endpoint, PipelinePolicy? gateway = null)
     {
         // The client library would otherwise give up on a call after 100 seconds and send it again, up to three times,
         // while a local model server goes on working on each copy: every step then takes longer than the last.
@@ -67,6 +68,8 @@ public sealed class AgentFactory : IAgentFactory
         var clientOptions = new OpenAIClientOptions { NetworkTimeout = ModelCallTimeout, RetryPolicy = new ClientRetryPolicy(maxRetries: 0) };
         if (!string.IsNullOrWhiteSpace(endpoint))
             clientOptions.Endpoint = new Uri(endpoint);
+        if (gateway is not null)
+            clientOptions.AddPolicy(gateway, PipelinePosition.PerCall);
         return new OpenAIClient(new ApiKeyCredential(apiKey), clientOptions);
     }
 
