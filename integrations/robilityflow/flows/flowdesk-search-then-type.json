@@ -1,0 +1,1489 @@
+{
+  "data": {
+    "nodes": [
+      {
+        "data": {
+          "id": "note-fdC00",
+          "node": {
+            "description": "# FlowDesk: search, then type\n\nTwo FlowDesk components in a row: **Web Search** answers the question typed in the chat, and **Desktop Task** types that answer into a text editor on the computer. Change the Prompt Template to say what to do with the answer.\n\n## Setup\n1. Pair the computer on the FlowDesk admin page and press **A2A key** for it.\n2. In **Settings → Global Variables**, add a *Credential* named **FLOWDESK_A2A_KEY** with that key, and a *Generic* variable **FLOWDESK_SERVER_URL** with the FlowDesk server's address (or set FLOWDESK_SERVER_URL in this server's environment).\n3. Each FlowDesk component uses both by default.",
+            "display_name": "",
+            "documentation": "",
+            "template": {
+              "backgroundColor": "blue"
+            }
+          },
+          "type": "note"
+        },
+        "dragging": false,
+        "height": 420,
+        "id": "note-fdC00",
+        "measured": {
+          "height": 420,
+          "width": 569
+        },
+        "position": {
+          "x": -720,
+          "y": 0
+        },
+        "positionAbsolute": {
+          "x": 733.1662569312971,
+          "y": 474.7544001650839
+        },
+        "resizing": false,
+        "selected": false,
+        "type": "noteNode",
+        "width": 569
+      },
+      {
+        "id": "ChatInput-fdC01",
+        "type": "genericNode",
+        "position": {
+          "x": 0,
+          "y": 200
+        },
+        "data": {
+          "id": "ChatInput-fdC01",
+          "type": "ChatInput",
+          "node": {
+            "base_classes": [
+              "Message"
+            ],
+            "beta": false,
+            "conditional_paths": [],
+            "custom_fields": {},
+            "description": "Get chat inputs from the Playground.",
+            "display_name": "Chat Input",
+            "documentation": "https://docs.langflow.org/chat-input-and-output",
+            "edited": false,
+            "field_order": [
+              "input_value",
+              "should_store_message",
+              "sender",
+              "sender_name",
+              "session_id",
+              "context_id",
+              "files"
+            ],
+            "frozen": false,
+            "icon": "MessagesSquare",
+            "legacy": false,
+            "metadata": {
+              "code_hash": "45974e6b1909",
+              "dependencies": {
+                "dependencies": [
+                  {
+                    "name": "lfx",
+                    "version": null
+                  }
+                ],
+                "total_dependencies": 1
+              },
+              "module": "lfx.components.input_output.chat.ChatInput"
+            },
+            "minimized": true,
+            "output_types": [],
+            "outputs": [
+              {
+                "allows_loop": false,
+                "cache": true,
+                "display_name": "Chat Message",
+                "group_outputs": false,
+                "method": "message_response",
+                "name": "message",
+                "selected": "Message",
+                "tool_mode": true,
+                "types": [
+                  "Message"
+                ],
+                "value": "__UNDEFINED__"
+              }
+            ],
+            "pinned": false,
+            "template": {
+              "_type": "Component",
+              "code": {
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "fileTypes": [],
+                "file_path": "",
+                "info": "",
+                "list": false,
+                "load_from_db": false,
+                "multiline": true,
+                "name": "code",
+                "password": false,
+                "placeholder": "",
+                "required": true,
+                "show": true,
+                "title_case": false,
+                "type": "code",
+                "value": "from lfx.base.data.utils import IMG_FILE_TYPES, TEXT_FILE_TYPES\nfrom lfx.base.io.chat import ChatComponent\nfrom lfx.inputs.inputs import BoolInput\nfrom lfx.io import (\n    DropdownInput,\n    FileInput,\n    MessageTextInput,\n    MultilineInput,\n    Output,\n)\nfrom lfx.schema.image import get_file_paths\nfrom lfx.schema.message import Message\nfrom lfx.services.deps import get_settings_service\nfrom lfx.utils.constants import (\n    MESSAGE_SENDER_AI,\n    MESSAGE_SENDER_NAME_USER,\n    MESSAGE_SENDER_USER,\n)\nfrom lfx.utils.file_path_security import (\n    component_file_access_scopes,\n    enforce_local_file_access,\n    is_local_file_access_restricted,\n)\n\n\nclass ChatInput(ChatComponent):\n    display_name = \"Chat Input\"\n    description = \"Get chat inputs from the Playground.\"\n    documentation: str = \"https://docs.langflow.org/chat-input-and-output\"\n    icon = \"MessagesSquare\"\n    name = \"ChatInput\"\n    minimized = True\n\n    inputs = [\n        MultilineInput(\n            name=\"input_value\",\n            display_name=\"Input Text\",\n            value=\"\",\n            info=\"Message to be passed as input.\",\n            input_types=[],\n        ),\n        BoolInput(\n            name=\"should_store_message\",\n            display_name=\"Store Messages\",\n            info=\"Store the message in the history.\",\n            value=True,\n            advanced=True,\n        ),\n        DropdownInput(\n            name=\"sender\",\n            display_name=\"Sender Type\",\n            options=[MESSAGE_SENDER_AI, MESSAGE_SENDER_USER],\n            value=MESSAGE_SENDER_USER,\n            info=\"Type of sender.\",\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"sender_name\",\n            display_name=\"Sender Name\",\n            info=\"Name of the sender.\",\n            value=MESSAGE_SENDER_NAME_USER,\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"session_id\",\n            display_name=\"Session ID\",\n            info=\"The session ID of the chat. If empty, the current session ID parameter will be used.\",\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"context_id\",\n            display_name=\"Context ID\",\n            info=\"The context ID of the chat. Adds an extra layer to the local memory.\",\n            value=\"\",\n            advanced=True,\n        ),\n        FileInput(\n            name=\"files\",\n            display_name=\"Files\",\n            file_types=TEXT_FILE_TYPES + IMG_FILE_TYPES,\n            info=\"Files to be sent with the message.\",\n            advanced=True,\n            is_list=True,\n            temp_file=True,\n        ),\n    ]\n    outputs = [\n        Output(display_name=\"Chat Message\", name=\"message\", method=\"message_response\"),\n    ]\n\n    async def message_response(self) -> Message:\n        # Ensure files is a list and filter out empty/None values\n        files = self.files if self.files else []\n        if files and not isinstance(files, list):\n            files = [files]\n        # Filter out None/empty values\n        files = [f for f in files if f is not None and f != \"\"]\n\n        # Build endpoints inject caller-controlled file references directly into\n        # ChatInput. Resolve and validate local references before the Message can\n        # later read them while constructing model attachment content.\n        if files:\n            settings_service = get_settings_service()\n            storage_type = getattr(getattr(settings_service, \"settings\", None), \"storage_type\", \"local\")\n            # The storage factory falls back to local storage for unsupported\n            # values, so only the explicitly configured S3 backend may bypass\n            # filesystem containment.\n            if str(storage_type).lower() != \"s3\" and is_local_file_access_restricted():\n                scope_ids = list(component_file_access_scopes(self))\n                # Public executions replace graph.flow_id with a per-visitor\n                # virtual ID. Only the server-populated source provenance may\n                # restore the already-validated public attachment namespace.\n                source_flow_id = getattr(self.graph, \"source_flow_id\", None)\n                if source_flow_id:\n                    scope_ids.append(source_flow_id)\n                for file_path in get_file_paths(files):\n                    enforce_local_file_access(file_path, scope_ids=scope_ids)\n\n        session_id = self.session_id or self.graph.session_id or \"\"\n        message = await Message.create(\n            text=self.input_value,\n            sender=self.sender,\n            sender_name=self.sender_name,\n            session_id=session_id,\n            context_id=self.context_id,\n            files=files,\n        )\n        if session_id and isinstance(message, Message) and self.should_store_message:\n            stored_message = await self.send_message(\n                message,\n            )\n            self.message.value = stored_message\n            message = stored_message\n\n        self.status = message\n        return message\n"
+              },
+              "context_id": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Context ID",
+                "dynamic": false,
+                "info": "The context ID of the chat. Adds an extra layer to the local memory.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "context_id",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "files": {
+                "_input_type": "FileInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Files",
+                "dynamic": false,
+                "fileTypes": [
+                  "csv",
+                  "json",
+                  "pdf",
+                  "txt",
+                  "md",
+                  "mdx",
+                  "yaml",
+                  "yml",
+                  "xml",
+                  "html",
+                  "htm",
+                  "docx",
+                  "py",
+                  "sh",
+                  "sql",
+                  "js",
+                  "ts",
+                  "tsx",
+                  "jpg",
+                  "jpeg",
+                  "png",
+                  "bmp",
+                  "image"
+                ],
+                "file_path": "",
+                "info": "Files to be sent with the message.",
+                "list": true,
+                "list_add_label": "Add More",
+                "name": "files",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "temp_file": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "file",
+                "value": ""
+              },
+              "input_value": {
+                "_input_type": "MultilineInput",
+                "advanced": false,
+                "ai_enabled": false,
+                "api_editable": false,
+                "copy_field": false,
+                "display_name": "Input Text",
+                "dynamic": false,
+                "info": "Message to be passed as input.",
+                "input_types": [],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "multiline": true,
+                "name": "input_value",
+                "override_skip": false,
+                "password": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "sender": {
+                "_input_type": "DropdownInput",
+                "advanced": true,
+                "api_editable": false,
+                "combobox": false,
+                "dialog_inputs": {},
+                "display_name": "Sender Type",
+                "dynamic": false,
+                "external_options": {},
+                "info": "Type of sender.",
+                "name": "sender",
+                "options": [
+                  "Machine",
+                  "User"
+                ],
+                "options_metadata": [],
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "toggle": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "str",
+                "value": "User"
+              },
+              "sender_name": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Sender Name",
+                "dynamic": false,
+                "info": "Name of the sender.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "sender_name",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": "User"
+              },
+              "session_id": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Session ID",
+                "dynamic": false,
+                "info": "The session ID of the chat. If empty, the current session ID parameter will be used.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "session_id",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "should_store_message": {
+                "_input_type": "BoolInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Store Messages",
+                "dynamic": false,
+                "info": "Store the message in the history.",
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "should_store_message",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "bool",
+                "value": true
+              }
+            },
+            "tool_mode": false
+          },
+          "showNode": true
+        },
+        "selected": false,
+        "dragging": false,
+        "measured": {
+          "width": 320,
+          "height": 300
+        }
+      },
+      {
+        "id": "FlowDeskWebSearch-fdC02",
+        "type": "genericNode",
+        "position": {
+          "x": 400,
+          "y": 120
+        },
+        "data": {
+          "id": "FlowDeskWebSearch-fdC02",
+          "type": "ext:flowdesk:FlowDeskWebSearchComponent@extra",
+          "node": {
+            "template": {
+              "_type": "Component",
+              "a2a_key": {
+                "load_from_db": true,
+                "override_skip": false,
+                "required": true,
+                "placeholder": "",
+                "show": true,
+                "name": "a2a_key",
+                "value": "FLOWDESK_A2A_KEY",
+                "display_name": "A2A Key",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [],
+                "dynamic": false,
+                "info": "The computer's A2A key from the FlowDesk admin page. It chooses the computer. Keep it in a global variable.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "password": true,
+                "type": "str",
+                "_input_type": "SecretStrInput"
+              },
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "\"\"\"FlowDesk Web Search: searches the web from one paired computer, in FlowDesk's own hidden browser there, and answers\nwith sources. No search API and no key for one: the computer reads the top pages, and FlowDesk's model writes the\nanswer with citations.\n\nIt asks the FlowDesk server's web search agent at /flowdesk/a2a/search with the computer's A2A key. A search runs\nbeside the computer's desktop tasks without disturbing them.\n\"\"\"\n\nfrom __future__ import annotations\n\nimport asyncio\nimport json\nimport uuid\n\nimport httpx\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.io import IntInput, MessageTextInput, MultilineInput, Output, SecretStrInput\nfrom lfx.schema.dataframe import DataFrame\nfrom lfx.schema.message import Message\n\n# --- FlowDesk A2A client: the same in each FlowDesk component (a component's file must stand alone) ---------------\n\nA2A_PATHS = {\"desktop\": \"/flowdesk/a2a\", \"search\": \"/flowdesk/a2a/search\", \"routines\": \"/flowdesk/a2a/routines\"}\nFINAL_STATES = {\"completed\", \"canceled\", \"failed\", \"rejected\", \"input-required\", \"auth-required\"}\nCONNECT_SECONDS = 15.0\n\n\nclass FlowDeskError(ValueError):\n    \"\"\"A problem the person can fix, in words for them.\"\"\"\n\n\ndef flowdesk_address(server: str, agent: str) -> str:\n    \"\"\"The address of one of the FlowDesk server's agents. The server's own address is enough; a pasted agent or agent\n    card address (…/flowdesk/a2a/…) works too.\"\"\"\n    server = (server or \"\").strip()\n    if not server:\n        raise FlowDeskError(\"Set FlowDesk Server to the FlowDesk server's address, for example http://localhost:2033.\")\n    try:\n        url = httpx.URL(server)\n    except (httpx.InvalidURL, TypeError, ValueError):\n        url = None\n    if url is None or url.scheme not in (\"http\", \"https\") or not url.host:\n        raise FlowDeskError(\"FlowDesk Server must be a web address starting with http:// or https://, for example \"\n                            \"http://localhost:2033.\")\n    if url.userinfo:\n        raise FlowDeskError(\"Put the computer's A2A key in the A2A Key box, not in the FlowDesk Server address.\")\n    path = url.path\n    cut = path.find(\"/flowdesk/\")\n    base = path[:cut] if cut >= 0 else path.removesuffix(\"/flowdesk\").rstrip(\"/\")\n    port = f\":{url.port}\" if url.port else \"\"\n    host = f\"[{url.host}]\" if \":\" in url.host else url.host\n    return f\"{url.scheme}://{host}{port}{base}{A2A_PATHS[agent]}\"\n\n\ndef a2a_request(method: str, text: str, data: dict | None = None, metadata: dict | None = None,\n                params: dict | None = None) -> dict:\n    \"\"\"A JSON-RPC call in A2A 0.3 form: a message (text, and a data part when there is data), or other params.\"\"\"\n    if params is None:\n        parts: list[dict] = [{\"kind\": \"text\", \"text\": text}]\n        if data:\n            parts.append({\"kind\": \"data\", \"data\": data})\n        message = {\"kind\": \"message\", \"messageId\": uuid.uuid4().hex, \"role\": \"user\", \"parts\": parts}\n        if metadata:\n            message[\"metadata\"] = metadata\n        params = {\"message\": message}\n    return {\"jsonrpc\": \"2.0\", \"id\": uuid.uuid4().hex, \"method\": method, \"params\": params}\n\n\ndef http_client(seconds: float) -> httpx.AsyncClient:\n    \"\"\"The HTTP client for one call: no redirects (the key goes to the address given, and nowhere else).\"\"\"\n    return httpx.AsyncClient(timeout=httpx.Timeout(seconds, connect=CONNECT_SECONDS), follow_redirects=False)\n\n\ndef key_headers(key: str) -> dict:\n    key = (key or \"\").strip()\n    if not key:\n        raise FlowDeskError(\"Set A2A Key to the computer's A2A key from the FlowDesk admin page (best kept in a global \"\n                            \"variable).\")\n    return {\"x-api-key\": key, \"Content-Type\": \"application/json\"}\n\n\ndef _refused(response: httpx.Response, url: str) -> FlowDeskError:\n    if response.status_code == 401:\n        return FlowDeskError(\"The FlowDesk server did not accept the A2A key. Copy the computer's A2A key from the \"\n                             \"FlowDesk admin page into the A2A Key box (each computer has its own).\")\n    if response.status_code == 404:\n        return FlowDeskError(f\"There is no FlowDesk agent at {url}. Check FlowDesk Server: it is the FlowDesk server's \"\n                             \"address, for example http://localhost:2033.\")\n    return FlowDeskError(f\"The FlowDesk server answered HTTP {response.status_code}.\")\n\n\ndef _unreachable(url: str, error: Exception) -> FlowDeskError:\n    if isinstance(error, httpx.TimeoutException):\n        return FlowDeskError(f\"The FlowDesk server at {url} did not answer in time.\")\n    return FlowDeskError(f\"The FlowDesk server at {url} cannot be reached. Check FlowDesk Server, and that the server \"\n                         \"is running.\")\n\n\ndef _result_of(payload, url: str) -> dict:\n    if not isinstance(payload, dict):\n        raise FlowDeskError(f\"The answer from {url} is not from a FlowDesk server.\")\n    if isinstance(payload.get(\"error\"), dict):\n        raise FlowDeskError(f\"FlowDesk: {payload['error'].get('message') or 'the request was refused.'}\")\n    result = payload.get(\"result\")\n    if not isinstance(result, dict):\n        raise FlowDeskError(f\"The answer from {url} is not from a FlowDesk server.\")\n    return result\n\n\nasync def a2a_call(client: httpx.AsyncClient, url: str, key: str, body: dict) -> dict:\n    \"\"\"One JSON-RPC call; its result, or FlowDeskError.\"\"\"\n    try:\n        response = await client.post(url, headers=key_headers(key), json=body)\n    except httpx.HTTPError as error:\n        raise _unreachable(url, error) from error\n    if response.status_code != 200:\n        raise _refused(response, url)\n    try:\n        payload = response.json()\n    except ValueError as error:\n        raise FlowDeskError(f\"The answer from {url} is not from a FlowDesk server.\") from error\n    return _result_of(payload, url)\n\n\nasync def a2a_stream(client: httpx.AsyncClient, url: str, key: str, body: dict):\n    \"\"\"A streaming JSON-RPC call (server-sent events): yields each event's result.\"\"\"\n    headers = key_headers(key) | {\"Accept\": \"text/event-stream\"}\n    try:\n        async with client.stream(\"POST\", url, headers=headers, json=body) as response:\n            if response.status_code != 200:\n                await response.aread()\n                raise _refused(response, url)\n            data: list[str] = []\n            async for line in response.aiter_lines():\n                if line.startswith(\"data:\"):\n                    data.append(line[5:].strip())\n                elif not line.strip() and data:\n                    try:\n                        payload = json.loads(\"\\n\".join(data))\n                    except ValueError as error:\n                        raise FlowDeskError(f\"The answer from {url} is not from a FlowDesk server.\") from error\n                    data = []\n                    yield _result_of(payload, url)\n            if data:\n                try:\n                    yield _result_of(json.loads(\"\\n\".join(data)), url)\n                except ValueError as error:\n                    raise FlowDeskError(f\"The answer from {url} is not from a FlowDesk server.\") from error\n    except httpx.HTTPError as error:\n        raise _unreachable(url, error) from error\n\n\ndef event_parts(result: dict) -> tuple[str, list[dict]]:\n    \"\"\"An event's state (or its kind, for a message or an artifact) and its parts.\"\"\"\n    kind = result.get(\"kind\")\n    if kind in (\"task\", \"status-update\"):\n        status = result.get(\"status\") or {}\n        return str(status.get(\"state\") or \"\"), list((status.get(\"message\") or {}).get(\"parts\") or [])\n    if kind == \"artifact-update\":\n        return \"artifact\", list((result.get(\"artifact\") or {}).get(\"parts\") or [])\n    return \"message\", list(result.get(\"parts\") or [])\n\n\ndef text_of(parts: list[dict]) -> str:\n    return \"\\n\".join(str(p.get(\"text\")) for p in parts if p.get(\"kind\") == \"text\" and p.get(\"text\")).strip()\n\n\ndef data_of(parts: list[dict]) -> dict:\n    found: dict = {}\n    for part in parts:\n        if part.get(\"kind\") == \"data\" and isinstance(part.get(\"data\"), dict):\n            found.update(part[\"data\"])\n    return found\n\n\nasync def cancel_task(url: str, key: str, task_id: str) -> None:\n    \"\"\"Asks the FlowDesk server to stop a task (the flow was stopped, or ran out of time); best effort.\"\"\"\n    try:\n        async with http_client(20.0) as client:\n            await a2a_call(client, url, key, a2a_request(\"tasks/cancel\", \"\", params={\"id\": task_id}))\n    except (FlowDeskError, httpx.HTTPError):\n        pass\n\n\n# --- end of the FlowDesk A2A client ----------------------------------------------------------------------------------\n\nSOURCE_COLUMNS = (\"number\", \"title\", \"url\", \"snippet\", \"read\")\n\n\nclass FlowDeskWebSearchComponent(Component):\n    display_name = \"FlowDesk Web Search\"\n    description = (\n        \"Searches the web with FlowDesk on a paired computer and answers with sources. Ask the question as you would ask a person. \"\n        \"Use it for anything that can change over time (results, news, prices, versions, schedules, who holds a \"\n        \"role), even when you think you know: your own knowledge may be out of date. Quote its sources.\"\n    )\n    documentation = \"https://github.com/joylene333/Aura/blob/main/docs/ROBILITYFLOW-COMPONENTS.md\"\n    icon = \"globe\"\n    name = \"FlowDeskWebSearch\"\n\n    inputs = [\n        MessageTextInput(\n            name=\"server_url\",\n            display_name=\"FlowDesk Server\",\n            info=\"The FlowDesk server's address, for example http://localhost:2033. A global variable or environment \"\n               + \"variable named FLOWDESK_SERVER_URL is used by default.\",\n            value=\"FLOWDESK_SERVER_URL\",\n            load_from_db=True,\n            required=True,\n        ),\n        SecretStrInput(\n            name=\"a2a_key\",\n            display_name=\"A2A Key\",\n            info=\"The computer's A2A key from the FlowDesk admin page. It chooses the computer. Keep it in a global \"\n               + \"variable.\",\n            required=True,\n        ),\n        MultilineInput(\n            name=\"question\",\n            display_name=\"Question\",\n            info=\"What to find out, in plain words.\",\n            tool_mode=True,\n            required=True,\n        ),\n        IntInput(\n            name=\"max_pages\",\n            display_name=\"Pages to Read\",\n            info=\"How many of the top pages to read (1 to 5). 0 uses FlowDesk's own choice.\",\n            value=0,\n            advanced=True,\n        ),\n        IntInput(\n            name=\"time_limit\",\n            display_name=\"Time Limit (seconds)\",\n            info=\"How long to wait for the answer.\",\n            value=120,\n            advanced=True,\n        ),\n    ]\n\n    outputs = [\n        Output(display_name=\"Answer\", name=\"answer\", method=\"flowdesk_web_search\"),\n        Output(display_name=\"Sources\", name=\"sources\", method=\"search_sources\", tool_mode=False),\n    ]\n\n    async def flowdesk_web_search(self) -> Message:\n        found = await self._found()\n        self.status = found.get(\"outcome\") or \"\"\n        return Message(text=found[\"text\"])\n\n    async def search_sources(self) -> DataFrame:\n        found = await self._found()\n        rows = [{k: s.get(k) for k in SOURCE_COLUMNS} for s in found.get(\"sources\") or [] if isinstance(s, dict)]\n        return DataFrame(rows or [dict.fromkeys(SOURCE_COLUMNS)])\n\n    async def _found(self) -> dict:\n        \"\"\"Searches once, for whichever outputs are used.\"\"\"\n        if getattr(self, \"_flowdesk_found\", None) is None:\n            self._flowdesk_found = await self._search()\n        return self._flowdesk_found\n\n    async def _search(self) -> dict:\n        question = (self.question or \"\").strip()\n        if not question:\n            raise FlowDeskError(\"Say what to search for in Question.\")\n        url = flowdesk_address(self.server_url, \"search\")\n        seconds = max(10, int(self.time_limit or 120))\n        data = {\"maxPages\": int(self.max_pages)} if self.max_pages else None\n        try:\n            async with http_client(seconds + 15.0) as client:\n                result = await asyncio.wait_for(\n                    a2a_call(client, url, self.a2a_key, a2a_request(\"message/send\", question, data)), timeout=seconds)\n        except asyncio.TimeoutError:\n            return {\"outcome\": \"failed\", \"text\": f\"FlowDesk did not answer the search within {seconds} seconds.\",\n                    \"sources\": []}\n        _, parts = event_parts(result)\n        found = data_of(parts)\n        text = text_of(parts) or str(found.get(\"answer\") or \"The search did not give an answer.\")\n        self.log(f\"{found.get('outcome') or 'answered'}: {len(found.get('sources') or [])} sources\", name=\"FlowDesk\")\n        return {\"outcome\": found.get(\"outcome\"), \"text\": text, \"sources\": found.get(\"sources\") or []}\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              },
+              "max_pages": {
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "max_pages",
+                "value": 0,
+                "display_name": "Pages to Read",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": false,
+                "info": "How many of the top pages to read (1 to 5). 0 uses FlowDesk's own choice.",
+                "title_case": false,
+                "track_in_telemetry": true,
+                "type": "int",
+                "_input_type": "IntInput"
+              },
+              "question": {
+                "tool_mode": true,
+                "trace_as_input": true,
+                "multiline": true,
+                "ai_enabled": false,
+                "trace_as_metadata": true,
+                "load_from_db": false,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": true,
+                "placeholder": "",
+                "show": true,
+                "name": "question",
+                "value": "",
+                "display_name": "Question",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "What to find out, in plain words.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "copy_field": false,
+                "password": false,
+                "type": "str",
+                "_input_type": "MultilineInput"
+              },
+              "server_url": {
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "load_from_db": true,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": true,
+                "placeholder": "",
+                "show": true,
+                "name": "server_url",
+                "value": "FLOWDESK_SERVER_URL",
+                "display_name": "FlowDesk Server",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "The FlowDesk server's address, for example http://localhost:2033. A global variable or environment variable named FLOWDESK_SERVER_URL is used by default.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "type": "str",
+                "_input_type": "MessageTextInput"
+              },
+              "time_limit": {
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "time_limit",
+                "value": 120,
+                "display_name": "Time Limit (seconds)",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": false,
+                "info": "How long to wait for the answer.",
+                "title_case": false,
+                "track_in_telemetry": true,
+                "type": "int",
+                "_input_type": "IntInput"
+              }
+            },
+            "description": "Searches the web with FlowDesk on a paired computer and answers with sources. Ask the question as you would ask a person. Use it for anything that can change over time (results, news, prices, versions, schedules, who holds a role), even when you think you know: your own knowledge may be out of date. Quote its sources.",
+            "icon": "globe",
+            "base_classes": [
+              "Message",
+              "Table"
+            ],
+            "display_name": "FlowDesk Web Search",
+            "documentation": "https://github.com/joylene333/Aura/blob/main/docs/ROBILITYFLOW-COMPONENTS.md",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Message"
+                ],
+                "selected": "Message",
+                "name": "answer",
+                "display_name": "Answer",
+                "method": "flowdesk_web_search",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "allows_loop": false,
+                "group_outputs": false,
+                "tool_mode": true
+              },
+              {
+                "types": [
+                  "Table"
+                ],
+                "selected": "Table",
+                "name": "sources",
+                "display_name": "Sources",
+                "method": "search_sources",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "allows_loop": false,
+                "group_outputs": false,
+                "tool_mode": false
+              }
+            ],
+            "field_order": [
+              "server_url",
+              "a2a_key",
+              "question",
+              "max_pages",
+              "time_limit"
+            ],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "module": "_lfx_ext.extra.flowdesk.flowdesk_web_search",
+              "code_hash": "c5a67a952cb1",
+              "dependencies": {
+                "total_dependencies": 2,
+                "dependencies": [
+                  {
+                    "name": "httpx",
+                    "version": "0.28.1"
+                  },
+                  {
+                    "name": "lfx",
+                    "version": "1.12.10"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false,
+            "extension": "flowdesk",
+            "bundle": "flowdesk",
+            "extension_version": "0.0.0",
+            "namespaced_id": "ext:flowdesk:FlowDeskWebSearchComponent@extra",
+            "name": "FlowDeskWebSearch",
+            "legacy_module": "flowdesk_web_search"
+          },
+          "showNode": true
+        },
+        "selected": false,
+        "dragging": false,
+        "measured": {
+          "width": 320,
+          "height": 300
+        }
+      },
+      {
+        "id": "Prompt-fdC03",
+        "type": "genericNode",
+        "position": {
+          "x": 820,
+          "y": 160
+        },
+        "data": {
+          "id": "Prompt-fdC03",
+          "type": "Prompt Template",
+          "node": {
+            "template": {
+              "_type": "Component",
+              "code": {
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "fileTypes": [],
+                "file_path": "",
+                "info": "",
+                "list": false,
+                "load_from_db": false,
+                "multiline": true,
+                "name": "code",
+                "password": false,
+                "placeholder": "",
+                "required": true,
+                "show": true,
+                "title_case": false,
+                "type": "code",
+                "value": "from typing import Any\n\nfrom lfx.base.prompts.api_utils import process_prompt_template\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.inputs.input_mixin import FieldTypes\nfrom lfx.inputs.inputs import DefaultPromptField\nfrom lfx.io import BoolInput, MessageTextInput, Output, PromptInput\nfrom lfx.log.logger import logger\nfrom lfx.schema.dotdict import dotdict\nfrom lfx.schema.message import Message\nfrom lfx.template.utils import update_template_values\nfrom lfx.utils.mustache_security import validate_mustache_template\n\n\nclass PromptComponent(Component):\n    display_name: str = \"Prompt Template\"\n    description: str = \"Create a prompt template with dynamic variables.\"\n    documentation: str = \"https://docs.langflow.org/components-prompts\"\n    icon = \"prompts\"\n    trace_type = \"prompt\"\n    name = \"Prompt Template\"\n\n    inputs = [\n        PromptInput(name=\"template\", display_name=\"Template\"),\n        BoolInput(\n            name=\"use_double_brackets\",\n            display_name=\"Use Double Brackets\",\n            value=False,\n            advanced=True,\n            info=\"Use {{variable}} syntax instead of {variable}.\",\n            real_time_refresh=True,\n        ),\n        MessageTextInput(\n            name=\"tool_placeholder\",\n            display_name=\"Tool Placeholder\",\n            tool_mode=True,\n            advanced=True,\n            show=False,\n            info=\"A placeholder input for tool mode.\",\n        ),\n    ]\n\n    outputs = [\n        Output(display_name=\"Prompt\", name=\"prompt\", method=\"build_prompt\"),\n    ]\n\n    def update_build_config(self, build_config: dotdict, field_value: Any, field_name: str | None = None) -> dotdict:\n        \"\"\"Update the template field type based on the selected mode.\"\"\"\n        if field_name == \"use_double_brackets\":\n            # Change the template field type based on mode\n            is_mustache = field_value is True\n            if is_mustache:\n                build_config[\"template\"][\"type\"] = FieldTypes.MUSTACHE_PROMPT.value\n            else:\n                build_config[\"template\"][\"type\"] = FieldTypes.PROMPT.value\n\n            # Re-process the template to update variables when mode changes\n            template_value = build_config.get(\"template\", {}).get(\"value\", \"\")\n            if template_value:\n                # Ensure custom_fields is properly initialized\n                if \"custom_fields\" not in build_config:\n                    build_config[\"custom_fields\"] = {}\n\n                # Clean up fields from the OLD mode before processing with NEW mode\n                # This ensures we don't keep fields with wrong syntax even if validation fails\n                old_custom_fields = build_config[\"custom_fields\"].get(\"template\", [])\n                for old_field in list(old_custom_fields):\n                    # Remove the field from custom_fields and template\n                    if old_field in old_custom_fields:\n                        old_custom_fields.remove(old_field)\n                    build_config.pop(old_field, None)\n\n                # Try to process template with new mode to add new variables\n                # If validation fails, at least we cleaned up old fields\n                try:\n                    # Validate mustache templates for security\n                    if is_mustache:\n                        validate_mustache_template(template_value)\n\n                    # Re-process template with new mode to add new variables\n                    _ = process_prompt_template(\n                        template=template_value,\n                        name=\"template\",\n                        custom_fields=build_config[\"custom_fields\"],\n                        frontend_node_template=build_config,\n                        is_mustache=is_mustache,\n                    )\n                except ValueError as e:\n                    # If validation fails, we still updated the mode and cleaned old fields\n                    # User will see error when they try to save\n                    logger.debug(\"Template validation failed during mode switch\", exc_info=e)\n        return build_config\n\n    async def build_prompt(self) -> Message:\n        use_double_brackets = self.use_double_brackets if hasattr(self, \"use_double_brackets\") else False\n        template_format = \"mustache\" if use_double_brackets else \"f-string\"\n        prompt = await Message.from_template_and_variables(template_format=template_format, **self._attributes)\n        self.status = prompt.text\n        return prompt\n\n    def _update_template(self, frontend_node: dict):\n        prompt_template = frontend_node[\"template\"][\"template\"][\"value\"]\n        use_double_brackets = frontend_node[\"template\"].get(\"use_double_brackets\", {}).get(\"value\", False)\n        is_mustache = use_double_brackets is True\n\n        try:\n            # Validate mustache templates for security\n            if is_mustache:\n                validate_mustache_template(prompt_template)\n\n            custom_fields = frontend_node[\"custom_fields\"]\n            frontend_node_template = frontend_node[\"template\"]\n            _ = process_prompt_template(\n                template=prompt_template,\n                name=\"template\",\n                custom_fields=custom_fields,\n                frontend_node_template=frontend_node_template,\n                is_mustache=is_mustache,\n            )\n        except ValueError as e:\n            # If validation fails, don't add variables but allow component to be created\n            logger.debug(\"Template validation failed in _update_template\", exc_info=e)\n        return frontend_node\n\n    async def update_frontend_node(self, new_frontend_node: dict, current_frontend_node: dict):\n        \"\"\"This function is called after the code validation is done.\"\"\"\n        frontend_node = await super().update_frontend_node(new_frontend_node, current_frontend_node)\n        template = frontend_node[\"template\"][\"template\"][\"value\"]\n        use_double_brackets = frontend_node[\"template\"].get(\"use_double_brackets\", {}).get(\"value\", False)\n        is_mustache = use_double_brackets is True\n\n        try:\n            # Validate mustache templates for security\n            if is_mustache:\n                validate_mustache_template(template)\n\n            # Kept it duplicated for backwards compatibility\n            _ = process_prompt_template(\n                template=template,\n                name=\"template\",\n                custom_fields=frontend_node[\"custom_fields\"],\n                frontend_node_template=frontend_node[\"template\"],\n                is_mustache=is_mustache,\n            )\n        except ValueError as e:\n            # If validation fails, don't add variables but allow component to be updated\n            logger.debug(\"Template validation failed in update_frontend_node\", exc_info=e)\n        # Now that template is updated, we need to grab any values that were set in the current_frontend_node\n        # and update the frontend_node with those values\n        update_template_values(new_template=frontend_node, previous_template=current_frontend_node[\"template\"])\n        return frontend_node\n\n    def _get_fallback_input(self, **kwargs):\n        return DefaultPromptField(**kwargs)\n"
+              },
+              "template": {
+                "_input_type": "PromptInput",
+                "advanced": false,
+                "api_editable": false,
+                "display_name": "Template",
+                "dynamic": false,
+                "info": "",
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "template",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "track_in_telemetry": false,
+                "type": "prompt",
+                "value": "Open the text editor, start a new document and type this text:\n\n{answer}"
+              },
+              "tool_placeholder": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Tool Placeholder",
+                "dynamic": false,
+                "info": "A placeholder input for tool mode.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "tool_placeholder",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": false,
+                "title_case": false,
+                "tool_mode": true,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "use_double_brackets": {
+                "_input_type": "BoolInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Use Double Brackets",
+                "dynamic": false,
+                "info": "Use {{variable}} syntax instead of {variable}.",
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "use_double_brackets",
+                "override_skip": false,
+                "placeholder": "",
+                "real_time_refresh": true,
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "bool",
+                "value": false
+              },
+              "answer": {
+                "field_type": "str",
+                "required": false,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "",
+                "fileTypes": [],
+                "file_path": "",
+                "name": "answer",
+                "display_name": "answer",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false,
+                "type": "str"
+              }
+            },
+            "description": "Create a prompt template with dynamic variables.",
+            "icon": "prompts",
+            "is_input": null,
+            "is_output": null,
+            "is_composition": null,
+            "base_classes": [
+              "Message"
+            ],
+            "name": "",
+            "display_name": "Prompt Template",
+            "priority": null,
+            "documentation": "https://docs.langflow.org/components-prompts",
+            "minimized": false,
+            "custom_fields": {
+              "template": [
+                "answer"
+              ]
+            },
+            "output_types": [],
+            "full_path": null,
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Message"
+                ],
+                "selected": "Message",
+                "name": "prompt",
+                "hidden": null,
+                "display_name": "Prompt",
+                "method": "build_prompt",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "required_inputs": null,
+                "allows_loop": false,
+                "loop_types": null,
+                "group_outputs": false,
+                "options": null,
+                "tool_mode": true
+              }
+            ],
+            "field_order": [
+              "template",
+              "use_double_brackets",
+              "tool_placeholder"
+            ],
+            "beta": false,
+            "legacy": false,
+            "replacement": null,
+            "error": null,
+            "edited": false,
+            "metadata": {
+              "code_hash": "e3714ffe5d15",
+              "dependencies": {
+                "dependencies": [
+                  {
+                    "name": "lfx",
+                    "version": null
+                  }
+                ],
+                "total_dependencies": 1
+              },
+              "module": "lfx.components.models_and_agents.prompt.PromptComponent"
+            },
+            "tool_mode": false,
+            "add_tool_output": null
+          },
+          "showNode": true
+        },
+        "selected": false,
+        "dragging": false,
+        "measured": {
+          "width": 320,
+          "height": 300
+        }
+      },
+      {
+        "id": "FlowDeskDesktopTask-fdC04",
+        "type": "genericNode",
+        "position": {
+          "x": 1240,
+          "y": 120
+        },
+        "data": {
+          "id": "FlowDeskDesktopTask-fdC04",
+          "type": "ext:flowdesk:FlowDeskDesktopTaskComponent@extra",
+          "node": {
+            "template": {
+              "_type": "Component",
+              "a2a_key": {
+                "load_from_db": true,
+                "override_skip": false,
+                "required": true,
+                "placeholder": "",
+                "show": true,
+                "name": "a2a_key",
+                "value": "FLOWDESK_A2A_KEY",
+                "display_name": "A2A Key",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [],
+                "dynamic": false,
+                "info": "The computer's A2A key from the FlowDesk admin page. It chooses the computer. Keep it in a global variable.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "password": true,
+                "type": "str",
+                "_input_type": "SecretStrInput"
+              },
+              "application": {
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "load_from_db": false,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "application",
+                "value": "",
+                "display_name": "Application",
+                "advanced": true,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "Optional: the application to use, as named on the computer (for example Excel).",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "type": "str",
+                "_input_type": "MessageTextInput"
+              },
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "\"\"\"FlowDesk Desktop Task: runs a task on one paired Windows, Mac or Linux computer with FlowDesk, which sees the screen\nand uses the mouse and keyboard in the computer's applications.\n\nIt talks to the FlowDesk server's A2A agent at /flowdesk/a2a with the computer's A2A key, as Langflow's A2A component\ndoes, and follows the task as a stream: each step shows in the component's logs as it happens. Stopping the flow stops\nthe task on the computer. When FlowDesk asks a question or for an approval, the question is the result: show it to the\nperson and run the component again with their answer (yes, no, the value asked for, or stop).\n\"\"\"\n\nfrom __future__ import annotations\n\nimport asyncio\nimport json\nimport re\nimport uuid\n\nimport httpx\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.io import IntInput, MessageTextInput, MultilineInput, Output, SecretStrInput\nfrom lfx.schema.dataframe import DataFrame\nfrom lfx.schema.message import Message\n\n# --- FlowDesk A2A client: the same in each FlowDesk component (a component's file must stand alone) ---------------\n\nA2A_PATHS = {\"desktop\": \"/flowdesk/a2a\", \"search\": \"/flowdesk/a2a/search\", \"routines\": \"/flowdesk/a2a/routines\"}\nFINAL_STATES = {\"completed\", \"canceled\", \"failed\", \"rejected\", \"input-required\", \"auth-required\"}\nCONNECT_SECONDS = 15.0\n\n\nclass FlowDeskError(ValueError):\n    \"\"\"A problem the person can fix, in words for them.\"\"\"\n\n\ndef flowdesk_address(server: str, agent: str) -> str:\n    \"\"\"The address of one of the FlowDesk server's agents. The server's own address is enough; a pasted agent or agent\n    card address (…/flowdesk/a2a/…) works too.\"\"\"\n    server = (server or \"\").strip()\n    if not server:\n        raise FlowDeskError(\"Set FlowDesk Server to the FlowDesk server's address, for example http://localhost:2033.\")\n    try:\n        url = httpx.URL(server)\n    except (httpx.InvalidURL, TypeError, ValueError):\n        url = None\n    if url is None or url.scheme not in (\"http\", \"https\") or not url.host:\n        raise FlowDeskError(\"FlowDesk Server must be a web address starting with http:// or https://, for example \"\n                            \"http://localhost:2033.\")\n    if url.userinfo:\n        raise FlowDeskError(\"Put the computer's A2A key in the A2A Key box, not in the FlowDesk Server address.\")\n    path = url.path\n    cut = path.find(\"/flowdesk/\")\n    base = path[:cut] if cut >= 0 else path.removesuffix(\"/flowdesk\").rstrip(\"/\")\n    port = f\":{url.port}\" if url.port else \"\"\n    host = f\"[{url.host}]\" if \":\" in url.host else url.host\n    return f\"{url.scheme}://{host}{port}{base}{A2A_PATHS[agent]}\"\n\n\ndef a2a_request(method: str, text: str, data: dict | None = None, metadata: dict | None = None,\n                params: dict | None = None) -> dict:\n    \"\"\"A JSON-RPC call in A2A 0.3 form: a message (text, and a data part when there is data), or other params.\"\"\"\n    if params is None:\n        parts: list[dict] = [{\"kind\": \"text\", \"text\": text}]\n        if data:\n            parts.append({\"kind\": \"data\", \"data\": data})\n        message = {\"kind\": \"message\", \"messageId\": uuid.uuid4().hex, \"role\": \"user\", \"parts\": parts}\n        if metadata:\n            message[\"metadata\"] = metadata\n        params = {\"message\": message}\n    return {\"jsonrpc\": \"2.0\", \"id\": uuid.uuid4().hex, \"method\": method, \"params\": params}\n\n\ndef http_client(seconds: float) -> httpx.AsyncClient:\n    \"\"\"The HTTP client for one call: no redirects (the key goes to the address given, and nowhere else).\"\"\"\n    return httpx.AsyncClient(timeout=httpx.Timeout(seconds, connect=CONNECT_SECONDS), follow_redirects=False)\n\n\ndef key_headers(key: str) -> dict:\n    key = (key or \"\").strip()\n    if not key:\n        raise FlowDeskError(\"Set A2A Key to the computer's A2A key from the FlowDesk admin page (best kept in a global \"\n                            \"variable).\")\n    return {\"x-api-key\": key, \"Content-Type\": \"application/json\"}\n\n\ndef _refused(response: httpx.Response, url: str) -> FlowDeskError:\n    if response.status_code == 401:\n        return FlowDeskError(\"The FlowDesk server did not accept the A2A key. Copy the computer's A2A key from the \"\n                             \"FlowDesk admin page into the A2A Key box (each computer has its own).\")\n    if response.status_code == 404:\n        return FlowDeskError(f\"There is no FlowDesk agent at {url}. Check FlowDesk Server: it is the FlowDesk server's \"\n                             \"address, for example http://localhost:2033.\")\n    return FlowDeskError(f\"The FlowDesk server answered HTTP {response.status_code}.\")\n\n\ndef _unreachable(url: str, error: Exception) -> FlowDeskError:\n    if isinstance(error, httpx.TimeoutException):\n        return FlowDeskError(f\"The FlowDesk server at {url} did not answer in time.\")\n    return FlowDeskError(f\"The FlowDesk server at {url} cannot be reached. Check FlowDesk Server, and that the server \"\n                         \"is running.\")\n\n\ndef _result_of(payload, url: str) -> dict:\n    if not isinstance(payload, dict):\n        raise FlowDeskError(f\"The answer from {url} is not from a FlowDesk server.\")\n    if isinstance(payload.get(\"error\"), dict):\n        raise FlowDeskError(f\"FlowDesk: {payload['error'].get('message') or 'the request was refused.'}\")\n    result = payload.get(\"result\")\n    if not isinstance(result, dict):\n        raise FlowDeskError(f\"The answer from {url} is not from a FlowDesk server.\")\n    return result\n\n\nasync def a2a_call(client: httpx.AsyncClient, url: str, key: str, body: dict) -> dict:\n    \"\"\"One JSON-RPC call; its result, or FlowDeskError.\"\"\"\n    try:\n        response = await client.post(url, headers=key_headers(key), json=body)\n    except httpx.HTTPError as error:\n        raise _unreachable(url, error) from error\n    if response.status_code != 200:\n        raise _refused(response, url)\n    try:\n        payload = response.json()\n    except ValueError as error:\n        raise FlowDeskError(f\"The answer from {url} is not from a FlowDesk server.\") from error\n    return _result_of(payload, url)\n\n\nasync def a2a_stream(client: httpx.AsyncClient, url: str, key: str, body: dict):\n    \"\"\"A streaming JSON-RPC call (server-sent events): yields each event's result.\"\"\"\n    headers = key_headers(key) | {\"Accept\": \"text/event-stream\"}\n    try:\n        async with client.stream(\"POST\", url, headers=headers, json=body) as response:\n            if response.status_code != 200:\n                await response.aread()\n                raise _refused(response, url)\n            data: list[str] = []\n            async for line in response.aiter_lines():\n                if line.startswith(\"data:\"):\n                    data.append(line[5:].strip())\n                elif not line.strip() and data:\n                    try:\n                        payload = json.loads(\"\\n\".join(data))\n                    except ValueError as error:\n                        raise FlowDeskError(f\"The answer from {url} is not from a FlowDesk server.\") from error\n                    data = []\n                    yield _result_of(payload, url)\n            if data:\n                try:\n                    yield _result_of(json.loads(\"\\n\".join(data)), url)\n                except ValueError as error:\n                    raise FlowDeskError(f\"The answer from {url} is not from a FlowDesk server.\") from error\n    except httpx.HTTPError as error:\n        raise _unreachable(url, error) from error\n\n\ndef event_parts(result: dict) -> tuple[str, list[dict]]:\n    \"\"\"An event's state (or its kind, for a message or an artifact) and its parts.\"\"\"\n    kind = result.get(\"kind\")\n    if kind in (\"task\", \"status-update\"):\n        status = result.get(\"status\") or {}\n        return str(status.get(\"state\") or \"\"), list((status.get(\"message\") or {}).get(\"parts\") or [])\n    if kind == \"artifact-update\":\n        return \"artifact\", list((result.get(\"artifact\") or {}).get(\"parts\") or [])\n    return \"message\", list(result.get(\"parts\") or [])\n\n\ndef text_of(parts: list[dict]) -> str:\n    return \"\\n\".join(str(p.get(\"text\")) for p in parts if p.get(\"kind\") == \"text\" and p.get(\"text\")).strip()\n\n\ndef data_of(parts: list[dict]) -> dict:\n    found: dict = {}\n    for part in parts:\n        if part.get(\"kind\") == \"data\" and isinstance(part.get(\"data\"), dict):\n            found.update(part[\"data\"])\n    return found\n\n\nasync def cancel_task(url: str, key: str, task_id: str) -> None:\n    \"\"\"Asks the FlowDesk server to stop a task (the flow was stopped, or ran out of time); best effort.\"\"\"\n    try:\n        async with http_client(20.0) as client:\n            await a2a_call(client, url, key, a2a_request(\"tasks/cancel\", \"\", params={\"id\": task_id}))\n    except (FlowDeskError, httpx.HTTPError):\n        pass\n\n\n# --- end of the FlowDesk A2A client ----------------------------------------------------------------------------------\n\nSTEP_LINE = re.compile(r\"^Step (\\d+): (.*)$\", re.DOTALL)\n\nMINUTE = 60.0\n\"\"\"Seconds in a minute of Time Limit.\"\"\"\n\n\nclass FlowDeskDesktopTaskComponent(Component):\n    display_name = \"FlowDesk Desktop Task\"\n    description = (\n        \"Runs a task on a paired Windows, Mac or Linux computer with FlowDesk, which sees the screen and uses the mouse \"\n        \"and keyboard in any installed application (a spreadsheet, an ERP with no API). Give step-by-step \"\n        \"instructions. FlowDesk asks before it saves or submits, and asks when a value is missing: show its question \"\n        \"to the person and run this again with their answer (yes, the value, or stop). One task at a time per computer.\"\n    )\n    documentation = \"https://github.com/joylene333/Aura/blob/main/docs/ROBILITYFLOW-COMPONENTS.md\"\n    icon = \"monitor\"\n    name = \"FlowDeskDesktopTask\"\n\n    inputs = [\n        MessageTextInput(\n            name=\"server_url\",\n            display_name=\"FlowDesk Server\",\n            info=\"The FlowDesk server's address, for example http://localhost:2033. A global variable or environment \"\n               + \"variable named FLOWDESK_SERVER_URL is used by default.\",\n            value=\"FLOWDESK_SERVER_URL\",\n            load_from_db=True,\n            required=True,\n        ),\n        SecretStrInput(\n            name=\"a2a_key\",\n            display_name=\"A2A Key\",\n            info=\"The computer's A2A key from the FlowDesk admin page. It chooses the computer. Keep it in a global \"\n               + \"variable.\",\n            required=True,\n        ),\n        MultilineInput(\n            name=\"task\",\n            display_name=\"Task\",\n            info=\"What FlowDesk should do, step by step. To answer a question FlowDesk asked, send the answer (yes, \"\n               + \"the value, or stop). Start with \\\"new task:\\\" to replace a task FlowDesk is still on.\",\n            tool_mode=True,\n            required=True,\n        ),\n        MessageTextInput(\n            name=\"application\",\n            display_name=\"Application\",\n            info=\"Optional: the application to use, as named on the computer (for example Excel).\",\n            advanced=True,\n        ),\n        IntInput(\n            name=\"max_steps\",\n            display_name=\"Most Steps\",\n            info=\"The most steps the task may take (1 to 500). 0 uses the FlowDesk server's setting.\",\n            value=0,\n            advanced=True,\n        ),\n        IntInput(\n            name=\"time_limit\",\n            display_name=\"Time Limit (minutes)\",\n            info=\"How long to wait for the task. When it runs out, the task is stopped on the computer.\",\n            value=30,\n            advanced=True,\n        ),\n    ]\n\n    outputs = [\n        Output(display_name=\"Result\", name=\"result\", method=\"flowdesk_desktop_task\"),\n        Output(display_name=\"Steps\", name=\"steps\", method=\"task_steps\", tool_mode=False),\n    ]\n\n    async def flowdesk_desktop_task(self) -> Message:\n        outcome = await self._outcome()\n        self.status = outcome[\"state\"]\n        return Message(text=outcome[\"text\"])\n\n    async def task_steps(self) -> DataFrame:\n        outcome = await self._outcome()\n        return DataFrame(outcome[\"steps\"] or [{\"step\": None, \"text\": outcome[\"text\"], \"link\": \"\"}])\n\n    async def _outcome(self) -> dict:\n        \"\"\"Runs the task once, for whichever outputs are used.\"\"\"\n        if getattr(self, \"_flowdesk_outcome\", None) is None:\n            self._flowdesk_outcome = await self._run()\n        return self._flowdesk_outcome\n\n    def _message_data(self) -> dict:\n        data: dict = {}\n        if (self.application or \"\").strip():\n            data[\"application\"] = self.application.strip()\n        if self.max_steps:\n            data[\"maxSteps\"] = int(self.max_steps)\n        return data\n\n    async def _run(self) -> dict:\n        task = (self.task or \"\").strip()\n        if not task:\n            raise FlowDeskError(\"Say what FlowDesk should do in Task.\")\n        url = flowdesk_address(self.server_url, \"desktop\")\n        minutes = max(1, int(self.time_limit or 30))\n        body = a2a_request(\"message/stream\", task, self._message_data())\n        steps: list[dict] = []\n        state, text, task_id, extra = \"\", \"\", None, \"\"\n        snapshot: tuple | None = None\n        notes: list[str] = []\n\n        async def follow() -> None:\n            nonlocal state, text, task_id, extra, snapshot\n            async with http_client(minutes * MINUTE) as client:\n                async for event in a2a_stream(client, url, self.a2a_key, body):\n                    task_id = (event.get(\"id\") if event.get(\"kind\") == \"task\" else event.get(\"taskId\")) or task_id\n                    kind, parts = event_parts(event)\n                    words = text_of(parts)\n                    if kind == \"artifact\":\n                        text, found = words, data_of(parts)\n                        if found.get(\"taskPage\"):\n                            extra = f\"\\n\\nEvery step, live: {found['taskPage']}\"\n                        continue\n                    if kind == \"message\":\n                        state, text = data_of(parts).get(\"state\") or \"message\", words\n                        return\n                    if data_of(parts).get(\"note\"):  # how the server took the message, such as an answer\n                        notes.append(words)\n                        self.log(words, name=\"FlowDesk\")\n                        continue\n                    if event.get(\"kind\") == \"task\" and kind == \"input-required\":\n                        # Where the task stood when this message came: the question it answers, not a new one.\n                        snapshot = (kind, words, data_of(parts))\n                        continue\n                    if kind in FINAL_STATES:\n                        state, text = kind, text or words\n                        if kind == \"input-required\" and data_of(parts).get(\"taskPage\"):\n                            extra = f\"\\n\\nEvery step, live: {data_of(parts)['taskPage']}\"\n                        return\n                    self._step(steps, words, parts)\n\n        try:\n            await asyncio.wait_for(follow(), timeout=minutes * MINUTE)\n        except asyncio.TimeoutError:\n            if task_id:\n                await asyncio.shield(cancel_task(url, self.a2a_key, task_id))\n            return {\"state\": \"failed\", \"steps\": steps,\n                    \"text\": f\"FlowDesk did not finish within {minutes} minutes, so the task was stopped.\"}\n        except asyncio.CancelledError:\n            if task_id:  # the flow was stopped: stop the task on the computer too\n                await asyncio.shield(cancel_task(url, self.a2a_key, task_id))\n            raise\n        if not state and snapshot is not None:  # the stream gave where the task stands, and nothing after\n            state, text = snapshot[0], snapshot[1]\n            if snapshot[2].get(\"taskPage\"):\n                extra = f\"\\n\\nEvery step, live: {snapshot[2]['taskPage']}\"\n        if not state:\n            return {\"state\": \"failed\", \"steps\": steps, \"text\": \"The FlowDesk server ended the task's stream early.\"}\n        text = text or f\"FlowDesk ended the task: {state}.\"\n        return {\"state\": state, \"steps\": steps, \"text\": \"\\n\\n\".join([*notes, text]) + extra}\n\n    def _step(self, steps: list[dict], words: str, parts: list[dict]) -> None:\n        \"\"\"A step FlowDesk reported: kept for the Steps output and shown in the component's logs as it happens.\"\"\"\n        if not words:\n            return\n        link = next((str(p.get(\"file\", {}).get(\"uri\") or p.get(\"url\") or \"\") for p in parts if p.get(\"kind\") == \"file\"), \"\")\n        if words.startswith(\"Screenshot: \"):\n            link = link or words.removeprefix(\"Screenshot: \").strip()\n            row = {\"step\": steps[-1][\"step\"] if steps else None, \"text\": \"Screenshot\", \"link\": link}\n        else:\n            match = STEP_LINE.match(words)\n            row = {\"step\": int(match.group(1)) if match else (steps[-1][\"step\"] if steps else None),\n                   \"text\": match.group(2) if match else words, \"link\": link}\n            self.log(words, name=f\"Step {row['step']}\" if row[\"step\"] is not None else \"FlowDesk\")\n        steps.append(row)\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              },
+              "max_steps": {
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "max_steps",
+                "value": 0,
+                "display_name": "Most Steps",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": false,
+                "info": "The most steps the task may take (1 to 500). 0 uses the FlowDesk server's setting.",
+                "title_case": false,
+                "track_in_telemetry": true,
+                "type": "int",
+                "_input_type": "IntInput"
+              },
+              "server_url": {
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "load_from_db": true,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": true,
+                "placeholder": "",
+                "show": true,
+                "name": "server_url",
+                "value": "FLOWDESK_SERVER_URL",
+                "display_name": "FlowDesk Server",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "The FlowDesk server's address, for example http://localhost:2033. A global variable or environment variable named FLOWDESK_SERVER_URL is used by default.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "type": "str",
+                "_input_type": "MessageTextInput"
+              },
+              "task": {
+                "tool_mode": true,
+                "trace_as_input": true,
+                "multiline": true,
+                "ai_enabled": false,
+                "trace_as_metadata": true,
+                "load_from_db": false,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": true,
+                "placeholder": "",
+                "show": true,
+                "name": "task",
+                "value": "",
+                "display_name": "Task",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "What FlowDesk should do, step by step. To answer a question FlowDesk asked, send the answer (yes, the value, or stop). Start with \"new task:\" to replace a task FlowDesk is still on.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "copy_field": false,
+                "password": false,
+                "type": "str",
+                "_input_type": "MultilineInput"
+              },
+              "time_limit": {
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "time_limit",
+                "value": 30,
+                "display_name": "Time Limit (minutes)",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": false,
+                "info": "How long to wait for the task. When it runs out, the task is stopped on the computer.",
+                "title_case": false,
+                "track_in_telemetry": true,
+                "type": "int",
+                "_input_type": "IntInput"
+              }
+            },
+            "description": "Runs a task on a paired Windows, Mac or Linux computer with FlowDesk, which sees the screen and uses the mouse and keyboard in any installed application (a spreadsheet, an ERP with no API). Give step-by-step instructions. FlowDesk asks before it saves or submits, and asks when a value is missing: show its question to the person and run this again with their answer (yes, the value, or stop). One task at a time per computer.",
+            "icon": "monitor",
+            "base_classes": [
+              "Message",
+              "Table"
+            ],
+            "display_name": "FlowDesk Desktop Task",
+            "documentation": "https://github.com/joylene333/Aura/blob/main/docs/ROBILITYFLOW-COMPONENTS.md",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Message"
+                ],
+                "selected": "Message",
+                "name": "result",
+                "display_name": "Result",
+                "method": "flowdesk_desktop_task",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "allows_loop": false,
+                "group_outputs": false,
+                "tool_mode": true
+              },
+              {
+                "types": [
+                  "Table"
+                ],
+                "selected": "Table",
+                "name": "steps",
+                "display_name": "Steps",
+                "method": "task_steps",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "allows_loop": false,
+                "group_outputs": false,
+                "tool_mode": false
+              }
+            ],
+            "field_order": [
+              "server_url",
+              "a2a_key",
+              "task",
+              "application",
+              "max_steps",
+              "time_limit"
+            ],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "module": "_lfx_ext.extra.flowdesk.flowdesk_desktop_task",
+              "code_hash": "80405de8c4f1",
+              "dependencies": {
+                "total_dependencies": 2,
+                "dependencies": [
+                  {
+                    "name": "httpx",
+                    "version": "0.28.1"
+                  },
+                  {
+                    "name": "lfx",
+                    "version": "1.12.10"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false,
+            "extension": "flowdesk",
+            "bundle": "flowdesk",
+            "extension_version": "0.0.0",
+            "namespaced_id": "ext:flowdesk:FlowDeskDesktopTaskComponent@extra",
+            "name": "FlowDeskDesktopTask",
+            "legacy_module": "flowdesk_desktop_task"
+          },
+          "showNode": true
+        },
+        "selected": false,
+        "dragging": false,
+        "measured": {
+          "width": 320,
+          "height": 300
+        }
+      },
+      {
+        "id": "ChatOutput-fdC05",
+        "type": "genericNode",
+        "position": {
+          "x": 1660,
+          "y": 200
+        },
+        "data": {
+          "id": "ChatOutput-fdC05",
+          "type": "ChatOutput",
+          "node": {
+            "base_classes": [
+              "Message"
+            ],
+            "beta": false,
+            "conditional_paths": [],
+            "custom_fields": {},
+            "description": "Display a chat message in the Playground.",
+            "display_name": "Chat Output",
+            "documentation": "https://docs.langflow.org/chat-input-and-output",
+            "edited": false,
+            "field_order": [
+              "input_value",
+              "should_store_message",
+              "sender",
+              "sender_name",
+              "session_id",
+              "context_id",
+              "data_template",
+              "clean_data"
+            ],
+            "frozen": false,
+            "icon": "MessagesSquare",
+            "legacy": false,
+            "metadata": {
+              "code_hash": "0aab1c78e1dc",
+              "dependencies": {
+                "dependencies": [
+                  {
+                    "name": "orjson",
+                    "version": "3.11.9"
+                  },
+                  {
+                    "name": "fastapi",
+                    "version": "0.139.2"
+                  },
+                  {
+                    "name": "lfx",
+                    "version": null
+                  }
+                ],
+                "total_dependencies": 3
+              },
+              "module": "lfx.components.input_output.chat_output.ChatOutput"
+            },
+            "minimized": true,
+            "output_types": [],
+            "outputs": [
+              {
+                "allows_loop": false,
+                "cache": true,
+                "display_name": "Output Message",
+                "group_outputs": false,
+                "method": "message_response",
+                "name": "message",
+                "selected": "Message",
+                "tool_mode": true,
+                "types": [
+                  "Message"
+                ],
+                "value": "__UNDEFINED__"
+              }
+            ],
+            "pinned": false,
+            "template": {
+              "_type": "Component",
+              "clean_data": {
+                "_input_type": "BoolInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Basic Clean Data",
+                "dynamic": false,
+                "info": "Whether to clean data before converting to string.",
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "clean_data",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "bool",
+                "value": true
+              },
+              "code": {
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "fileTypes": [],
+                "file_path": "",
+                "info": "",
+                "list": false,
+                "load_from_db": false,
+                "multiline": true,
+                "name": "code",
+                "password": false,
+                "placeholder": "",
+                "required": true,
+                "show": true,
+                "title_case": false,
+                "type": "code",
+                "value": "from collections.abc import Generator\nfrom typing import Any\n\nimport orjson\nfrom fastapi.encoders import jsonable_encoder\n\nfrom lfx.base.io.chat import ChatComponent\nfrom lfx.helpers.data import safe_convert\nfrom lfx.inputs.inputs import BoolInput, DropdownInput, HandleInput, MessageTextInput\nfrom lfx.schema.data import Data\nfrom lfx.schema.dataframe import DataFrame\nfrom lfx.schema.message import Message\nfrom lfx.schema.properties import Source\nfrom lfx.template.field.base import Output\nfrom lfx.utils.constants import (\n    MESSAGE_SENDER_AI,\n    MESSAGE_SENDER_NAME_AI,\n    MESSAGE_SENDER_USER,\n)\n\n\nclass ChatOutput(ChatComponent):\n    display_name = \"Chat Output\"\n    description = \"Display a chat message in the Playground.\"\n    documentation: str = \"https://docs.langflow.org/chat-input-and-output\"\n    icon = \"MessagesSquare\"\n    name = \"ChatOutput\"\n    minimized = True\n\n    inputs = [\n        HandleInput(\n            name=\"input_value\",\n            display_name=\"Inputs\",\n            info=\"Message to be passed as output.\",\n            input_types=[\"Data\", \"JSON\", \"DataFrame\", \"Table\", \"Message\"],\n            required=True,\n        ),\n        BoolInput(\n            name=\"should_store_message\",\n            display_name=\"Store Messages\",\n            info=\"Store the message in the history.\",\n            value=True,\n            advanced=True,\n        ),\n        DropdownInput(\n            name=\"sender\",\n            display_name=\"Sender Type\",\n            options=[MESSAGE_SENDER_AI, MESSAGE_SENDER_USER],\n            value=MESSAGE_SENDER_AI,\n            advanced=True,\n            info=\"Type of sender.\",\n        ),\n        MessageTextInput(\n            name=\"sender_name\",\n            display_name=\"Sender Name\",\n            info=\"Name of the sender.\",\n            value=MESSAGE_SENDER_NAME_AI,\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"session_id\",\n            display_name=\"Session ID\",\n            info=\"The session ID of the chat. If empty, the current session ID parameter will be used.\",\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"context_id\",\n            display_name=\"Context ID\",\n            info=\"The context ID of the chat. Adds an extra layer to the local memory.\",\n            value=\"\",\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"data_template\",\n            display_name=\"Data Template\",\n            value=\"{text}\",\n            advanced=True,\n            info=\"Template to convert Data to Text. If left empty, it will be dynamically set to the Data's text key.\",\n        ),\n        BoolInput(\n            name=\"clean_data\",\n            display_name=\"Basic Clean Data\",\n            value=True,\n            advanced=True,\n            info=\"Whether to clean data before converting to string.\",\n        ),\n    ]\n    outputs = [\n        Output(\n            display_name=\"Output Message\",\n            name=\"message\",\n            method=\"message_response\",\n        ),\n    ]\n\n    def _build_source(self, id_: str | None, display_name: str | None, source: str | None) -> Source:\n        source_dict = {}\n        if id_:\n            source_dict[\"id\"] = id_\n        if display_name:\n            source_dict[\"display_name\"] = display_name\n        if source:\n            # Handle case where source is a ChatOpenAI object\n            if hasattr(source, \"model_name\"):\n                source_dict[\"source\"] = source.model_name\n            elif hasattr(source, \"model\"):\n                source_dict[\"source\"] = str(source.model)\n            else:\n                source_dict[\"source\"] = str(source)\n        return Source(**source_dict)\n\n    async def message_response(self) -> Message:\n        # First convert the input to string if needed\n        text = self.convert_to_string()\n\n        # Get source properties\n        source, _, display_name, source_id = self.get_properties_from_source_component()\n\n        # Create or use existing Message object\n        if isinstance(self.input_value, Message) and not self.is_connected_to_chat_input():\n            message = self.input_value\n            # Update message properties\n            message.text = text\n            # Preserve existing session_id from the incoming message if it exists\n            existing_session_id = message.session_id\n        else:\n            message = Message(text=text)\n            existing_session_id = None\n\n        # Set message properties\n        message.sender = self.sender\n        message.sender_name = self.sender_name\n        # Preserve session_id from incoming message, or use component/graph session_id\n        message.session_id = (\n            self.session_id or existing_session_id or (self.graph.session_id if hasattr(self, \"graph\") else None) or \"\"\n        )\n        message.context_id = self.context_id\n        message.flow_id = self.graph.flow_id if hasattr(self, \"graph\") else None\n        message.properties.source = self._build_source(source_id, display_name, source)\n\n        # Store message if needed\n        if message.session_id and self.should_store_message:\n            stored_message = await self.send_message(message)\n            self.message.value = stored_message\n            message = stored_message\n\n        # Set accumulated token usage from all upstream LLM vertices.\n        # This must happen AFTER send_message() because streaming captures\n        # usage from chunks and would overwrite accumulated totals.\n        if hasattr(self, \"_vertex\") and self._vertex is not None:\n            accumulated_usage = self._vertex._accumulate_upstream_token_usage()  # noqa: SLF001\n            if accumulated_usage:\n                message.properties.usage = accumulated_usage\n                if self.should_store_message and message.get_id():\n                    message = await self._update_stored_message(message)\n                    await self._send_message_event(message, id_=message.get_id())\n\n        self.status = message\n        return message\n\n    def _serialize_data(self, data: Data) -> str:\n        \"\"\"Serialize Data object to JSON string.\"\"\"\n        # Convert data.data to JSON-serializable format\n        serializable_data = jsonable_encoder(data.data)\n        # Serialize with orjson, enabling pretty printing with indentation\n        json_bytes = orjson.dumps(serializable_data, option=orjson.OPT_INDENT_2)\n        # Convert bytes to string and wrap in Markdown code blocks\n        return \"```json\\n\" + json_bytes.decode(\"utf-8\") + \"\\n```\"\n\n    def _validate_input(self) -> None:\n        \"\"\"Validate the input data and raise ValueError if invalid.\"\"\"\n        if self.input_value is None:\n            msg = \"Input data cannot be None\"\n            raise ValueError(msg)\n        if isinstance(self.input_value, list) and not all(\n            isinstance(item, Message | Data | DataFrame | str) for item in self.input_value\n        ):\n            invalid_types = [\n                type(item).__name__\n                for item in self.input_value\n                if not isinstance(item, Message | Data | DataFrame | str)\n            ]\n            msg = f\"Expected Data or DataFrame or Message or str, got {invalid_types}\"\n            raise TypeError(msg)\n        if not isinstance(\n            self.input_value,\n            Message | Data | DataFrame | str | list | Generator | type(None),\n        ):\n            type_name = type(self.input_value).__name__\n            msg = f\"Expected Data or DataFrame or Message or str, Generator or None, got {type_name}\"\n            raise TypeError(msg)\n\n    def convert_to_string(self) -> str | Generator[Any, None, None]:\n        \"\"\"Convert input data to string with proper error handling.\"\"\"\n        self._validate_input()\n        clean_data: bool = getattr(self, \"clean_data\", False)\n        if isinstance(self.input_value, list):\n            return \"\\n\".join([safe_convert(item, clean_data=clean_data) for item in self.input_value])\n        if isinstance(self.input_value, Generator):\n            return self.input_value\n        return safe_convert(self.input_value, clean_data=clean_data)\n"
+              },
+              "context_id": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Context ID",
+                "dynamic": false,
+                "info": "The context ID of the chat. Adds an extra layer to the local memory.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "context_id",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "data_template": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Data Template",
+                "dynamic": false,
+                "info": "Template to convert Data to Text. If left empty, it will be dynamically set to the Data's text key.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "data_template",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": "{text}"
+              },
+              "input_value": {
+                "_input_type": "HandleInput",
+                "advanced": false,
+                "api_editable": false,
+                "display_name": "Inputs",
+                "dynamic": false,
+                "info": "Message to be passed as output.",
+                "input_types": [
+                  "Data",
+                  "JSON",
+                  "DataFrame",
+                  "Table",
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "input_value",
+                "override_skip": false,
+                "placeholder": "",
+                "required": true,
+                "show": true,
+                "title_case": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "other",
+                "value": ""
+              },
+              "sender": {
+                "_input_type": "DropdownInput",
+                "advanced": true,
+                "api_editable": false,
+                "combobox": false,
+                "dialog_inputs": {},
+                "display_name": "Sender Type",
+                "dynamic": false,
+                "external_options": {},
+                "info": "Type of sender.",
+                "name": "sender",
+                "options": [
+                  "Machine",
+                  "User"
+                ],
+                "options_metadata": [],
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "toggle": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "str",
+                "value": "Machine"
+              },
+              "sender_name": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Sender Name",
+                "dynamic": false,
+                "info": "Name of the sender.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "sender_name",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": "AI"
+              },
+              "session_id": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Session ID",
+                "dynamic": false,
+                "info": "The session ID of the chat. If empty, the current session ID parameter will be used.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "session_id",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "should_store_message": {
+                "_input_type": "BoolInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Store Messages",
+                "dynamic": false,
+                "info": "Store the message in the history.",
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "should_store_message",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "bool",
+                "value": true
+              }
+            },
+            "tool_mode": false
+          },
+          "showNode": true
+        },
+        "selected": false,
+        "dragging": false,
+        "measured": {
+          "width": 320,
+          "height": 300
+        }
+      }
+    ],
+    "edges": [
+      {
+        "animated": false,
+        "className": "",
+        "data": {
+          "sourceHandle": {
+            "dataType": "ChatInput",
+            "id": "ChatInput-fdC01",
+            "name": "message",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "question",
+            "id": "FlowDeskWebSearch-fdC02",
+            "inputTypes": [
+              "Message"
+            ],
+            "type": "str"
+          }
+        },
+        "id": "reactflow__edge-ChatInput-fdC01{œdataTypeœ:œChatInputœ,œidœ:œChatInput-fdC01œ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}-FlowDeskWebSearch-fdC02{œfieldNameœ:œquestionœ,œidœ:œFlowDeskWebSearch-fdC02œ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "selected": false,
+        "source": "ChatInput-fdC01",
+        "sourceHandle": "{œdataTypeœ: œChatInputœ, œidœ: œChatInput-fdC01œ, œnameœ: œmessageœ, œoutput_typesœ: [œMessageœ]}",
+        "target": "FlowDeskWebSearch-fdC02",
+        "targetHandle": "{œfieldNameœ: œquestionœ, œidœ: œFlowDeskWebSearch-fdC02œ, œinputTypesœ: [œMessageœ], œtypeœ: œstrœ}"
+      },
+      {
+        "animated": false,
+        "className": "",
+        "data": {
+          "sourceHandle": {
+            "dataType": "ext:flowdesk:FlowDeskWebSearchComponent@extra",
+            "id": "FlowDeskWebSearch-fdC02",
+            "name": "answer",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "answer",
+            "id": "Prompt-fdC03",
+            "inputTypes": [
+              "Message"
+            ],
+            "type": "str"
+          }
+        },
+        "id": "reactflow__edge-FlowDeskWebSearch-fdC02{œdataTypeœ:œext:flowdesk:FlowDeskWebSearchComponent@extraœ,œidœ:œFlowDeskWebSearch-fdC02œ,œnameœ:œanswerœ,œoutput_typesœ:[œMessageœ]}-Prompt-fdC03{œfieldNameœ:œanswerœ,œidœ:œPrompt-fdC03œ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "selected": false,
+        "source": "FlowDeskWebSearch-fdC02",
+        "sourceHandle": "{œdataTypeœ: œext:flowdesk:FlowDeskWebSearchComponent@extraœ, œidœ: œFlowDeskWebSearch-fdC02œ, œnameœ: œanswerœ, œoutput_typesœ: [œMessageœ]}",
+        "target": "Prompt-fdC03",
+        "targetHandle": "{œfieldNameœ: œanswerœ, œidœ: œPrompt-fdC03œ, œinputTypesœ: [œMessageœ], œtypeœ: œstrœ}"
+      },
+      {
+        "animated": false,
+        "className": "",
+        "data": {
+          "sourceHandle": {
+            "dataType": "Prompt Template",
+            "id": "Prompt-fdC03",
+            "name": "prompt",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "task",
+            "id": "FlowDeskDesktopTask-fdC04",
+            "inputTypes": [
+              "Message"
+            ],
+            "type": "str"
+          }
+        },
+        "id": "reactflow__edge-Prompt-fdC03{œdataTypeœ:œPrompt Templateœ,œidœ:œPrompt-fdC03œ,œnameœ:œpromptœ,œoutput_typesœ:[œMessageœ]}-FlowDeskDesktopTask-fdC04{œfieldNameœ:œtaskœ,œidœ:œFlowDeskDesktopTask-fdC04œ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "selected": false,
+        "source": "Prompt-fdC03",
+        "sourceHandle": "{œdataTypeœ: œPrompt Templateœ, œidœ: œPrompt-fdC03œ, œnameœ: œpromptœ, œoutput_typesœ: [œMessageœ]}",
+        "target": "FlowDeskDesktopTask-fdC04",
+        "targetHandle": "{œfieldNameœ: œtaskœ, œidœ: œFlowDeskDesktopTask-fdC04œ, œinputTypesœ: [œMessageœ], œtypeœ: œstrœ}"
+      },
+      {
+        "animated": false,
+        "className": "",
+        "data": {
+          "sourceHandle": {
+            "dataType": "ext:flowdesk:FlowDeskDesktopTaskComponent@extra",
+            "id": "FlowDeskDesktopTask-fdC04",
+            "name": "result",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "input_value",
+            "id": "ChatOutput-fdC05",
+            "inputTypes": [
+              "Data",
+              "JSON",
+              "DataFrame",
+              "Table",
+              "Message"
+            ],
+            "type": "other"
+          }
+        },
+        "id": "reactflow__edge-FlowDeskDesktopTask-fdC04{œdataTypeœ:œext:flowdesk:FlowDeskDesktopTaskComponent@extraœ,œidœ:œFlowDeskDesktopTask-fdC04œ,œnameœ:œresultœ,œoutput_typesœ:[œMessageœ]}-ChatOutput-fdC05{œfieldNameœ:œinput_valueœ,œidœ:œChatOutput-fdC05œ,œinputTypesœ:[œDataœ,œJSONœ,œDataFrameœ,œTableœ,œMessageœ],œtypeœ:œotherœ}",
+        "selected": false,
+        "source": "FlowDeskDesktopTask-fdC04",
+        "sourceHandle": "{œdataTypeœ: œext:flowdesk:FlowDeskDesktopTaskComponent@extraœ, œidœ: œFlowDeskDesktopTask-fdC04œ, œnameœ: œresultœ, œoutput_typesœ: [œMessageœ]}",
+        "target": "ChatOutput-fdC05",
+        "targetHandle": "{œfieldNameœ: œinput_valueœ, œidœ: œChatOutput-fdC05œ, œinputTypesœ: [œDataœ, œJSONœ, œDataFrameœ, œTableœ, œMessageœ], œtypeœ: œotherœ}"
+      }
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 0,
+      "zoom": 0.8
+    }
+  },
+  "description": "Searches the web with FlowDesk, then has FlowDesk type the answer into a text editor on the same computer.",
+  "endpoint_name": null,
+  "id": "5e7a9c13-2b4d-4f6a-8c0e-3d4f5a6b7c73",
+  "is_component": false,
+  "last_tested_version": "1.12.10",
+  "locked": false,
+  "name": "FlowDesk search, then type",
+  "tags": [
+    "agents"
+  ]
+}

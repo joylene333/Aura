@@ -187,7 +187,7 @@ def agent_card(url: str):
             id="computer-use",
             name="Run a task on the desktop",
             description=("Operates the computer's applications like a person would: opens them, fills in forms and "
-                         "spreadsheets, saves. Returns FlowDesk's summary and the steps it took."),
+                       + "spreadsheets, saves. Returns FlowDesk's summary and the steps it took."),
             tags=["computer-use", "desktop", "automation", "rpa"],
             examples=["Open the ERP, go to Customers > New, enter Ada Lovelace (ada@example.com) and save.",
                       "In Excel, open Book1 and type the quarterly totals into B2:B5."],
@@ -778,9 +778,19 @@ class FlowDeskRequestHandler(RequestHandler):
         if sent.rejected is not None:
             yield sent.rejected
             return
+        if sent.kind == "checked" and sent.note:
+            # The message did not start or answer anything (the computer is on another task): say so at once, rather
+            # than follow a task the caller did not ask about.
+            view = await self._view(broker, sent.task_id, device_id)
+            if view.waiting:
+                index = len(view.events) - 1
+                yield _noted(view.question_message(index, view.events[index]), sent.note)
+            else:
+                yield self._still_working(view, sent.note)
+            return
         done = False
         try:
-            async for item in self._stream(broker, device_id, sent.task_id, sent.cursor):
+            async for item in self._stream(broker, device_id, sent.task_id, sent.cursor, note=sent.note):
                 yield item
             done = True
         finally:
@@ -788,10 +798,14 @@ class FlowDeskRequestHandler(RequestHandler):
                 # The caller closed the stream before the task ended or asked: its flow was stopped.
                 asyncio.ensure_future(stop_abandoned(broker, device_id, sent.task_id))
 
-    async def _stream(self, broker: Broker, device_id: str, task_id: str, cursor: int) -> AsyncGenerator:
+    async def _stream(self, broker: Broker, device_id: str, task_id: str, cursor: int, note: str = "") -> AsyncGenerator:
         view = await self._view(broker, task_id, device_id)
         # The task as it is now (without what follows `cursor`, which the updates below carry).
         yield TaskView(task_id, view.events[:cursor] if cursor else view.events[:1]).task()
+        if note:  # how the message was taken (as the answer to FlowDesk's question), as a blocking reply says it
+            yield pb.TaskStatusUpdateEvent(task_id=task_id, context_id=view.context_id, status=pb.TaskStatus(
+                state=pb.TaskState.TASK_STATE_WORKING, message=view._message(
+                    "note", pb.Role.ROLE_AGENT, [new_text_part(note.strip()), new_data_part({"note": True})])))
         if view.finished and cursor >= len(view.events):
             await self._mark_delivered(broker, task_id)
             return

@@ -395,8 +395,12 @@ use `http://localhost:2024` or FlowDesk's internal address. If the calls must go
 
 ## Step 7: Use FlowDesk in your flows
 
-FlowDesk is three A2A agents. Add an **A2A Agent** component for each one the flow needs, in **Tool mode**, connected
-to the flow's Agent, with the computer's A2A key as its **API key**:
+The simplest way is FlowDesk's own components (**FlowDesk Desktop Task**, **FlowDesk Web Search**, **FlowDesk Web
+Routine**): they show each step as it happens, stop the work when the flow is stopped, and give tables of files, links
+and sources. See [ROBILITYFLOW-COMPONENTS.md](ROBILITYFLOW-COMPONENTS.md).
+
+Without them, FlowDesk is three A2A agents. Add an **A2A Agent** component for each one the flow needs, in **Tool
+mode**, connected to the flow's Agent, with the computer's A2A key as its **API key**:
 
 | FlowDesk agent | Agent URL | Timeout | What for |
 |---|---|---|---|

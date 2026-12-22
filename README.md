@@ -12,7 +12,8 @@ person would, using a computer-use agent built on
 * **No inbound ports.** FlowDesk connects out to the FlowDesk server over a WebSocket and reconnects by itself.
 * **Any agent that speaks A2A.** Agents send FlowDesk tasks at the server's `/flowdesk/a2a` with a per-computer key.
   The repository ships a ready-made Langflow flow ([`integrations/langflow`](integrations/langflow/flowdesk-flow.json))
-  whose agent has FlowDesk as a tool.
+  whose agent has FlowDesk as a tool, and FlowDesk components for RobilityFlow and Langflow (Desktop Task, Web Search,
+  Web Routine) with sample flows ([`integrations/robilityflow`](docs/ROBILITYFLOW-COMPONENTS.md)).
 * **Asks the person, never guesses.** Before FlowDesk saves anything, or when it needs a value, its question comes
   back to the chat with a picture of its screen, and the person's answer goes back to FlowDesk.
 * **One simple admin page.** The FlowDesk server serves `/flowdesk/`, where you add a computer and get its pairing key
