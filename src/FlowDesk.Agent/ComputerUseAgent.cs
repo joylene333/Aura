@@ -338,7 +338,7 @@ public sealed class ComputerUseAgent(
                 TimeSpan toolTime;
                 try
                 {
-                    response = await RunModelAsync(agent, history, (kind, message) => Report(kind, message), ct);
+                    response = await RunModelAsync(agent, history, (kind, message) => Report(kind, message), ct, $"step {step}");
                 }
                 finally
                 {
@@ -507,6 +507,12 @@ public sealed class ComputerUseAgent(
             // The task works from screenshots: a model that cannot see cannot do it, so say that instead of the provider's words.
             _logger.LogWarning(ex, "The model {Model} does not accept images", request.Llm.Model);
             return Result(TaskOutcome.Failed, ModelErrors.NoImagesMessage(request.Llm.Model));
+        }
+        catch (Exception ex) when (ModelGateway.Problem(ex, request.Llm) is { } gatewayProblem)
+        {
+            // The caller's gateway for this run refused or is not there: the run ends, with no other model to fall back to.
+            _logger.LogWarning(ex, "The model gateway ended task {TaskId}", request.TaskId);
+            return Result(TaskOutcome.Failed, gatewayProblem);
         }
         catch (Exception ex)
         {
@@ -693,8 +699,9 @@ public sealed class ComputerUseAgent(
 
     /// <summary>Asks the model, retrying when the provider has a temporary problem (rate limit, overload, network).</summary>
     private async Task<AgentResponse> RunModelAsync(AIAgent agent, IEnumerable<ChatMessage> messages,
-        Action<ProgressKind, string> report, CancellationToken ct)
+        Action<ProgressKind, string> report, CancellationToken ct, string label)
     {
+        using var labelled = ModelCallLabel.Use(label); // what the call is for, for a model gateway
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -741,7 +748,7 @@ public sealed class ComputerUseAgent(
             });
             var message = new ChatMessage(ChatRole.User,
                 $"Task\n{request.Instructions.Trim()}\n\nData (JSON)\n{DescribeData(request.Data) ?? "(none)"}");
-            var response = await RunModelAsync(checker, [message], (_, _) => { }, ct);
+            var response = await RunModelAsync(checker, [message], (_, _) => { }, ct, "data check");
             var answer = response.Text.Trim();
             var question = answer.StartsWith("QUESTION", StringComparison.OrdinalIgnoreCase) && answer.IndexOf(':') is var colon and >= 0
                 ? ComputerTools.Abbreviate(answer[(colon + 1)..].Trim(), 400)
@@ -842,7 +849,7 @@ public sealed class ComputerUseAgent(
                 $"The agent reports: {summary}"));
             var message = new ChatMessage(ChatRole.User, contents);
 
-            var response = await RunModelAsync(checker, [message], report, ct);
+            var response = await RunModelAsync(checker, [message], report, ct, "final check");
             countUsage(response.Usage);
             var answer = response.Text.Trim();
             var confirmed = !answer.StartsWith("NOT CONFIRMED", StringComparison.OrdinalIgnoreCase) &&
@@ -990,7 +997,7 @@ public sealed class ComputerUseAgent(
                 ChatOptions = new ChatOptions { Instructions = VisionInstructions, MaxOutputTokens = llm.MaxOutputTokens ?? 1_000 },
             });
             var response = await RunModelAsync(looker, [new ChatMessage(ChatRole.User, [new TextContent(question), new DataContent(png, "image/png")])],
-                (_, _) => { }, token);
+                (_, _) => { }, token, "vision look");
             _logger.LogInformation("The vision model answered in {Seconds:0.0}s ({InputTokens} input, {OutputTokens} output tokens)",
                 timer.Elapsed.TotalSeconds, response.Usage?.InputTokenCount, response.Usage?.OutputTokenCount);
             return response.Text;

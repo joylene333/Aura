@@ -114,6 +114,16 @@ public sealed class LlmSettings
     /// </summary>
     public string? WebPages { get; init; }
 
+    /// <summary>
+    /// True when the endpoint is the model gateway of the application that sent the run (an OpenAI-compatible server),
+    /// and the key a token for this one run. FlowDesk then says what each call is for, in the X-FlowDesk-Agent and
+    /// X-FlowDesk-Step headers, and the gateway's refusals end the run with a plain message.
+    /// </summary>
+    public bool? ModelGateway { get; init; }
+
+    /// <summary>What the run is, for the gateway (desktopTask, webSearch or webRoutine).</summary>
+    public string? AgentKind { get; init; }
+
     /// <summary>Hides the key when the object is logged.</summary>
     public override string ToString() => $"{Provider}:{Model}";
 }

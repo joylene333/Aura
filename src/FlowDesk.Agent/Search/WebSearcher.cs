@@ -252,7 +252,16 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
         progress?.Invoke($"Read {sources.Count(s => s.Read)} of {top.Count} page(s). " +
                          (request.Llm is null ? "Listing the results (no model is set)." : "Writing the answer with the model…"));
         phase.Restart();
-        var written = request.Llm is { } llm ? await WriteAnswerAsync(llm, query, sources, passages, cancellationToken) : null;
+        string? written;
+        try
+        {
+            written = request.Llm is { } llm ? await WriteAnswerAsync(llm, query, sources, passages, cancellationToken) : null;
+        }
+        catch (ModelGatewayException refused)
+        {
+            // The caller's gateway for this search refused or is not there: say so, rather than answer without the model.
+            return Finish(request, WebSearchOutcome.Failed, refused.Message, sources, used.Name, timer);
+        }
         var answer = written ?? Listing(query, sources);
         var timing = new WebSearchTiming { Browser = browserTime, Searching = searchingTime, Reading = readingTime, Writing = phase.Elapsed };
         _log.LogInformation("Web search time: browser {Browser:0.0}s, searching {Searching:0.0}s, reading {Reading:0.0}s, writing {Writing:0.0}s",
@@ -450,6 +459,7 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
                     Name = "FlowDeskSearch",
                     ChatOptions = new ChatOptions { Instructions = AnswerInstructions, MaxOutputTokens = 1_000 },
                 });
+                using var labelled = ModelCallLabel.Use("answer"); // what the call is for, for a model gateway
                 var response = await writer.RunAsync([new ChatMessage(ChatRole.User, text.ToString())], session: null, options: null, cancellationToken);
                 var answer = response.Text.Trim();
                 _log.LogInformation("The model wrote the search answer in {Seconds:0.0}s", timer.Elapsed.TotalSeconds);
@@ -458,6 +468,11 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
             catch (Exception ex) when (attempt == 1 && TransientErrors.IsTransient(ex, cancellationToken))
             {
                 await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+            }
+            catch (Exception ex) when (ModelGateway.Problem(ex, llm) is { } gatewayProblem)
+            {
+                _log.LogWarning(ex, "The model gateway refused the search answer");
+                throw new ModelGatewayException(gatewayProblem, ex);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {

@@ -47,6 +47,7 @@ from .a2a import A2A_PATH, CARD_PATHS, _api_key, _ContextBuilder
 from .broker import get_broker
 from .config import env, get_config
 from .desktop_task import model_problem
+from .gateway import WEB_SEARCH, GatewayRefused, hide_tokens_in_logs, model_for
 from .settings import current_llm_settings
 
 logger = logging.getLogger("flowdesk_server")
@@ -132,7 +133,7 @@ def agent_card(url: str):
             name="Search the web",
             description="Answers a question from the web's top results, citing the pages it read.",
             tags=["search", "web", "research"],
-            examples=["What is the latest stable version of Python?", "Population of Chennai in the last census"],
+            examples=["What is the latest stable version of Python?", "Opening hours of the city library this weekend"],
         )],
     )
 
@@ -164,6 +165,12 @@ class SearchRequestHandler(RequestHandler):
         broker = get_broker()
         device_id = context.state["flowdesk_device_id"]
         message = params.message
+        try:  # first, so that nothing below sees the token
+            gateway_llm = model_for(message, WEB_SEARCH, get_config())
+        except GatewayRefused as refused:
+            gateway_llm, refusal = None, str(refused)
+        else:
+            refusal = ""
         data: dict = {}
         for part in get_data_parts(message.parts):
             if isinstance(part, dict):
@@ -183,6 +190,9 @@ class SearchRequestHandler(RequestHandler):
         def failed(text: str) -> "pb.Message":
             return _answer(message, text, {"query": query, "outcome": p.SEARCH_FAILED, "answer": text, "sources": []})
 
+        if refusal:
+            return failed(refusal)
+
         from .server import get_device_store
 
         status = (await broker.list_statuses()).get(device_id)
@@ -197,8 +207,9 @@ class SearchRequestHandler(RequestHandler):
 
         search_id = uuid.uuid4().hex
         request = {"searchId": search_id, "query": query}
-        llm = current_llm_settings(get_config())
-        if model_problem(llm) is None:
+        if gateway_llm is not None:
+            request["llm"] = gateway_llm  # the caller's model for this search, and no other
+        elif model_problem(llm := current_llm_settings(get_config())) is None:
             request["llm"] = llm  # without one, FlowDesk lists what it found instead of writing an answer
         if pages is not None:
             request["maxPages"] = int(pages)
@@ -278,6 +289,7 @@ _dispatcher = None
 def _get_dispatcher():
     global _dispatcher
     if _dispatcher is None:
+        hide_tokens_in_logs()
         _dispatcher = JsonRpcDispatcher(request_handler=SearchRequestHandler(), context_builder=_ContextBuilder(),
                                         enable_v0_3_compat=True)
     return _dispatcher
