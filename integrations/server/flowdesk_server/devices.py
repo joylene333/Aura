@@ -5,15 +5,14 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import json
 import os
 import re
 import secrets
-import tempfile
-import threading
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from pathlib import Path
+
+from . import database
+from .database import Table
 
 TOKEN_PREFIX = "flowdesk_dt_"  # nosec B105: the public prefix of every pairing token, not a secret
 A2A_KEY_PREFIX = "flowdesk_a2a_"
@@ -114,146 +113,115 @@ def pairing_key(server_url: str, token: str) -> str:
     return f"{PAIRING_PREFIX}{encoded}.{token}"
 
 
-class DeviceStore:
-    """A small JSON file of devices, re-read when it changes on disk (so the CLI and the server can
-    share it). Writes are atomic."""
+class DeviceStore(Table):
+    """The paired computers, in the database's `computers` table. `where` may also be the path of an earlier version's
+    devices.json: the SQLite database beside it is used."""
 
-    def __init__(self, path: str | os.PathLike):
-        self._path = Path(path)
-        self._lock = threading.Lock()
-        self._mtime: float | None = None
-        self._devices: list[Device] = []
+    sql = database.computers
 
-    @property
-    def path(self) -> Path:
-        return self._path
+    def __init__(self, where: database.Database | str | os.PathLike):
+        super().__init__(where if isinstance(where, database.Database) else database.Database.beside(where))
 
-    def _load(self) -> None:
-        try:
-            mtime = self._path.stat().st_mtime
-        except FileNotFoundError:
-            self._devices, self._mtime = [], None
-            return
-        if mtime == self._mtime:
-            return
-        data = json.loads(self._path.read_text(encoding="utf-8") or "[]")
-        self._devices = [Device(**d) for d in data]
-        self._mtime = mtime
+    @classmethod
+    def to_row(cls, db: database.Database, d: Device) -> dict:
+        row = asdict(d)
+        # None says that the computer's own settings from before were not taken over yet.
+        row["settings"] = None if d.settings is None else db.vault.encrypt(d.settings, f"computers.settings:{d.id}")
+        row["app_names"] = db.vault.encrypt(d.app_names, f"computers.app_names:{d.id}") if d.app_names else None
+        return row
 
-    def _save(self) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=self._path.parent, prefix=".devices-")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump([asdict(d) for d in self._devices], f, indent=2)
-        os.replace(tmp, self._path)
-        self._mtime = self._path.stat().st_mtime
+    @classmethod
+    def from_row(cls, db: database.Database, row) -> Device:
+        values = {k: row[k] for k in Device.__dataclass_fields__}
+        for name, empty in (("settings", None), ("app_names", {})):
+            values[name] = empty if row[name] is None else db.vault.decrypt(row[name], f"computers.{name}:{row['id']}")
+        return Device(**values)
 
-    def pair(self, name: str, owner: str | None = None, download_folder: str = "") -> tuple[Device, str]:
-        """Adds a device and returns it with its token. The token is shown once and never stored."""
+    def pair(self, name: str, owner: str | None = None, download_folder: str = "", by: str = "") -> tuple[Device, str]:
+        """Adds a device and returns it with its token. The token is shown once and never stored. `by`: who did it,
+        for the audit log (here and below)."""
         name = name.strip()
         if not name:
             raise ValueError("A device name is required.")
         token = TOKEN_PREFIX + secrets.token_urlsafe(32).replace(".", "_")
-        with self._lock:
-            self._load()
-            device = Device(
-                id=secrets.token_hex(8),
-                name=name,
-                owner=(owner or None),
-                token_hash=hash_token(token),
-                created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                download_folder=download_folder,
-            )
-            self._devices.append(device)
-            self._save()
+        device = Device(
+            id=secrets.token_hex(8),
+            name=name,
+            owner=(owner or None),
+            token_hash=hash_token(token),
+            created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            download_folder=download_folder,
+        )
+        with self.change() as change:
+            change.items.append(device)
+            change.audit("computer.paired", by, device)
         return device, token
 
     def find_by_token(self, token: str | None) -> Device | None:
-        if not token:
-            return None
-        wanted = hash_token(token)
-        with self._lock:
-            self._load()
-            for device in self._devices:
-                if hmac.compare_digest(device.token_hash, wanted):
-                    return device
-        return None
+        """The computer with this pairing token. (For one not known yet it asks the database: call it, and
+        find_by_a2a_key, beside the main loop.)"""
+        return self._find("token_hash", token) if token else None
+
+    def find_by_a2a_key(self, key: str | None) -> Device | None:
+        return self._find("a2a_key_hash", key) if key and key.startswith(A2A_KEY_PREFIX) else None
+
+    def _find(self, column: str, secret: str) -> Device | None:
+        wanted = hash_token(secret)
+
+        def found() -> Device | None:
+            return next((d for d in self.items if getattr(d, column) and hmac.compare_digest(getattr(d, column), wanted)), None)
+
+        device = found()
+        if device is None:
+            self.missed()
+            device = found()
+        return device
 
     def get(self, device_id: str) -> Device | None:
-        with self._lock:
-            self._load()
-            return next((d for d in self._devices if d.id == device_id), None)
+        return next((d for d in self.items if d.id == device_id), None)
 
     def list(self, owner: str | None = None) -> list[Device]:
-        with self._lock:
-            self._load()
-            return [d for d in self._devices if owner is None or d.owner == owner]
+        return [d for d in self.items if owner is None or d.owner == owner]
 
-    def set_app_names(self, device_id: str, names: dict[str, str]) -> Device | None:
-        with self._lock:
-            self._load()
-            device = next((d for d in self._devices if d.id == device_id), None)
-            if device is None:
-                return None
-            device.app_names = dict(names)
-            self._save()
-            return device
+    def set_app_names(self, device_id: str, names: dict[str, str], by: str = "") -> Device | None:
+        return self.update(device_id, by=by, app_names=dict(names))
 
-    def update(self, device_id: str, **changes) -> Device | None:
+    def update(self, device_id: str, by: str = "", **changes) -> Device | None:
         """Changes fields of a computer (its settings, its download folder) and saves."""
-        with self._lock:
-            self._load()
-            device = next((d for d in self._devices if d.id == device_id), None)
-            if device is None:
-                return None
-            for key, value in changes.items():
+        with self.change() as change:
+            device = next((d for d in change.items if d.id == device_id), None)
+            for key, value in changes.items() if device is not None else ():
                 if not hasattr(device, key):
                     raise AttributeError(key)
                 setattr(device, key, value)
-            self._save()
-            return device
+            if device is not None:
+                change.audit("computer.settings-changed", by, device, ", ".join(sorted(changes)))
+        return self.get(device_id)
 
-    def create_a2a_key(self, device_id: str) -> tuple[Device, str] | None:
+    def create_a2a_key(self, device_id: str, by: str = "") -> tuple[Device, str] | None:
         """Gives the computer a new A2A key, replacing any earlier one, and returns it. The key is shown once and
         never stored."""
         key = A2A_KEY_PREFIX + secrets.token_urlsafe(32)
-        with self._lock:
-            self._load()
-            device = next((d for d in self._devices if d.id == device_id), None)
-            if device is None:
-                return None
-            device.a2a_key_hash = hash_token(key)
-            device.a2a_key_created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-            self._save()
-            return device, key
+        with self.change() as change:
+            device = next((d for d in change.items if d.id == device_id), None)
+            if device is not None:
+                change.audit("a2a-key.made", by, device, "replaces an earlier key" if device.a2a_key_hash else "")
+                device.a2a_key_hash = hash_token(key)
+                device.a2a_key_created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        return (device, key) if device is not None else None
 
-    def revoke_a2a_key(self, device_id: str) -> bool:
-        with self._lock:
-            self._load()
-            device = next((d for d in self._devices if d.id == device_id), None)
-            if device is None or not device.a2a_key_hash:
-                return False
-            device.a2a_key_hash, device.a2a_key_created_at = "", ""
-            self._save()
-            return True
+    def revoke_a2a_key(self, device_id: str, by: str = "") -> bool:
+        with self.change() as change:
+            device = next((d for d in change.items if d.id == device_id and d.a2a_key_hash), None)
+            if device is not None:
+                device.a2a_key_hash, device.a2a_key_created_at = "", ""
+                change.audit("a2a-key.removed", by, device)
+        return device is not None
 
-    def find_by_a2a_key(self, key: str | None) -> Device | None:
-        if not key or not key.startswith(A2A_KEY_PREFIX):
-            return None
-        wanted = hash_token(key)
-        with self._lock:
-            self._load()
-            for device in self._devices:
-                if device.a2a_key_hash and hmac.compare_digest(device.a2a_key_hash, wanted):
-                    return device
-        return None
-
-    def revoke(self, device_id: str) -> bool:
-        with self._lock:
-            self._load()
-            before = len(self._devices)
-            self._devices = [d for d in self._devices if d.id != device_id]
-            if len(self._devices) == before:
-                return False
-            self._save()
-            return True
+    def revoke(self, device_id: str, by: str = "") -> bool:
+        with self.change() as change:
+            device = next((d for d in change.items if d.id == device_id), None)
+            if device is not None:
+                change.items.remove(device)
+                change.audit("computer.removed", by, device)
+        return device is not None

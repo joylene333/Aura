@@ -24,7 +24,7 @@ def test_names_are_saved_per_computer_and_survive_a_restart(store, tmp_path):
 
     listed = client.get("/flowdesk/devices", headers=ADMIN).json()
     assert listed[0]["appNames"] == {"ERP": "LegacyERP Client 7", "Accounts": "Tally Prime"}
-    assert DeviceStore(tmp_path / "devices.json").get(device.id).app_names == {"ERP": "LegacyERP Client 7", "Accounts": "Tally Prime"}
+    assert DeviceStore(store.database).get(device.id).app_names == {"ERP": "LegacyERP Client 7", "Accounts": "Tally Prime"}
 
 
 def test_names_need_the_admin_token_and_a_known_computer(store):

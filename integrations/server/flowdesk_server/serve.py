@@ -40,14 +40,23 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=args.log_level.upper(), format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
     import uvicorn
 
-    from .server import app
+    from .database import DatabaseError
+    from .routines import get_routine_store
+    from .server import app, get_device_store, get_note_store, get_settings_defaults
 
     config = get_config()
+    try:
+        database = get_device_store().database
+        get_settings_defaults(), get_note_store(), get_routine_store()  # read now, so nothing waits for them later
+    except DatabaseError as error:
+        print(f"FlowDesk server did not start. {error}", file=sys.stderr)
+        return 1
     shown = "localhost" if host in ("127.0.0.1", "0.0.0.0", "::") else host  # nosec B104: only the address shown
     print(f"FlowDesk server on http://{shown}:{port}\n"
           f"  Admin page:  http://{shown}:{port}/flowdesk/\n"
           f"  A2A agent:   http://{shown}:{port}/flowdesk/a2a\n"
-          f"  Pairing keys point FlowDesk at {config.socket_url()}"
+          f"  Pairing keys point FlowDesk at {config.socket_url()}\n"
+          f"  Data is kept in {'' if database.on_sqlite else 'the '}{database}"
           + ("" if config.admin_token else "\n  FLOWDESK_ADMIN_TOKEN is not set: the admin page is off (use flowdesk-devices)."),
           flush=True)
     uvicorn.run(app, host=host, port=port, log_level=args.log_level, ws_ping_interval=20, ws_ping_timeout=20)

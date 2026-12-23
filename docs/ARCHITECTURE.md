@@ -592,7 +592,7 @@ of the settings it got.
   the `managedSettings` feature) and whenever someone saves on the admin page. Names for applications are not in
   it: they go with each task, as before.
 * **Defaults and a computer's own.** The admin page's settings for all computers are the defaults
-  (`computer-settings.json` beside the paired computers). A computer has its own values section by section; it
+  (the `default_settings` table). A computer has its own values section by section; it
   follows the defaults in the rest. The download folder is set per computer, where computers are added.
 * **Checked again on the computer.** FlowDesk leaves command shells and system tools out of the allowed
   applications, and refuses a download folder that is not a folder of the user's own (system, program and
@@ -817,8 +817,8 @@ model and the server keeps the steps; after that, the same request runs them.
   may change. Words are compared one by one, without case or the punctuation around them; a value is a few words on
   one line. The closest match wins (the same values first), then the one used last. The server sends the routine with
   the values the request says (`routine`, `inputs`), and FlowDesk replays it. A request seen for the first time is
-  learned: the model does it, the files are downloaded in that run, and the steps come back. The learned routines are
-  shared by all the paired computers.
+  learned: the model does it, the files are downloaded in that run, and the steps come back. A learned routine is
+  used for its owner's computers only (the owner of the computer it was learned on); see [DATABASE.md](DATABASE.md).
 * **The same job in other words.** A request not known by its words is sent with `candidates`: up to 5 routines
   learned on the same website (the host of the request's first web address, `www.` aside; `same_site_candidates`),
   the closest in words first. FlowDesk asks its model once (`MatchInstructions`) which one, if any, does the same job,

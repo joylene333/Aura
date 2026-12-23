@@ -6,6 +6,7 @@ import pytest
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from conftest import everything_stored
 from flowdesk_server import protocol as p
 from flowdesk_server.config import get_config
 from flowdesk_server.devices import pairing_key
@@ -25,8 +26,7 @@ def test_pairing_key_matches_the_dotnet_format():
 
 def test_store_keeps_only_hashes(store, tmp_path):
     device, token = store.pair("Front desk")
-    raw = (tmp_path / "devices.json").read_text()
-    assert token not in raw
+    assert token not in everything_stored(store.database)
     assert store.find_by_token(token).id == device.id
     assert store.find_by_token("flowdesk_dt_wrong") is None
     assert store.revoke(device.id)
@@ -34,7 +34,7 @@ def test_store_keeps_only_hashes(store, tmp_path):
 
 
 def test_cli_pairs_and_prints_a_websocket_key(tmp_path, capsys):
-    path = str(tmp_path / "cli.json")
+    path = str(tmp_path / "cli" / "devices.json")
     assert cli(["--store", path, "pair", "Laptop", "--server", "https://agents.example.com"]) == 0
     key = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("flowdesk1."))
     encoded = key.split(".")[1]

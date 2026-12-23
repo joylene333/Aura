@@ -8,13 +8,11 @@ set per computer, where computers are added (see `validate_download_folder`)."""
 from __future__ import annotations
 
 import copy
-import json
-import os
 import re
-import tempfile
-import threading
-from pathlib import Path
+from dataclasses import dataclass
 
+from . import database
+from .database import Table
 from .devices import Device, validate_app_names
 
 # What a computer does when nobody has set anything: FlowDesk's own defaults.
@@ -225,44 +223,40 @@ def validate_download_folder(value) -> tuple[str | None, str | None]:
 # ---- the defaults ------------------------------------------------------------------------------------------------
 
 
-class SettingsDefaults:
-    """The settings for all computers, in a small JSON file beside the paired computers, re-read when it changes."""
+def stored_defaults(values: dict) -> dict:
+    """The defaults as kept, or FlowDesk's own when what was kept cannot be used."""
+    clean, error = validate({k: v for k, v in values.items() if k in BUILT_IN}, partial=False)
+    return copy.deepcopy(BUILT_IN) if error or clean is None else clean
 
-    def __init__(self, path: str | os.PathLike):
-        self._path = Path(path)
-        self._lock = threading.Lock()
-        self._mtime: float | None = None
-        self._values: dict = copy.deepcopy(BUILT_IN)
+
+@dataclass
+class SavedDefaults:
+    values: dict
+    id: str = "all"
+
+
+class SettingsDefaults(Table):
+    """The settings for all computers, in the database's `default_settings` table."""
+
+    sql = database.default_settings
+
+    @classmethod
+    def to_row(cls, db: database.Database, item: SavedDefaults) -> dict:
+        return {"id": item.id, "content": db.vault.encrypt(item.values, f"default_settings.content:{item.id}")}
+
+    @classmethod
+    def from_row(cls, db: database.Database, row) -> SavedDefaults:
+        return SavedDefaults(stored_defaults(db.vault.decrypt(row["content"], f"default_settings.content:{row['id']}")), row["id"])
 
     def get(self) -> dict:
-        with self._lock:
-            self._load()
-            return copy.deepcopy(self._values)
+        items = self.items
+        return copy.deepcopy(items[0].values if items else BUILT_IN)
 
-    def set(self, values: dict) -> dict:
-        with self._lock:
-            merged = copy.deepcopy(BUILT_IN)
-            merged.update(values)
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(dir=self._path.parent, prefix=".computer-settings-")
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(merged, f, indent=2)
-            os.replace(tmp, self._path)
-            self._mtime = self._path.stat().st_mtime
-            self._values = merged
-            return copy.deepcopy(merged)
-
-    def _load(self) -> None:
-        try:
-            mtime = self._path.stat().st_mtime
-        except FileNotFoundError:
-            self._values, self._mtime = copy.deepcopy(BUILT_IN), None
-            return
-        if mtime == self._mtime:
-            return
-        stored = json.loads(self._path.read_text(encoding="utf-8") or "{}")
-        values = copy.deepcopy(BUILT_IN)
-        clean, error = validate({k: v for k, v in stored.items() if k in BUILT_IN}, partial=False) if isinstance(stored, dict) else (None, "bad")
-        if clean is not None and not error:
-            values = clean
-        self._values, self._mtime = values, mtime
+    def set(self, values: dict, by: str = "") -> dict:
+        merged = copy.deepcopy(BUILT_IN)
+        merged.update(values)
+        before = self.get()
+        with self.change() as change:
+            change.items[:] = [SavedDefaults(merged)]
+            change.audit("default-settings.changed", by, detail=", ".join(sorted(k for k in merged if merged[k] != before.get(k))))
+        return copy.deepcopy(merged)
