@@ -343,7 +343,7 @@ class Database:
             self.forget_old_audit(connection)
         if moved is not None:
             counts = ", ".join(f"{len(rows)} {name.replace('_', ' ')}" for name, rows in moved.rows.items())
-            logger.info("Moved FlowDesk's data from %s to the %s: %s", moved.source, self, counts)
+            logger.info("Moved FlowDesk's data from %s to %s: %s", moved.source, self, counts)
         if folder is not None:
             moving.put_aside(self, folder)
 
@@ -390,7 +390,8 @@ class Database:
                         if row[column] is not None:
                             place = f"{table.name}.{column}:{row['id']}"
                             values[column] = self.vault.encrypt(self.vault.decrypt(row[column], place), place)
-                    connection.execute(table.update().where(table.c.id == row["id"]).values(**values))
+                    if values:  # a computer without settings of its own has nothing to encrypt
+                        connection.execute(table.update().where(table.c.id == row["id"]).values(**values))
             logger.info("Stored text is now encrypted with the new FLOWDESK_DATA_KEY; the earlier key can be removed")
         self.set_info(connection, "key_check", self.vault.encrypt(_CHECK_TEXT, "key_check"))
 
