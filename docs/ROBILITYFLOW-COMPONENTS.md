@@ -22,6 +22,8 @@ component's logs as it happens, and stopping the flow stops the work on the comp
 | The agent's own settings | They change with the agent: Application and Most Steps for Desktop Task, Folder for Web Routine, and so on |
 | Model | The model FlowDesk works with: **Same as the Agent**, or **Choose a model** to pick one here. It takes effect with RobilityFlow's [model gateway](ROBILITYFLOW-GATEWAY.md). Until that is set up, FlowDesk uses the model of its own server |
 | Time Limit (advanced) | Minutes to wait. 0 uses the agent's own limit. When it runs out, the work is stopped on the computer |
+| Show Progress in Chat (advanced) | While FlowDesk works, the Playground shows its latest steps. On by default |
+| Show Screenshots in Chat (advanced) | Also shows the computer's latest screen while a desktop task runs. Off by default: everyone who follows the chat sees what is on that screen |
 | FlowDesk Server (advanced) | Leave it empty: the address comes from `FLOWDESK_SERVER_URL` in RobilityFlow's `.env` |
 
 Every agent has the same five outputs: **Result** (message), **Files** (table: name, status, url, bytes, title, error),
@@ -33,6 +35,17 @@ once. The FlowDesk server must be a version with the list of agents (`/flowdesk/
 tool of its own: `flowdesk_desktop_task`, `flowdesk_web_search`, `flowdesk_web_routine`. Press the button beside
 **Actions** to switch tools on or off, reword them, or ask for approval before one runs. The Agent fills in the request
 and, when the person asks for them, the agent's own settings.
+
+**Live progress in the Playground.** While a run works, one FlowDesk message in the chat shows its latest steps and is
+updated about once a second. It goes away when the run ends, and the answer stays.
+
+- It is not saved with the chat, so the Agent does not read it later as part of the conversation.
+- After **Stop** the work ends on the computer, but the Playground no longer listens, so the message stays until you open the
+  chat again.
+- Screenshots come from the FlowDesk server at its `FLOWDESK_PUBLIC_URL`, by a link that expires. If RobilityFlow is opened
+  with `https`, that address must be `https` too, or the browser blocks the picture.
+- Programs that call the flow through `/api/v1/run` do not get the steps. Those that use the newer workflow API get
+  everything the Playground gets: turn **Show Progress in Chat** off for them.
 
 **When FlowDesk gains an agent.** The list is read again each time the flow is opened in the editor. The new agent's tool
 arrives switched **off**: tick it under **Actions** to let the Agent use it. Your other choices stay.
@@ -134,7 +147,7 @@ questions; copy them into your own agents.
 
 | | What happens |
 |---|---|
-| Steps | Each step FlowDesk reports appears in the component's logs as it happens, and in the **Steps** table at the end |
+| Steps | Each step FlowDesk reports appears in the component's logs as it happens, with the FlowDesk component also in the Playground, and in the **Steps** table at the end |
 | A question or an approval | FlowDesk asks before it saves or submits, and when a value is missing. The question is the component's **Result**. Show it to the person and run the component again with their answer as the Task: `yes`, the value, or `stop`. The answer goes to the waiting task |
 | A new task while one runs | A computer does one task at a time. While FlowDesk works on a task, a new one does not start: the Result says so at once. While FlowDesk waits for an answer, the next Task is taken as that answer, and the Result says so. To replace the task FlowDesk is on, start the new one with `new task:`. FlowDesk then asks whether to stop the earlier task: reply `yes` or `no` |
 | Stop | Stopping the flow stops the task or the web routine on the computer |
