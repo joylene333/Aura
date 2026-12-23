@@ -1,0 +1,430 @@
+"""RobilityFlow's model gateway (integrations/robilityflow/backend/flowdesk_gateway.py) with the FlowDesk component, this
+server, a simulated computer that calls the gateway as FlowDesk does, and a stand-in for the model's provider. They check
+that the token arrives, that the right model is asked for, and that the provider's key never reaches FlowDesk."""
+
+import asyncio
+import importlib.util
+import json
+import re
+import socket
+import sys
+import threading
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+pytest.importorskip("langflow")
+pytest.importorskip("aiosqlite")
+import uvicorn  # noqa: E402
+from cryptography.fernet import Fernet  # noqa: E402
+from fastapi import FastAPI, Request  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
+from langchain_core.callbacks import BaseCallbackHandler  # noqa: E402
+from langchain_openai import ChatOpenAI  # noqa: E402
+from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
+from sqlmodel.ext.asyncio.session import AsyncSession  # noqa: E402
+
+from flowdesk_server import protocol as p  # noqa: E402
+from test_flowdesk_component import new_template, of, refresh  # noqa: E402
+from test_robilityflow_components import SlowFlowDesk, paired, server  # noqa: E402, F401
+from fakes import FakeFlowDesk  # noqa: E402
+
+FILE = Path(__file__).parents[2] / "robilityflow" / "backend" / "flowdesk_gateway.py"
+PROVIDER_KEY = "provider-" + "key-kept-in-robilityflow"
+USER = "11111111-1111-1111-1111-111111111111"
+MODEL = {"name": "test-model", "provider": "Test Provider", "metadata": {}}
+PICTURE = "data:image/png;base64," + "QUJD" * 20
+CLICK = {"type": "function", "function": {"name": "click", "description": "Clicks", "parameters": {
+    "type": "object", "properties": {"x": {"type": "integer"}}}}}
+
+
+@asynccontextmanager
+async def serving(app):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    running = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=running.run, daemon=True)
+    thread.start()
+    while not running.started:
+        await asyncio.sleep(0.02)
+    try:
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        running.should_exit = True
+        await asyncio.to_thread(thread.join, 5)
+
+
+class Provider:
+    """An OpenAI-compatible provider: notes each call and answers with `answer`, after `delay` seconds."""
+
+    def __init__(self):
+        self.calls: list[dict] = []
+        self.keys: list[str] = []
+        self.message = {"role": "assistant", "content": None, "tool_calls": [
+            {"id": "call_1", "type": "function", "function": {"name": "click", "arguments": '{"x": 5}'}}]}
+        self.status, self.delay = 200, 0.0
+        self.error: dict = {}
+        self.app = FastAPI()
+        self.app.post("/v1/chat/completions")(self.answer)
+
+    async def answer(self, request: Request):
+        self.keys.append(request.headers.get("authorization", ""))
+        self.calls.append(await request.json())
+        await asyncio.sleep(self.delay)
+        if self.status != 200:
+            return JSONResponse({"error": self.error}, self.status)
+        return {"id": "c", "object": "chat.completion", "created": 1, "model": "test-model",
+                "choices": [{"index": 0, "message": self.message, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 120, "completion_tokens": 8, "total_tokens": 128}}
+
+
+@pytest.fixture
+async def provider():
+    provider = Provider()
+    async with serving(provider.app) as url:
+        provider.url = url + "/v1"
+        yield provider
+
+
+@pytest.fixture
+async def gateway(provider, tmp_path, monkeypatch):
+    """The gateway file as RobilityFlow loads it, on a database of its own."""
+    import langflow.api.v1
+
+    spec = importlib.util.spec_from_file_location("langflow.api.v1.flowdesk_gateway", FILE)
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(langflow.api.v1, "flowdesk_gateway", module, raising=False)
+
+    @asynccontextmanager
+    async def session_scope():
+        engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/robilityflow.db", connect_args={"timeout": 10})
+        async with AsyncSession(engine) as session:
+            yield session
+            await session.commit()
+        await engine.dispose()
+
+    module.opened = []
+
+    def get_llm(**asked):
+        module.opened.append(asked)
+        if asked["model"][0]["provider"] != "Test Provider":
+            raise ValueError("Test key is required when using that provider.")
+        return ChatOpenAI(model=asked["model"][0]["name"], api_key=asked.get("api_key") or PROVIDER_KEY,
+                          base_url=provider.url, max_tokens=asked.get("max_tokens"), max_retries=0)
+
+    box = Fernet(Fernet.generate_key())
+    monkeypatch.setattr(module, "session_scope", session_scope)
+    monkeypatch.setattr(module, "get_llm", get_llm)
+    monkeypatch.setattr(module, "encrypt_api_key", lambda text: box.encrypt(text.encode()).decode())
+    monkeypatch.setattr(module, "decrypt_api_key", lambda text: box.decrypt(text.encode()).decode())
+    monkeypatch.setattr(module, "REFUSED_SECONDS", 0.0)
+    module.stored = lambda: (tmp_path / "robilityflow.db").read_bytes()
+    app = FastAPI()
+    app.include_router(module.router, prefix="/api/v1")
+    async with serving(app) as url:
+        module.address = f"{url}/api/v1/flowdesk/gateway/v1"
+        monkeypatch.setenv("FLOWDESK_MODEL_GATEWAY_URL", module.address)
+        yield module
+
+
+async def rows(gateway, table: str) -> list[dict]:
+    async with gateway.session_scope() as session:
+        found = await (await session.connection()).execute(gateway.sa.select(getattr(gateway, table)))
+    return [dict(r) for r in found.mappings().all()]
+
+
+async def ask(gateway, token: str, address: str = "", **body) -> httpx.Response:
+    """A model call as FlowDesk on a computer sends it."""
+    message = {"role": "user", "content": [{"type": "text", "text": "The screen now."},
+                                           {"type": "image_url", "image_url": {"url": PICTURE}}]}
+    body = {"model": "test-model", "messages": [{"role": "system", "content": "You use a computer."}, message],
+            "tools": [CLICK], "tool_choice": "auto", "parallel_tool_calls": False, "max_completion_tokens": 900, **body}
+    async with httpx.AsyncClient(timeout=20) as client:
+        return await client.post((address or gateway.address) + "/chat/completions", json=body, headers={
+            "Authorization": f"Bearer {token}", "X-FlowDesk-Agent": "desktopTask", "X-FlowDesk-Step": "step 1"})
+
+
+async def opened(gateway, **extra) -> str:
+    return (await gateway.open_run(user_id=USER, flow_id="f1", minutes=30, **{"model": MODEL, **extra}))[0]
+
+
+class ThinkingFlowDesk(FakeFlowDesk):
+    """A computer whose steps are decided by the model it was given, as FlowDesk's are."""
+
+    async def _next(self) -> None:
+        llm = self.task["llm"]
+        self.answers = [*getattr(self, "answers", []), await ask(None, llm["apiKey"], llm["endpoint"], model=llm["model"])]
+        await super()._next()
+
+
+class Seen(BaseCallbackHandler):
+    """A tracer: what each model call of the flow's trace holds."""
+
+    def __init__(self):
+        self.calls: dict = {}
+
+    def on_chat_model_start(self, serialized, messages, *, run_id, **kwargs):
+        self.calls[run_id] = {"name": serialized["name"], "prompt": messages[0][0].content,
+                              "model": kwargs["invocation_params"]["model"]}
+
+    def on_llm_end(self, response, *, run_id, **kwargs):
+        message = response.generations[0][0].message
+        self.calls[run_id].update(reply=message.content, tokens=message.usage_metadata["total_tokens"])
+
+    def on_llm_error(self, error, *, run_id, **kwargs):
+        self.calls[run_id]["error"] = str(error)
+
+
+def in_flow(c, template: dict | None = None, *more: dict, edge: str = "tools"):
+    """Puts the component in a flow, with its output going into a block for each of the templates."""
+    blocks = {f"Agent-{i}": t for i, t in enumerate([template, *more]) if t is not None}
+    edges = [SimpleNamespace(source_id="FlowDesk-1", target_id=name, target_param=edge) for name in blocks]
+    c._id, c._user_id = "FlowDesk-1", USER
+    c._vertex = SimpleNamespace(id="FlowDesk-1", graph=SimpleNamespace(
+        edges=edges, flow_id="f1", get_vertex=lambda name: SimpleNamespace(data={"node": {"template": blocks[name]}})))
+    c.seen = Seen()
+    c.get_langchain_callbacks = lambda: [c.seen]
+    return c
+
+
+AGENT = {"model": {"value": [MODEL]}, "api_key": {"value": "", "load_from_db": False}}
+
+
+async def component(store, broker, server, agent=AGENT, cls=ThinkingFlowDesk, request="Enter a customer", **kwargs):
+    key, flowdesk = await paired(store, broker, cls=cls, **kwargs)
+    template = await refresh(new_template(), server, key)
+    return in_flow(of(template, request=request), agent), flowdesk, template
+
+
+# ---- a run, end to end ----------------------------------------------------------------------------
+
+
+async def test_flowdesk_works_on_the_agents_model_and_never_gets_its_key(store, broker, server, gateway, provider, caplog):
+    c, flowdesk, _ = await component(store, broker, server)
+    [desktop, *_] = await c._get_tools()
+    text = await asyncio.wait_for(desktop.ainvoke({"request": "Enter a customer"}), 30)
+    assert "Saved customer Ada Lovelace." in text
+
+    llm = flowdesk.task["llm"]
+    assert llm["endpoint"] == gateway.address and llm["model"] == "test-model" and llm["apiKey"].startswith("fdm_")
+    [answer] = flowdesk.answers
+    [choice] = answer.json()["choices"]
+    assert choice["message"]["tool_calls"][0]["function"] == {"name": "click", "arguments": '{"x": 5}'}
+    assert choice["finish_reason"] == "tool_calls" and answer.json()["usage"]["total_tokens"] == 128
+
+    [call] = provider.calls  # the same question, with the real key
+    assert provider.keys == [f"Bearer {PROVIDER_KEY}"]
+    assert call["messages"][1]["content"][1]["image_url"]["url"] == PICTURE and call["parallel_tool_calls"] is False
+    assert call["tools"][0]["function"]["name"] == "click" and call["model"] == "test-model"
+    assert (call.get("max_completion_tokens") or call.get("max_tokens")) == 900
+    assert PROVIDER_KEY not in json.dumps(flowdesk.received) + answer.text + caplog.text + text
+
+    # The trace has the call without the picture or the text; the token is over, and nothing is left of the run.
+    [seen] = c.seen.calls.values()
+    assert re.fullmatch(r"\[text not recorded\]\n\[took \d\.\d s\]", seen.pop("reply"))
+    assert seen == {"name": "FlowDesk desktop task, step 1", "model": "test-model", "tokens": 128,
+                    "prompt": "[text not recorded]\n[images left out: 1]"}
+    assert await rows(gateway, "_runs") == [] == await rows(gateway, "_calls")
+    assert (await ask(gateway, llm["apiKey"])).status_code == 401
+    assert llm["apiKey"].encode() not in gateway.stored()
+
+
+async def test_a_task_that_waits_for_an_answer_keeps_its_model(store, broker, server, gateway, provider):
+    c, flowdesk, template = await component(store, broker, server, questions=[(p.KIND_QUESTION, "Which number?")])
+    assert "Which number?" in (await asyncio.wait_for(c.flowdesk_result(), 30)).text
+    [waiting] = await rows(gateway, "_runs")
+    assert waiting["task_id"] and waiting["expires_at"] > time.time() + (30 + 30) * 60
+
+    answer = in_flow(of(template, request="Number 42"), AGENT)
+    assert "Saved customer" in (await asyncio.wait_for(answer.flowdesk_result(), 30)).text
+    assert [a.status_code for a in flowdesk.answers] == [200, 200]  # still with the first run's token
+    assert len(c.seen.calls) == 1 and len(answer.seen.calls) == 1  # each run's trace has its own calls
+    assert await rows(gateway, "_runs") == []
+
+
+async def test_a_message_to_a_working_task_does_not_end_its_token(store, broker, server, gateway):
+    c, flowdesk, template = await component(store, broker, server, cls=SlowFlowDesk)
+    first = asyncio.create_task(c.flowdesk_result())
+    while not flowdesk.task:
+        await asyncio.sleep(0.05)
+    again = in_flow(of(template, request="How is it going?"), AGENT)
+    await asyncio.wait_for(again.flowdesk_result(), 30)
+    assert again.status == "working"
+    [run] = await rows(gateway, "_runs")
+    assert run["token_hash"] == gateway._hash(flowdesk.task["llm"]["apiKey"])
+    first.cancel()  # Stop in the flow
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    for _ in range(100):
+        if not (left := await rows(gateway, "_runs")):
+            break
+        await asyncio.sleep(0.05)
+    assert left == [] and flowdesk.finished
+
+
+async def test_the_text_is_in_the_trace_only_when_asked_for_and_pictures_never(store, broker, server, gateway, provider, monkeypatch):
+    monkeypatch.setenv("FLOWDESK_TRACE_TEXT", "true")
+    c, _, _ = await component(store, broker, server)
+    await asyncio.wait_for(c.flowdesk_result(), 30)
+    [seen] = c.seen.calls.values()
+    assert seen["prompt"].startswith("system: You use a computer.\nuser: The screen now. [image omitted]")
+    assert seen["reply"].startswith('click({"x": 5})\n[took ') and "base64" not in json.dumps(seen)
+    assert b"The screen now" not in gateway.stored()
+
+
+# ---- which model ------------------------------------------------------------------------------------
+
+
+async def test_the_agents_own_key_and_the_older_agent_block(store, broker, server, gateway, provider, monkeypatch):
+    own = {**AGENT, "api_key": {"value": "TEAM_KEY", "load_from_db": True}, "project_id": {"value": "p1"}}
+    asked = []
+
+    async def variable(**names):
+        asked.append((str(names["user_id"]), names["name"]))
+        return "the-teams-" + "key"
+
+    monkeypatch.setattr(gateway, "get_variable_service", lambda: SimpleNamespace(get_variable=variable))
+    c, flowdesk, template = await component(store, broker, server, agent=own)
+    await asyncio.wait_for(c.flowdesk_result(), 30)
+    assert set(asked) == {(USER, "TEAM_KEY")} and provider.keys == ["Bearer the-teams-key"]
+    assert gateway.opened[-1]["watsonx_project_id"] == "p1" and gateway.opened[-1]["user_id"] == USER
+
+    older = {"agent_llm": {"value": "Test Provider"}, "model_name": {"value": "test-model"}}
+    c = in_flow(of(template, request="Again"), older)
+    assert "Saved customer" in (await asyncio.wait_for(c.flowdesk_result(), 30)).text
+
+
+async def test_a_model_picked_on_the_component_is_used_instead_of_the_agents(store, broker, server, gateway, provider):
+    c, flowdesk, template = await component(store, broker, server)
+    for field in ("model_source", "model"):
+        assert template[field]["show"] is (field == "model_source")
+    template["model_source"]["value"] = "Choose a model"
+    template["model"].update(show=True, value=[{**MODEL, "name": "other-model"}])
+    c = in_flow(of(template, request="Enter a customer"), AGENT)
+    await asyncio.wait_for(c.flowdesk_result(), 30)
+    assert flowdesk.task["llm"]["model"] == provider.calls[0]["model"] == "other-model"
+
+
+async def test_without_a_model_the_run_does_not_start_and_says_so(store, broker, server, gateway):
+    c, flowdesk, template = await component(store, broker, server, agent=None)
+
+    async def said(*agents, **extra) -> str:
+        with pytest.raises(ValueError) as refused:
+            await in_flow(of(template, request="Enter a customer", **extra), *agents).flowdesk_result()
+        return str(refused.value)
+
+    assert "Choose a model. No Agent is connected" in await said()
+    assert "comes from a connected model block" in await said({"model": {"value": "connect_other_models"}})
+    assert "use different models" in await said(AGENT, {"model": {"value": [{**MODEL, "name": "other"}]}})
+    assert "pick one in FlowDesk's Model" in await said(AGENT, model_source="Choose a model", model=None)
+    other = {"model": {"value": [{**MODEL, "provider": "Unset Provider"}]}}
+    assert "Unset Provider / test-model cannot be used: Test key is required" in await said(other)
+    [desktop, *_] = await in_flow(of(template))._get_tools()
+    assert "Choose a model" in await desktop.ainvoke({"request": "Enter a customer"})
+    assert flowdesk.task is None
+
+
+async def test_without_the_gateway_flowdesk_uses_its_own_model_as_before(store, broker, server, gateway, monkeypatch):
+    monkeypatch.delenv("FLOWDESK_MODEL_GATEWAY_URL")
+    c, flowdesk, template = await component(store, broker, server, cls=FakeFlowDesk)
+    assert "Saved customer" in (await asyncio.wait_for(c.flowdesk_result(), 30)).text
+    assert not flowdesk.task["llm"].get("modelGateway") and gateway.opened == []
+    with pytest.raises(ValueError, match="needs the model gateway"):
+        await in_flow(of(template, request="x", model_source="Choose a model", model=[MODEL])).flowdesk_result()
+
+    # The setting without the file: said, never passed over.
+    import langflow.api.v1
+
+    monkeypatch.setenv("FLOWDESK_MODEL_GATEWAY_URL", gateway.address)
+    monkeypatch.setitem(sys.modules, "langflow.api.v1.flowdesk_gateway", None)
+    monkeypatch.delattr(langflow.api.v1, "flowdesk_gateway")
+    with pytest.raises(ValueError, match="this server has no model gateway"):
+        await in_flow(of(template, request="x"), AGENT).flowdesk_result()
+
+
+# ---- what the gateway refuses -------------------------------------------------------------------------
+
+
+async def test_only_a_live_token_for_its_own_model_is_served(gateway, provider, monkeypatch):
+    token = await opened(gateway)
+    assert (await ask(gateway, token)).status_code == 200
+    for wrong in ("x", "fdm_short", "fdm_" + "a" * 43, PROVIDER_KEY):
+        refused = await ask(gateway, wrong)
+        assert refused.status_code == 401 and "has ended" in refused.json()["error"]["message"]
+    assert (await ask(gateway, token, model="another-model")).status_code == 400
+    assert (await ask(gateway, token, stream=True)).status_code == 400
+    assert (await ask(gateway, token, messages="hello")).status_code == 400
+    assert (await ask(gateway, token, messages=[{"role": "nobody", "content": "x"}])).status_code == 400
+    monkeypatch.setattr(gateway, "MAX_BODY", 100)
+    assert (await ask(gateway, token)).status_code == 413
+    assert len(provider.calls) == 1
+
+    now = time.time
+    monkeypatch.setattr(gateway, "time", SimpleNamespace(time=lambda: now() + 36 * 60))  # 30 minutes, and 5 more
+    assert (await ask(gateway, token)).status_code == 401
+    await opened(gateway)
+    assert len(await rows(gateway, "_runs")) == 1  # a token that was never cancelled goes when the next one is made
+
+
+async def test_a_run_has_a_limit_of_calls(gateway, provider, monkeypatch):
+    monkeypatch.setenv("FLOWDESK_MODEL_MAX_CALLS", "2")
+    token = await opened(gateway)
+    assert [(await ask(gateway, token)).status_code for _ in range(3)] == [200, 200, 403]
+    assert len(provider.calls) == 2
+
+
+async def test_the_providers_failures_are_told_without_its_key(gateway, provider):
+    token = await opened(gateway)
+    provider.status, provider.error = 429, {"message": f"Slow down, {PROVIDER_KEY}"}
+    limited = await ask(gateway, token)
+    assert limited.status_code == 429 and limited.json()["error"]["message"] == "Slow down, [hidden]"
+    provider.status, provider.error = 401, {"message": f"Bad key {PROVIDER_KEY}"}
+    refused = await ask(gateway, token)  # not a 401: that would read as the end of FlowDesk's own token
+    assert refused.status_code == 400 and "Test Provider refused the key" in refused.text and PROVIDER_KEY not in refused.text
+    provider.status, provider.error = 400, {"message": "This model does not accept images."}
+    assert "does not accept images" in (await ask(gateway, token)).json()["error"]["message"]
+
+
+async def test_text_and_arguments_that_are_not_json_pass_through(gateway, provider):
+    token = await opened(gateway)
+    provider.message = {"role": "assistant", "content": "It is done."}
+    [choice] = (await ask(gateway, token)).json()["choices"]
+    assert choice["message"] == {"role": "assistant", "content": "It is done."} and choice["finish_reason"] == "stop"
+    provider.message = {"role": "assistant", "content": None, "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "click", "arguments": '{"x": '}}]}
+    [choice] = (await ask(gateway, token)).json()["choices"]
+    assert choice["message"]["tool_calls"][0]["function"] == {"name": "click", "arguments": '{"x": '}
+
+
+async def test_the_turns_of_a_task_reach_the_model_as_flowdesk_sends_them(gateway, provider):
+    """From its second step on, FlowDesk sends back the model's own turns: tool calls alone, with no content field."""
+    called = {"id": "c1", "type": "function", "function": {"name": "click", "arguments": '{"x": 5}'}}
+    answer = await ask(gateway, await opened(gateway), messages=[
+        {"role": "system", "content": "You use a computer."}, {"role": "user", "content": "Go on."},
+        {"role": "assistant", "tool_calls": [called]}, {"role": "tool", "tool_call_id": "c1", "content": "Clicked."},
+        {"role": "user", "content": [{"type": "image_url", "image_url": {"url": PICTURE}}]}])
+    assert answer.status_code == 200, answer.text
+    sent = provider.calls[0]["messages"]
+    assert [m["role"] for m in sent] == ["system", "user", "assistant", "tool", "user"]
+    assert sent[2]["tool_calls"] == [called] and not sent[2]["content"] and sent[3]["tool_call_id"] == "c1"
+
+
+async def test_a_stopped_call_ends_the_models_work(gateway, provider):
+    token = await opened(gateway)
+    provider.delay = 8.0
+    call = asyncio.create_task(ask(gateway, token))
+    while not provider.calls:
+        await asyncio.sleep(0.05)
+    call.cancel()
+    before = time.monotonic()
+    while not (await rows(gateway, "_calls"))[0]["error"]:
+        await asyncio.sleep(0.1)
+        assert time.monotonic() - before < 5
+    assert (await rows(gateway, "_calls"))[0]["error"] == "Stopped."

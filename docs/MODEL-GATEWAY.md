@@ -5,8 +5,9 @@ application's own model for that run instead of the one in the FlowDesk server's
 the A2A message. FlowDesk then calls the model through the application's **model gateway**, with that token, and
 labels each call so that the gateway can record it under the caller's trace.
 
-This page covers FlowDesk's side, which is built. The gateway is the application's side: an OpenAI-compatible endpoint
-that checks the token, calls the real model with the real key, and records the calls. This page is its contract.
+This page covers FlowDesk's side. The gateway is the application's side: an OpenAI-compatible endpoint that checks the
+token, calls the real model with the real key, and records the calls. This page is its contract. For RobilityFlow the
+gateway is ready to add: see [ROBILITYFLOW-GATEWAY.md](ROBILITYFLOW-GATEWAY.md).
 
 ```
 Calling agent (in the application)        FlowDesk server                         FlowDesk on the computer

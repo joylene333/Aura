@@ -5,6 +5,7 @@ package is installed (pip install lfx)."""
 
 import asyncio
 import importlib.util
+import re
 import socket
 import sys
 import threading
@@ -85,7 +86,7 @@ def test_each_file_stands_alone_with_the_same_a2a_client():
     assert len(blocks) == 1, "Keep the FlowDesk A2A client the same in every component file"
     for name in names:
         code = (FOLDER / name).read_text(encoding="utf-8")
-        assert "from ." not in code and "import flowdesk" not in code  # Langflow keeps a component's code alone
+        assert not re.search(r"^\s*(from \.|(from|import) flowdesk)", code, re.M)  # Langflow keeps a component's code alone
 
 
 @pytest.mark.parametrize("kind", FILES)
