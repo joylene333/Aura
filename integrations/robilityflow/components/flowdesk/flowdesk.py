@@ -1,0 +1,638 @@
+"""FlowDesk: one component for every agent of a FlowDesk server. It reads the list of agents, their settings and their
+time limits from the server (GET /flowdesk/agents), so an agent FlowDesk gains later needs no change here.
+
+- As a step in a flow: choose the Agent, and connect the Request and the Result.
+- As a tool of an Agent (Tool Mode): each FlowDesk agent is a tool of its own. One that FlowDesk gains later arrives
+  switched off, so that an Agent never gains an ability nobody chose.
+
+The last list is kept in the flow, so a flow opens and runs while the list cannot be read. The computer's A2A key
+chooses the computer; stopping the flow stops the work there.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import uuid
+
+import httpx
+from langchain_core.tools import StructuredTool
+from pydantic import Field, create_model
+
+from lfx.custom.custom_component.component import Component
+from lfx.io import BoolInput, DropdownInput, IntInput, MessageTextInput, MultilineInput, Output, SecretStrInput, StrInput
+from lfx.schema.dataframe import DataFrame
+from lfx.schema.message import Message
+
+# --- FlowDesk A2A client: the same in each FlowDesk component (a component's file must stand alone) ---------------
+
+A2A_PATHS = {"desktop": "/flowdesk/a2a", "search": "/flowdesk/a2a/search", "routines": "/flowdesk/a2a/routines"}
+FINAL_STATES = {"completed", "canceled", "failed", "rejected", "input-required", "auth-required"}
+CONNECT_SECONDS = 15.0
+
+
+class FlowDeskError(ValueError):
+    """A problem the person can fix, in words for them."""
+
+
+def flowdesk_address(server: str, agent: str) -> str:
+    """The address of one of the FlowDesk server's agents. The server's own address is enough; a pasted agent or agent
+    card address (…/flowdesk/a2a/…) works too."""
+    server = (server or "").strip()
+    if not server:
+        raise FlowDeskError("Set FlowDesk Server to the FlowDesk server's address, for example http://localhost:2033.")
+    try:
+        url = httpx.URL(server)
+    except (httpx.InvalidURL, TypeError, ValueError):
+        url = None
+    if url is None or url.scheme not in ("http", "https") or not url.host:
+        raise FlowDeskError("FlowDesk Server must be a web address starting with http:// or https://, for example "
+                            "http://localhost:2033.")
+    if url.userinfo:
+        raise FlowDeskError("Put the computer's A2A key in the A2A Key box, not in the FlowDesk Server address.")
+    path = url.path
+    cut = path.find("/flowdesk/")
+    base = path[:cut] if cut >= 0 else path.removesuffix("/flowdesk").rstrip("/")
+    port = f":{url.port}" if url.port else ""
+    host = f"[{url.host}]" if ":" in url.host else url.host
+    return f"{url.scheme}://{host}{port}{base}{A2A_PATHS[agent]}"
+
+
+def a2a_request(method: str, text: str, data: dict | None = None, metadata: dict | None = None,
+                params: dict | None = None) -> dict:
+    """A JSON-RPC call in A2A 0.3 form: a message (text, and a data part when there is data), or other params."""
+    if params is None:
+        parts: list[dict] = [{"kind": "text", "text": text}]
+        if data:
+            parts.append({"kind": "data", "data": data})
+        message = {"kind": "message", "messageId": uuid.uuid4().hex, "role": "user", "parts": parts}
+        if metadata:
+            message["metadata"] = metadata
+        params = {"message": message}
+    return {"jsonrpc": "2.0", "id": uuid.uuid4().hex, "method": method, "params": params}
+
+
+def http_client(seconds: float) -> httpx.AsyncClient:
+    """The HTTP client for one call: no redirects (the key goes to the address given, and nowhere else)."""
+    return httpx.AsyncClient(timeout=httpx.Timeout(seconds, connect=CONNECT_SECONDS), follow_redirects=False)
+
+
+def key_headers(key: str) -> dict:
+    key = (key or "").strip()
+    if not key:
+        raise FlowDeskError("Set A2A Key to the computer's A2A key from the FlowDesk admin page (best kept in a global "
+                            "variable).")
+    return {"x-api-key": key, "Content-Type": "application/json"}
+
+
+def _refused(response: httpx.Response, url: str) -> FlowDeskError:
+    if response.status_code == 401:
+        return FlowDeskError("The FlowDesk server did not accept the A2A key. Copy the computer's A2A key from the "
+                             "FlowDesk admin page into the A2A Key box (each computer has its own).")
+    if response.status_code == 404:
+        return FlowDeskError(f"There is no FlowDesk agent at {url}. Check FlowDesk Server: it is the FlowDesk server's "
+                             "address, for example http://localhost:2033.")
+    return FlowDeskError(f"The FlowDesk server answered HTTP {response.status_code}.")
+
+
+def _unreachable(url: str, error: Exception) -> FlowDeskError:
+    if isinstance(error, httpx.TimeoutException):
+        return FlowDeskError(f"The FlowDesk server at {url} did not answer in time.")
+    return FlowDeskError(f"The FlowDesk server at {url} cannot be reached. Check FlowDesk Server, and that the server "
+                         "is running.")
+
+
+def _result_of(payload, url: str) -> dict:
+    if not isinstance(payload, dict):
+        raise FlowDeskError(f"The answer from {url} is not from a FlowDesk server.")
+    if isinstance(payload.get("error"), dict):
+        raise FlowDeskError(f"FlowDesk: {payload['error'].get('message') or 'the request was refused.'}")
+    result = payload.get("result")
+    if not isinstance(result, dict):
+        raise FlowDeskError(f"The answer from {url} is not from a FlowDesk server.")
+    return result
+
+
+async def a2a_call(client: httpx.AsyncClient, url: str, key: str, body: dict) -> dict:
+    """One JSON-RPC call; its result, or FlowDeskError."""
+    try:
+        response = await client.post(url, headers=key_headers(key), json=body)
+    except httpx.HTTPError as error:
+        raise _unreachable(url, error) from error
+    if response.status_code != 200:
+        raise _refused(response, url)
+    try:
+        payload = response.json()
+    except ValueError as error:
+        raise FlowDeskError(f"The answer from {url} is not from a FlowDesk server.") from error
+    return _result_of(payload, url)
+
+
+async def a2a_stream(client: httpx.AsyncClient, url: str, key: str, body: dict):
+    """A streaming JSON-RPC call (server-sent events): yields each event's result."""
+    headers = key_headers(key) | {"Accept": "text/event-stream"}
+    try:
+        async with client.stream("POST", url, headers=headers, json=body) as response:
+            if response.status_code != 200:
+                await response.aread()
+                raise _refused(response, url)
+            data: list[str] = []
+            async for line in response.aiter_lines():
+                if line.startswith("data:"):
+                    data.append(line[5:].strip())
+                elif not line.strip() and data:
+                    try:
+                        payload = json.loads("\n".join(data))
+                    except ValueError as error:
+                        raise FlowDeskError(f"The answer from {url} is not from a FlowDesk server.") from error
+                    data = []
+                    yield _result_of(payload, url)
+            if data:
+                try:
+                    yield _result_of(json.loads("\n".join(data)), url)
+                except ValueError as error:
+                    raise FlowDeskError(f"The answer from {url} is not from a FlowDesk server.") from error
+    except httpx.HTTPError as error:
+        raise _unreachable(url, error) from error
+
+
+def event_parts(result: dict) -> tuple[str, list[dict]]:
+    """An event's state (or its kind, for a message or an artifact) and its parts."""
+    kind = result.get("kind")
+    if kind in ("task", "status-update"):
+        status = result.get("status") or {}
+        return str(status.get("state") or ""), list((status.get("message") or {}).get("parts") or [])
+    if kind == "artifact-update":
+        return "artifact", list((result.get("artifact") or {}).get("parts") or [])
+    return "message", list(result.get("parts") or [])
+
+
+def text_of(parts: list[dict]) -> str:
+    return "\n".join(str(p.get("text")) for p in parts if p.get("kind") == "text" and p.get("text")).strip()
+
+
+def data_of(parts: list[dict]) -> dict:
+    found: dict = {}
+    for part in parts:
+        if part.get("kind") == "data" and isinstance(part.get("data"), dict):
+            found.update(part["data"])
+    return found
+
+
+async def cancel_task(url: str, key: str, task_id: str) -> None:
+    """Asks the FlowDesk server to stop a task (the flow was stopped, or ran out of time); best effort."""
+    try:
+        async with http_client(20.0) as client:
+            await a2a_call(client, url, key, a2a_request("tasks/cancel", "", params={"id": task_id}))
+    except (FlowDeskError, httpx.HTTPError):
+        pass
+
+
+# --- end of the FlowDesk A2A client ----------------------------------------------------------------------------------
+
+
+LIST_PATH = "/flowdesk/agents"
+LIST_VERSION = 1
+LIST_SECONDS = 10.0
+MAX_AGENTS = 50
+MAX_SETTINGS = 30
+MINUTE = 60.0
+"""Seconds in a minute of Time Limit."""
+
+AGENT_ID = re.compile(r"[a-z][a-z0-9_]{0,39}")
+SETTING_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,39}")
+AGENT_PATH = re.compile(r"/flowdesk/a2a(?:/[A-Za-z0-9_-]{1,60}){0,3}")
+"""An agent is on the FlowDesk server itself: the list can never send a key to another address."""
+
+FILE_COLUMNS = ("name", "status", "url", "bytes", "title", "error")
+LINK_COLUMNS = ("title", "url")
+STEP_COLUMNS = ("step", "text")
+STATUS_OF_STATE = {"completed": "succeeded", "canceled": "cancelled", "input-required": "needs-input"}
+DO_NOT_REPEAT = "Do not send the same request again: tell the person what happened, and let them decide."
+
+
+# ---- the list of agents ----
+
+
+def read_settings(raw) -> list[dict]:
+    """An agent's settings this component can show; any other kind is left out."""
+    settings = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict) or not SETTING_NAME.fullmatch(str(item.get("name") or "")) or item["name"] == "request":
+            continue
+        kind = item.get("type")
+        setting = {"name": item["name"], "label": str(item.get("label") or item["name"])[:80], "type": kind,
+                   "required": item.get("required") is True, "help": str(item.get("help") or "")[:500]}
+        if kind == "choice":
+            setting["options"] = [str(o)[:200] for o in item.get("options") or []][:200]
+            if not setting["options"]:
+                continue
+        elif kind == "number":
+            for limit in ("minimum", "maximum"):
+                if isinstance(item.get(limit), int) and not isinstance(item[limit], bool):
+                    setting[limit] = item[limit]
+        elif kind not in ("text", "longText", "boolean"):
+            continue
+        settings.append(setting)
+    return settings[:MAX_SETTINGS]
+
+
+def read_agents(payload) -> list[dict]:
+    """The agents of a list, checked: what is not a FlowDesk agent on the same server is left out."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("agents"), list):
+        raise FlowDeskError("The answer is not a FlowDesk server's list of agents. Check FlowDesk Server.")
+    if payload.get("version") != LIST_VERSION:
+        raise FlowDeskError("The FlowDesk server is newer than this component. Update the FlowDesk component.")
+    agents, ids, names = [], set(), set()
+    for item in payload["agents"][:MAX_AGENTS]:
+        if not isinstance(item, dict):
+            continue
+        agent, path = str(item.get("id") or ""), str(item.get("path") or "")
+        name = " ".join(str(item.get("name") or "").split())[:80]
+        if not AGENT_ID.fullmatch(agent) or not AGENT_PATH.fullmatch(path) or not name or agent in ids or name in names:
+            continue
+        minutes = item.get("timeLimitMinutes")
+        ids.add(agent)
+        names.add(name)
+        agents.append({"id": agent, "name": name, "description": str(item.get("description") or "")[:3000], "path": path,
+                       "minutes": minutes if isinstance(minutes, int) and not isinstance(minutes, bool) and minutes > 0 else 30,
+                       "settings": read_settings(item.get("settings"))})
+    if not agents:
+        raise FlowDeskError("The FlowDesk server listed no agents.")
+    return agents
+
+
+def saved_agents(text) -> list[dict]:
+    """The list kept in the flow ([] when there is none). It is checked again: a flow can come from anywhere."""
+    try:
+        agents = json.loads(text) if isinstance(text, str) and text else []
+        return read_agents({"version": LIST_VERSION, "agents": [{**a, "timeLimitMinutes": a.get("minutes")} for a in agents]})
+    except (AttributeError, TypeError, ValueError):
+        return []
+
+
+async def fetch_agents(server: str, key: str) -> list[dict]:
+    url = flowdesk_address(server, "desktop").removesuffix(A2A_PATHS["desktop"]) + LIST_PATH
+    try:
+        async with http_client(LIST_SECONDS) as client:
+            response = await client.get(url, headers=key_headers(key))
+    except httpx.HTTPError as error:
+        raise _unreachable(url, error) from error
+    if response.status_code == 404:
+        raise FlowDeskError(f"There is no list of agents at {url}. Check FlowDesk Server, and update the FlowDesk server "
+                            "if it is an older one.")
+    if response.status_code != 200:
+        raise _refused(response, url)
+    try:
+        return read_agents(response.json())
+    except json.JSONDecodeError as error:
+        raise FlowDeskError(f"The answer from {url} is not from a FlowDesk server.") from error
+
+
+# ---- an agent's settings ----
+
+
+def field_name(agent: dict, setting: dict) -> str:
+    """The component's field for a setting: each agent has its own, so two agents' settings never mix."""
+    return f"{agent['id']}__{setting['name']}"
+
+
+def setting_field(agent: dict, setting: dict, show: bool, value=None) -> dict:
+    """The field for a setting, as Langflow keeps it in a flow."""
+    common = {"name": field_name(agent, setting), "display_name": setting["label"], "info": setting["help"], "show": show,
+              "required": setting["required"] and show}
+    kind = setting["type"]
+    if kind == "number" and setting.get("minimum", 0) > 0:
+        common["info"] = f"{setting['help']} 0 leaves it to FlowDesk.".strip()
+    if kind == "boolean":
+        field = BoolInput(**common, value=value is True)
+    elif kind == "number":
+        field = IntInput(**common, value=value if isinstance(value, int) else 0)
+    elif kind == "choice":
+        field = DropdownInput(**common, options=setting["options"], value=value if value in setting["options"] else "")
+    elif kind == "longText":
+        field = MultilineInput(**common, value=value or "")
+    else:
+        field = MessageTextInput(**common, value=value or "")
+    return field.to_dict()
+
+
+def setting_values(agent: dict, given: dict) -> dict:
+    """The settings to send: the ones filled in, checked. An empty one is left to FlowDesk."""
+    values = {}
+    for setting in agent["settings"]:
+        name, kind, value = setting["name"], setting["type"], given.get(setting["name"])
+        value = getattr(value, "text", value)
+        if kind == "boolean":
+            if value is not None:
+                values[name] = value is True or str(value).strip().lower() == "true"
+            continue
+        value = "" if value is None else str(value).strip()
+        if kind == "number" and value:
+            try:
+                number = int(float(value))
+            except ValueError as error:
+                raise FlowDeskError(f"{setting['label']} must be a whole number.") from error
+            low, high = setting.get("minimum"), setting.get("maximum")
+            if number == 0 and not (low is not None and low <= 0):
+                value = ""  # 0 is an empty number box
+            elif (low is not None and number < low) or (high is not None and number > high):
+                limits = f"from {low} to {high}" if low is not None and high is not None else f"at least {low}" if high is None else f"at most {high}"
+                raise FlowDeskError(f"{setting['label']} must be {limits}.")
+            else:
+                values[name] = number
+                continue
+        if not value:
+            if setting["required"]:
+                raise FlowDeskError(f"Fill in {setting['label']}.")
+            continue
+        if kind == "choice" and value not in setting["options"]:
+            raise FlowDeskError(f"{setting['label']} must be one of: {', '.join(setting['options'])}.")
+        values[name] = value
+    return values
+
+
+def tool_arguments(agent: dict):
+    """What the Agent fills in when it uses the tool: the request, and the agent's settings. The types are plain ones
+    with an empty default, which small models handle best."""
+    fields: dict = {"request": (str, Field(description="What to do, in plain words, with every value it needs. To answer a "
+                                                       "question FlowDesk asked, the person's answer."))}
+    for setting in agent["settings"]:
+        kind = {"boolean": (bool, False), "number": (int, 0)}.get(setting["type"], (str, ""))
+        words = setting["help"] or setting["label"]
+        if setting["type"] == "choice":
+            words += f" One of: {', '.join(setting['options'])}."
+        if not setting["required"]:
+            words += " Leave it out unless the person asked for it."
+        fields[setting["name"]] = (kind[0], Field(description=words) if setting["required"] else Field(default=kind[1], description=words))
+    return create_model(f"FlowDesk_{agent['id']}", **fields)
+
+
+class FlowDeskComponent(Component):
+    display_name = "FlowDesk"
+    description = (
+        "Works on a paired Windows, Mac or Linux computer with FlowDesk: tasks in its applications, web searches, web "
+        "work, and whatever agents your FlowDesk server has. As an Agent's tools, each FlowDesk agent is a tool."
+    )
+    documentation = "https://github.com/joylene333/Aura/blob/main/docs/ROBILITYFLOW-COMPONENTS.md"
+    icon = "monitor-check"
+    name = "FlowDesk"
+
+    inputs = [
+        SecretStrInput(
+            name="a2a_key",
+            display_name="Computer Key",
+            info="The A2A key of the computer that does the work, from the FlowDesk menu. Keep it in a global variable.",
+            required=True,
+            real_time_refresh=True,
+        ),
+        DropdownInput(
+            name="agent",
+            display_name="Agent",
+            info="Which FlowDesk agent does the work. The list comes from the FlowDesk server: refresh it to see new ones.",
+            options=[],
+            value="",
+            placeholder="Set Computer Key first",
+            real_time_refresh=True,
+            refresh_button=True,
+        ),
+        MultilineInput(
+            name="request",
+            display_name="Request",
+            info="What to do, in plain words. To answer a question FlowDesk asked, send the answer.",
+            tool_mode=True,
+            required=True,
+        ),
+        IntInput(
+            name="time_limit",
+            display_name="Time Limit (minutes)",
+            info="How long to wait. When it runs out, the work is stopped on the computer. 0 uses the agent's own limit.",
+            value=0,
+            advanced=True,
+        ),
+        MessageTextInput(
+            name="server_url",
+            display_name="FlowDesk Server",
+            info="The FlowDesk server's address, for example http://localhost:2033. Empty: FLOWDESK_SERVER_URL from this "
+               + "server's environment.",
+            value="",
+            advanced=True,
+            real_time_refresh=True,
+        ),
+        # The last list of agents read from the server, kept in the flow. It holds no key.
+        StrInput(name="agent_list", display_name="Agent List", value="", show=False, override_skip=True),
+    ]
+
+    outputs = [
+        Output(display_name="Result", name="result", method="flowdesk_result"),
+        Output(display_name="Files", name="files", method="flowdesk_files", tool_mode=False),
+        Output(display_name="Links", name="links", method="flowdesk_links", tool_mode=False),
+        Output(display_name="Steps", name="steps", method="flowdesk_steps", tool_mode=False),
+        Output(display_name="Status", name="status_text", method="flowdesk_status", tool_mode=False),
+    ]
+
+    # ---- the outputs ----
+
+    async def flowdesk_result(self) -> Message:
+        outcome = await self._outcome()
+        self.status = outcome["status"]
+        return Message(text=outcome["text"])
+
+    async def flowdesk_files(self) -> DataFrame:
+        return self._table((await self._outcome())["files"], FILE_COLUMNS)
+
+    async def flowdesk_links(self) -> DataFrame:
+        return self._table((await self._outcome())["links"], LINK_COLUMNS)
+
+    async def flowdesk_steps(self) -> DataFrame:
+        return self._table((await self._outcome())["steps"], STEP_COLUMNS)
+
+    async def flowdesk_status(self) -> Message:
+        return Message(text=(await self._outcome())["status"])
+
+    @staticmethod
+    def _table(rows: list, columns: tuple) -> DataFrame:
+        rows = [{c: row.get(c) for c in columns} for row in rows if isinstance(row, dict)]
+        return DataFrame(rows or [dict.fromkeys(columns)])
+
+    async def _outcome(self) -> dict:
+        """Runs the request once, for whichever outputs are used."""
+        if getattr(self, "_flowdesk_outcome", None) is None:
+            agents = await self._agents()
+            agent = next((a for a in agents if a["name"] == self.agent), None)
+            if agent is None:
+                raise FlowDeskError("Choose an Agent." if not self.agent else
+                                    f"The FlowDesk server no longer lists {self.agent}. Refresh the list and choose an Agent.")
+            attributes = getattr(self, "_attributes", {})
+            given = {s["name"]: attributes.get(field_name(agent, s)) for s in agent["settings"]}
+            self._flowdesk_outcome = await self._run(agent, self.request, given)
+        return self._flowdesk_outcome
+
+    # ---- the list ----
+
+    def _server(self) -> str:
+        return (getattr(self, "server_url", None) or "").strip() or os.getenv("FLOWDESK_SERVER_URL", "").strip()
+
+    async def _agents(self) -> list[dict]:
+        """The agents of the list kept in the flow, or (when there is none yet) of the server."""
+        if not getattr(self, "_flowdesk_agents", None):
+            self._flowdesk_agents = (saved_agents(getattr(self, "agent_list", ""))
+                                     or await fetch_agents(self._server(), self.a2a_key))
+        return self._flowdesk_agents
+
+    async def update_build_config(self, build_config: dict, field_value, field_name: str | None = None) -> dict:
+        """Reads the list when the key, the server or the agent changes (or Refresh is pressed), and shows the chosen
+        agent's settings. A list that cannot be read is said on the component; the last one stays."""
+        tool_mode = bool(field_value) if field_name == "tool_mode" else "tools_metadata" in build_config
+        before = saved_agents(build_config["agent_list"].get("value"))
+        agents, problem = before, ""
+        if field_name in ("a2a_key", "server_url", "agent") or not before:
+            if not (self.a2a_key or "").strip():
+                problem = "Set Computer Key first"
+            else:
+                try:
+                    agents = await fetch_agents(self._server(), self.a2a_key)
+                except FlowDeskError as error:
+                    problem = str(error)
+        self._flowdesk_agents = agents
+        self._show(build_config, before, agents, problem, tool_mode)
+        return build_config
+
+    def _show(self, build_config: dict, before: list[dict], agents: list[dict], problem: str, tool_mode: bool) -> None:
+        build_config["agent_list"]["value"] = json.dumps(agents, ensure_ascii=False) if agents else ""
+        box = build_config["agent"]
+        chosen = next((a["id"] for a in [*agents, *before] if a["name"] == box.get("value")), None)
+        agent = next((a for a in agents if a["id"] == chosen), None)  # still the same agent when its name was reworded
+        if agent:
+            box["value"] = agent["name"]
+        elif agents and not box.get("value"):
+            agent, box["value"] = agents[0], agents[0]["name"]
+        box["options"] = [a["name"] for a in agents]
+        box["placeholder"] = problem or "Choose an agent"
+        box["helper_text"] = problem or None
+        box["show"], box["required"] = not tool_mode, not tool_mode
+        # In Tool Mode there is no agent to choose; Langflow reads the list again each time the flow is opened.
+        build_config["a2a_key"]["helper_text"] = (problem or None) if tool_mode else None
+
+        wanted = {}
+        for a in agents:
+            for setting in a["settings"]:
+                name = field_name(a, setting)
+                show = not tool_mode and a is agent
+                wanted[name] = setting_field(a, setting, show, (build_config.get(name) or {}).get("value"))
+        for name in [n for n in build_config if "__" in n and AGENT_ID.fullmatch(n.split("__")[0])]:
+            if name not in wanted:
+                del build_config[name]
+        build_config.update(wanted)
+
+    # ---- as an Agent's tools ----
+
+    async def _get_tools(self) -> list:
+        return [self._tool(agent) for agent in await self._agents()]
+
+    def _tool(self, agent: dict) -> StructuredTool:
+        async def run(request: str, **settings) -> str:
+            try:
+                outcome = await self._run(agent, request, settings)
+            except FlowDeskError as error:
+                return f"FlowDesk could not do this: {error} {DO_NOT_REPEAT}"
+            return outcome["text"] + (f"\n\n{DO_NOT_REPEAT}" if outcome["status"] in ("failed", "cancelled") else "")
+
+        name = f"flowdesk_{agent['id']}"
+        return StructuredTool(
+            name=name,
+            description=agent["description"] or f"FlowDesk {agent['name']}",
+            coroutine=run,
+            args_schema=tool_arguments(agent),
+            tags=[name],
+            metadata={"display_name": f"FlowDesk {agent['name']}", "display_description": agent["description"]},
+        )
+
+    async def _build_tools_metadata_input(self):
+        """The tools as the component shows them. What was chosen for each stays when the list changes, and a tool that
+        was not there before arrives switched off."""
+        saved = getattr(self, "tools_metadata", None)
+        before = {t["tags"][0]: t for t in saved if isinstance(t, dict) and t.get("tags")} if isinstance(saved, list) else {}
+        built = await super()._build_tools_metadata_input()
+        for tool in built.value if before and isinstance(built.value, list) else []:
+            old = before.get(tool["tags"][0])
+            if old is None:
+                tool["status"] = False
+                continue
+            tool["status"] = old.get("status", True)
+            tool["approval_actions"] = old.get("approval_actions") or []
+            tool["name"] = old.get("name") or tool["name"]
+            if old.get("description") and old["description"] != old.get("display_description"):
+                tool["description"] = old["description"]  # reworded by the flow's owner
+        self.tools_metadata = built.value
+        return built
+
+    # ---- a run ----
+
+    async def _run(self, agent: dict, request: str, given: dict) -> dict:
+        """Sends the request to the agent and follows it to its end: {"status", "text", "files", "links", "steps"}."""
+        request = (request or "").strip()
+        if not request:
+            raise FlowDeskError("Say what FlowDesk should do in Request.")
+        url = flowdesk_address(self._server(), "desktop").removesuffix(A2A_PATHS["desktop"]) + agent["path"]
+        minutes = int(self.time_limit or 0) if int(self.time_limit or 0) > 0 else agent["minutes"]
+        body = a2a_request("message/stream", request, setting_values(agent, given))
+        progress: list[str] = []
+        notes: list[str] = []
+        found: dict = {"state": "", "text": "", "data": {}}
+        snapshot: dict | None = None
+        task_id = None
+
+        async def follow() -> None:
+            nonlocal task_id, snapshot
+            async with http_client(minutes * MINUTE) as client:
+                async for event in a2a_stream(client, url, self.a2a_key, body):
+                    task_id = (event.get("id") if event.get("kind") == "task" else event.get("taskId")) or task_id
+                    kind, parts = event_parts(event)
+                    words, data = text_of(parts), data_of(parts)
+                    if kind == "artifact":
+                        found.update(text=words, data=data)
+                    elif kind == "message":  # the whole answer in one message
+                        found.update(state="message", text=words, data=data)
+                        return
+                    elif data.get("note"):  # how the server took the message, such as an answer to a question
+                        notes.append(words)
+                        self.log(words, name="FlowDesk")
+                    elif event.get("kind") == "task" and kind == "input-required":
+                        # Where the task stood when this message came: the question it answers, not a new one.
+                        snapshot = {"state": kind, "text": words, "data": data}
+                    elif kind in FINAL_STATES:
+                        found.update(state=kind, text=found["text"] or words, data=found["data"] or data)
+                        return
+                    elif words and event.get("kind") == "status-update" and not words.startswith("Screenshot: "):
+                        progress.append(words)
+                        self.log(words, name=f"Step {len(progress)}")
+
+        def ended(status: str, text: str, data: dict | None = None) -> dict:
+            data = data or {}
+            steps = data.get("steps") or [{"step": i, "text": line} for i, line in enumerate(progress, 1)]
+            return {"status": status, "text": text, "files": data.get("files") or [], "links": data.get("links") or [],
+                    "steps": steps}
+
+        try:
+            await asyncio.wait_for(follow(), timeout=minutes * MINUTE)
+        except asyncio.TimeoutError:
+            if task_id:
+                await asyncio.shield(cancel_task(url, self.a2a_key, task_id))
+            return ended("failed", f"FlowDesk did not finish within {minutes} minutes, so the work was stopped.")
+        except asyncio.CancelledError:
+            if task_id:  # the flow was stopped: stop the work on the computer too
+                await asyncio.shield(cancel_task(url, self.a2a_key, task_id))
+            raise
+        if not found["state"] and snapshot is not None:  # where the task stands, and nothing after it
+            found = snapshot
+        if not found["state"]:
+            return ended("failed", "The FlowDesk server ended the run's stream early.")
+        data = found["data"]
+        status = str(data.get("status") or STATUS_OF_STATE.get(found["state"], "failed"))
+        text = "\n\n".join([*notes, found["text"] or str(data.get("text") or f"FlowDesk ended the run: {status}.")])
+        if data.get("taskPage"):
+            text += f"\n\nEvery step, live: {data['taskPage']}"
+        return ended(status, text, data)

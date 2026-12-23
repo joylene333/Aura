@@ -25,6 +25,7 @@ from lfx.custom.eval import eval_custom_component_code  # noqa: E402
 
 FOLDER = Path(__file__).resolve().parents[2] / "robilityflow" / "components" / "flowdesk"
 FILES = {"desktop": "flowdesk_desktop_task.py", "search": "flowdesk_web_search.py", "routine": "flowdesk_web_routine.py"}
+SINGLE = "flowdesk.py"  # the one component for every agent: see test_flowdesk_component.py
 
 
 def load(kind: str):
@@ -78,9 +79,11 @@ def test_each_file_stands_alone_with_the_same_a2a_client():
         code = (FOLDER / name).read_text(encoding="utf-8")
         return code[code.index("# --- FlowDesk A2A client"):code.index("# --- end of the FlowDesk A2A client")]
 
-    blocks = {client(name) for name in FILES.values()}
+    names = [*FILES.values(), SINGLE]
+    assert sorted(names) == sorted(f.name for f in FOLDER.glob("*.py"))
+    blocks = {client(name) for name in names}
     assert len(blocks) == 1, "Keep the FlowDesk A2A client the same in every component file"
-    for name in FILES.values():
+    for name in names:
         code = (FOLDER / name).read_text(encoding="utf-8")
         assert "from ." not in code and "import flowdesk" not in code  # Langflow keeps a component's code alone
 
