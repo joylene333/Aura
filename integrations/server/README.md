@@ -49,6 +49,24 @@ It prints the admin page (<http://localhost:2024/flowdesk/>) and the A2A agent U
 other computers connect), `--port` (default `2024`), `--env-file` (default `.env`) and `--log-level`. `FLOWDESK_HOST`
 and `FLOWDESK_PORT` do the same. Settings already in the environment win over the `.env` file.
 
+### One `.env` file with RobilityFlow
+
+When both programs run on the same machine, FlowDesk's settings can sit in RobilityFlow's `.env`, so the admin token is
+written once:
+
+```bash
+flowdesk-server --env-file /path/to/RobilityFlow/.env
+```
+
+- FlowDesk takes only names that start with `FLOWDESK_` from the file. RobilityFlow's passwords and keys stay unread.
+  (`AURA_`, the old name of `FLOWDESK_`, is read too.)
+- A model key goes in `FLOWDESK_LLM_API_KEY`. `OPENAI_API_KEY` and similar names are read only from the real
+  environment, not from the file.
+- `${OTHER_NAME}` is not filled in: write each value out.
+- `flowdesk-devices --env-file /path/to/RobilityFlow/.env list` uses the same settings.
+- Close the file to other accounts (`chmod 600 .env` on Linux and Mac), never commit it, and give dev and live their own.
+- Restart both programs after a change.
+
 `flowdesk-server` is a plain [Starlette](https://www.starlette.io) app run with uvicorn. To host it another way,
 serve `flowdesk_server.server:app`, or call `include_flowdesk_routes(app)` on your own Starlette app.
 

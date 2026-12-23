@@ -3,6 +3,7 @@
     flowdesk-server                       # http://127.0.0.1:2024, settings from .env and the environment
     flowdesk-server --host 0.0.0.0        # reachable from other computers on the network
     flowdesk-server --port 2025 --env-file prod.env
+    flowdesk-server --env-file /path/to/RobilityFlow/.env     # one file for both: only FLOWDESK_ names are read
 
 FlowDesk computers connect to /flowdesk/ws, the admin page is at /flowdesk/, and A2A clients (Langflow's A2A Agent
 component) send tasks to /flowdesk/a2a.
@@ -21,14 +22,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default=None, help="Address to listen on (FLOWDESK_HOST, default 127.0.0.1). "
                                                      "Use 0.0.0.0 to accept other computers.")
     parser.add_argument("--port", type=int, default=None, help="Port (FLOWDESK_PORT, default 2024).")
-    parser.add_argument("--env-file", default=".env", help="Settings file read before starting, if it exists (default .env).")
+    parser.add_argument("--env-file", default=".env", help="Settings file read before starting, if it exists (default .env). It may be "
+                                                          "another program's: only names that start with FLOWDESK_ are read.")
     parser.add_argument("--log-level", default="info", choices=["debug", "info", "warning", "error"])
     args = parser.parse_args(argv)
 
-    if args.env_file and os.path.isfile(args.env_file):
-        from dotenv import load_dotenv
+    from .config import get_config, load_env_file
 
-        load_dotenv(args.env_file, override=False)  # the real environment wins
+    for note in load_env_file(args.env_file):  # the real environment wins
+        print(f"Note: {note}", file=sys.stderr)
+    if args.env_file not in ("", ".env") and not os.path.isfile(args.env_file):
+        print(f"Note: there is no settings file at {args.env_file}.", file=sys.stderr)
 
     host = args.host or os.getenv("FLOWDESK_HOST") or "127.0.0.1"
     port = args.port or int(os.getenv("FLOWDESK_PORT") or 2024)
@@ -36,7 +40,6 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=args.log_level.upper(), format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
     import uvicorn
 
-    from .config import get_config
     from .server import app
 
     config = get_config()

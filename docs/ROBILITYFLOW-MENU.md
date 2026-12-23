@@ -119,6 +119,9 @@ FLOWDESK_ADMIN_TOKEN=<the same token as in Step 1>
 - `FLOWDESK_SERVER_URL` is how the **backend** reaches FlowDesk. It may be `http://localhost:2024` if both run on the
   same machine. The link it gets back uses `FLOWDESK_PUBLIC_URL`, the address the **browser** uses.
 - Never put the token in frontend code, in a `VITE_...` variable, or in a flow.
+- **One file for both.** If FlowDesk runs on the same machine, put the lines of Step 1 in RobilityFlow's `.env` too and
+  start FlowDesk with `flowdesk-server --env-file /path/to/RobilityFlow/.env`. The token is then written once. FlowDesk
+  reads only the names that start with `FLOWDESK_`, so the rest of the file stays RobilityFlow's own.
 
 ## Step 3: Add the backend endpoint
 

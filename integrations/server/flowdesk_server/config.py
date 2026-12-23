@@ -1,4 +1,4 @@
-"""Settings, read from environment variables (`flowdesk-server` also reads them from a .env file)."""
+"""Settings, read from environment variables (`flowdesk-server` and `flowdesk-devices` also read them from a .env file)."""
 
 from __future__ import annotations
 
@@ -30,6 +30,35 @@ def env(name: str) -> str:
         logger.warning("%s%s is the old name of FLOWDESK_%s; rename it, it will stop being read later.",
                        LEGACY_ENV_PREFIX, name, name)
     return legacy
+
+
+def load_env_file(path: str) -> list[str]:
+    """Reads this server's settings from a .env file into the environment, which wins where both have one. The file may
+    be another program's too, such as RobilityFlow's: only names that start with FLOWDESK_ (or AURA_, their old names)
+    are taken, so the other program's passwords and keys never enter this process's environment. Returns what to tell
+    the person who starts the server; it names settings, never their values."""
+    if not path or not os.path.isfile(path):
+        return []
+    from dotenv import dotenv_values
+
+    # Nothing is filled in from other lines (${NAME}): that could bring another program's secret in under our name.
+    values = dotenv_values(path, interpolate=False)
+    names = [n for n, value in values.items() if value is not None and n.startswith(("FLOWDESK_", LEGACY_ENV_PREFIX))]
+    for name in names:
+        os.environ.setdefault(name, values[name])
+
+    notes = [f"{name} in {path} uses ${{...}}, which is not filled in. Write its value out."
+             for name in names if "${" in values[name]]
+    if not env("LLM_API_KEY"):
+        provider = (env("LLM_PROVIDER") or "anthropic").strip().lower()
+        other = _API_KEY_FALLBACKS.get(provider, "")
+        if values.get(other) and not os.getenv(other):
+            notes.append(f"{other} in {path} is not read: only names that start with FLOWDESK_ are. "
+                         "If FlowDesk should use that key, put it in FLOWDESK_LLM_API_KEY.")
+    if os.name == "posix" and os.stat(path).st_mode & 0o077:
+        notes.append(f"Other accounts on this computer can open {path}, which holds secrets. "
+                     f"Close it to them with: chmod 600 {path}")
+    return notes
 
 
 def default_device_store() -> str:

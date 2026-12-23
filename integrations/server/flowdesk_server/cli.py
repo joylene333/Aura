@@ -5,7 +5,8 @@
     flowdesk-devices revoke <id>
     flowdesk-devices a2a-key <id> [--revoke]
 
-Uses the same store as the server (FLOWDESK_DEVICE_STORE, default .flowdesk/devices.json).
+Uses the same store as the server (FLOWDESK_DEVICE_STORE, default .flowdesk/devices.json) and the same settings file:
+give --env-file before the command when the server is started with one.
 """
 
 from __future__ import annotations
@@ -13,12 +14,17 @@ from __future__ import annotations
 import argparse
 import sys
 
-from .config import default_device_store, env
+from .config import default_device_store, env, load_env_file
 from .devices import DeviceStore, pairing_key
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="flowdesk-devices", description="Manage computers paired with this FlowDesk server.")
+    settings = argparse.ArgumentParser(add_help=False)
+    settings.add_argument("--env-file", default=".env", help="The FlowDesk server's settings file, if it has one (default .env).")
+    for note in load_env_file(settings.parse_known_args(argv)[0].env_file):  # before the defaults below are read from it
+        print(f"Note: {note}", file=sys.stderr)
+    parser = argparse.ArgumentParser(prog="flowdesk-devices", parents=[settings],
+                                     description="Manage computers paired with this FlowDesk server.")
     parser.add_argument("--store", default=default_device_store())
     sub = parser.add_subparsers(dest="command", required=True)
 
