@@ -7,7 +7,8 @@ server, so it needs no update when FlowDesk gains an agent.
 The three earlier components (**FlowDesk Desktop Task**, **FlowDesk Web Search** and **FlowDesk Web Routine**) stay for
 flows that use them.
 
-All four are plain component files: no RobilityFlow code changes, and no new Python packages. They show each step in the
+All four are plain component files: no RobilityFlow code changes, and no new Python packages (the model gateway, which is
+optional, is a backend file of its own). They show each step in the
 component's logs as it happens, and stopping the flow stops the work on the computer. Checked against Langflow 1.12.10
 (the version RobilityFlow is based on).
 
@@ -19,6 +20,7 @@ component's logs as it happens, and stopping the flow stops the work on the comp
 | Agent | Which FlowDesk agent to use. The list fills in once the key is set. Open it and press **Refresh list** to see new agents |
 | Request | What to do, in plain words. To answer a question FlowDesk asked, send the answer |
 | The agent's own settings | They change with the agent: Application and Most Steps for Desktop Task, Folder for Web Routine, and so on |
+| Model | The model FlowDesk works with: **Same as the Agent**, or **Choose a model** to pick one here. It takes effect with RobilityFlow's [model gateway](ROBILITYFLOW-GATEWAY.md). Until that is set up, FlowDesk uses the model of its own server |
 | Time Limit (advanced) | Minutes to wait. 0 uses the agent's own limit. When it runs out, the work is stopped on the computer |
 | FlowDesk Server (advanced) | Leave it empty: the address comes from `FLOWDESK_SERVER_URL` in RobilityFlow's `.env` |
 
@@ -139,7 +141,7 @@ questions; copy them into your own agents.
 | Time Limit | When it runs out, the work is stopped on the computer and the Result says so |
 | An offline computer | The Result says FlowDesk on that computer is not connected |
 | Searches | A web search runs beside a desktop task on the same computer without disturbing it |
-| The model | FlowDesk uses the model set in the FlowDesk server's `.env`, as before. The flow's own Agent, if any, uses its own model |
+| The model | With the [model gateway](ROBILITYFLOW-GATEWAY.md), the FlowDesk component uses the Agent's model or the one picked on it. Without it, and always for the three earlier components, FlowDesk uses the model in the FlowDesk server's `.env` |
 
 ## If something goes wrong
 

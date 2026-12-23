@@ -2,6 +2,8 @@
 time limits from the server (GET /flowdesk/agents), so an agent FlowDesk gains later needs no change here.
 
 - As a step in a flow: choose the Agent, and connect the Request and the Result.
+- FlowDesk works on the model the connected Agent uses, or one picked here, through this application's model gateway
+  (docs/ROBILITYFLOW-GATEWAY.md). Until that is set up, FlowDesk uses the model of its own server, as before.
 - As a tool of an Agent (Tool Mode): each FlowDesk agent is a tool of its own. One that FlowDesk gains later arrives
   switched off, so that an Agent never gains an ability nobody chose.
 
@@ -16,13 +18,27 @@ import json
 import os
 import re
 import uuid
+from contextlib import suppress
 
 import httpx
+from langchain_core.callbacks import AsyncCallbackManager
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.outputs import ChatGeneration, LLMResult
 from langchain_core.tools import StructuredTool
 from pydantic import Field, create_model
 
 from lfx.custom.custom_component.component import Component
-from lfx.io import BoolInput, DropdownInput, IntInput, MessageTextInput, MultilineInput, Output, SecretStrInput, StrInput
+from lfx.io import (
+    BoolInput,
+    DropdownInput,
+    IntInput,
+    MessageTextInput,
+    ModelInput,
+    MultilineInput,
+    Output,
+    SecretStrInput,
+    StrInput,
+)
 from lfx.schema.dataframe import DataFrame
 from lfx.schema.message import Message
 
@@ -210,6 +226,12 @@ FILE_COLUMNS = ("name", "status", "url", "bytes", "title", "error")
 LINK_COLUMNS = ("title", "url")
 STEP_COLUMNS = ("step", "text")
 STATUS_OF_STATE = {"completed": "succeeded", "canceled": "cancelled", "input-required": "needs-input"}
+SAME_MODEL, PICK_MODEL = "Same as the Agent", "Choose a model"
+MODEL_OPTIONS = (("api_key", "api_key"), ("base_url_ibm_watsonx", "watsonx_url"), ("project_id", "watsonx_project_id"),
+                 ("ollama_base_url", "ollama_base_url"))
+"""The Agent's own settings for its model, and what they are called when the model is opened."""
+TRACE_SECONDS = 1.0
+"""How often a run's model calls are looked up for its trace."""
 DO_NOT_REPEAT = "Do not send the same request again: tell the person what happened, and let them decide."
 
 
@@ -289,6 +311,69 @@ async def fetch_agents(server: str, key: str) -> list[dict]:
         return read_agents(response.json())
     except json.JSONDecodeError as error:
         raise FlowDeskError(f"The answer from {url} is not from a FlowDesk server.") from error
+
+
+# ---- the model ----
+
+
+def model_gateway():
+    """This application's model gateway (backend/flowdesk_gateway.py), or None when it is not set up."""
+    if not os.getenv("FLOWDESK_MODEL_GATEWAY_URL", "").strip():
+        return None
+    try:
+        from langflow.api.v1 import flowdesk_gateway
+    except ImportError as error:
+        raise FlowDeskError("FLOWDESK_MODEL_GATEWAY_URL is set, but this server has no model gateway "
+                            f"(langflow/api/v1/flowdesk_gateway.py): {error}.") from error
+    return flowdesk_gateway
+
+
+def agent_model(template: dict) -> tuple[dict, dict] | None:
+    """The model an Agent block uses (name, provider, metadata) and its own settings for it. None when it is not picked
+    in the Agent's list: a connected model block gives no provider to look up."""
+    def field(name: str) -> dict:
+        return template.get(name) if isinstance(template.get(name), dict) else {}
+
+    picked = field("model").get("value")
+    if isinstance(picked, list) and picked and isinstance(picked[0], dict):
+        model = picked[0]
+    elif "model" not in template:  # the older Agent block keeps them in two settings
+        model = {"provider": field("agent_llm").get("value"), "name": field("model_name").get("value"), "metadata": {}}
+    else:
+        return None
+    if not model.get("provider") or not model.get("name"):
+        return None
+    options = {}
+    for name, option in MODEL_OPTIONS:
+        value = field(name).get("value")
+        if isinstance(value, str) and value.strip():
+            options[option] = {"value": value.strip(), "variable": bool(field(name).get("load_from_db"))}
+    return model, options
+
+
+class ModelAccess:
+    """One run's token for the model gateway, and the task it is for."""
+
+    def __init__(self, gateway, token: str, model: str):
+        self.gateway, self.token, self.model, self.task_id = gateway, token, model, ""
+
+    @property
+    def metadata(self) -> dict:
+        return {"flowdesk.modelToken": self.token, "flowdesk.model": self.model}
+
+    async def started(self, task_id: str) -> None:
+        self.task_id = task_id
+        with suppress(Exception):  # the work goes on; only a later answer could miss its model
+            await self.gateway.link_run(self.token, task_id)
+
+    async def ended(self, state: str) -> None:
+        """Cancels the token. A task that waits for an answer goes on with it, so then it stays."""
+        with suppress(Exception):  # the work is done; a token that could not be cancelled ends by itself
+            if state == "input-required" and self.task_id:
+                await self.gateway.keep_run(self.token, self.task_id)
+            else:
+                over = state in FINAL_STATES or state == "stopped"
+                await self.gateway.close_run(self.token, self.task_id if over else "")
 
 
 # ---- an agent's settings ----
@@ -405,6 +490,23 @@ class FlowDeskComponent(Component):
             tool_mode=True,
             required=True,
         ),
+        DropdownInput(
+            name="model_source",
+            display_name="Model",
+            info="The model FlowDesk works with. Desktop tasks need one that accepts images.",
+            options=[SAME_MODEL, PICK_MODEL],
+            value=SAME_MODEL,
+            real_time_refresh=True,
+        ),
+        ModelInput(
+            name="model",
+            display_name="FlowDesk's Model",
+            info="The model FlowDesk works with. Desktop tasks need one that accepts images.",
+            real_time_refresh=True,
+            required=False,
+            show=False,
+            external_options={},
+        ),
         IntInput(
             name="time_limit",
             display_name="Time Limit (minutes)",
@@ -498,7 +600,18 @@ class FlowDeskComponent(Component):
                     problem = str(error)
         self._flowdesk_agents = agents
         self._show(build_config, before, agents, problem, tool_mode)
-        return build_config
+        return self._show_models(build_config, field_value, field_name)
+
+    def _show_models(self, build_config: dict, field_value, field_name: str | None) -> dict:
+        """The list of models, when one is picked here."""
+        pick = build_config["model_source"].get("value") == PICK_MODEL
+        build_config["model"]["show"] = build_config["model"]["required"] = pick
+        if not pick:
+            return build_config
+        from lfx.base.models.unified_models import handle_model_input_update
+
+        return handle_model_input_update(self, build_config, field_value if field_name == "model" else None,
+                                         field_name or "model_source")
 
     def _show(self, build_config: dict, before: list[dict], agents: list[dict], problem: str, tool_mode: bool) -> None:
         build_config["agent_list"]["value"] = json.dumps(agents, ensure_ascii=False) if agents else ""
@@ -569,6 +682,84 @@ class FlowDeskComponent(Component):
         self.tools_metadata = built.value
         return built
 
+    # ---- the model ----
+
+    def _model(self) -> tuple[dict, dict]:
+        """The model of this run and its settings: the one picked here, or the connected Agent's."""
+        if getattr(self, "model_source", None) == PICK_MODEL:
+            picked = getattr(self, "model", None)
+            if not (isinstance(picked, list) and picked and isinstance(picked[0], dict)):
+                raise FlowDeskError("Choose a model: pick one in FlowDesk's Model.")
+            return picked[0], {}
+        graph, found, blocks = getattr(self, "graph", None), [], 0
+        edges = getattr(graph, "edges", None) or []  # none when the component runs outside a flow
+        for target in {e.target_id for e in edges if e.source_id == self.get_id()}:
+            template = (graph.get_vertex(target).data.get("node") or {}).get("template") or {}
+            if "model" not in template and "agent_llm" not in template:
+                continue
+            blocks += 1
+            connected = any(e.target_id == target and getattr(e, "target_param", None) in ("model", "agent_llm") for e in edges)
+            model = None if connected else agent_model(template)
+            if model and model not in found:
+                found.append(model)
+        if len(found) == 1:
+            return found[0]
+        why = ("No Agent is connected to this component" if not blocks else
+               "The connected Agents use different models" if found else
+               "The Agent's model comes from a connected model block, which does not say whose model it is")
+        raise FlowDeskError(f'Choose a model. {why}: set Model to "{PICK_MODEL}" and pick one.')
+
+    async def _model_access(self, minutes: int) -> ModelAccess | None:
+        """The token for this run, or None when there is no gateway: then FlowDesk uses its own server's model."""
+        gateway = model_gateway()
+        if gateway is None:
+            if getattr(self, "model_source", None) == PICK_MODEL:
+                raise FlowDeskError("A model picked here needs the model gateway, which is not set up on this server "
+                                    f'(FLOWDESK_MODEL_GATEWAY_URL). Until it is, set Model to "{SAME_MODEL}": FlowDesk then '
+                                    "uses the model set on its own server.")
+            return None
+        model, options = self._model()
+        try:
+            token, name = await gateway.open_run(user_id=self.user_id, flow_id=getattr(getattr(self, "graph", None), "flow_id", None),
+                                                 model=model, options=options, minutes=minutes)
+        except gateway.GatewayError as error:
+            raise FlowDeskError(f"{model.get('provider')} / {model.get('name')} cannot be used: {error}") from error
+        return ModelAccess(gateway, token, name)
+
+    async def _trace(self, access: ModelAccess, over: asyncio.Event) -> None:
+        """Adds each model call of the run to the flow's trace, as it happens. A trace never stops a run."""
+        with suppress(Exception):
+            handlers = self.get_langchain_callbacks()
+            manager, running = AsyncCallbackManager(handlers=handlers), {}
+            while handlers:
+                last = over.is_set()
+                for call in await access.gateway.take_calls(access.token, access.task_id):
+                    if call["id"] not in running:
+                        about = f"FlowDesk {call['agent']}".strip() + (f", {call['step']}" if call["step"] else "")
+                        words = call.get("prompt") or "[text not recorded]"
+                        if call["images"]:
+                            words += f"\n[images left out: {call['images']}]"
+                        running[call["id"]] = (await manager.on_chat_model_start(
+                            {"name": about, "id": ["flowdesk", about]}, [[HumanMessage(words)]], name=about,
+                            invocation_params={"model": call["model"]}))[0]
+                    if call["finished_at"] is None:
+                        continue
+                    span = running.pop(call["id"])
+                    if call["error"]:
+                        await span.on_llm_error(RuntimeError(call["error"]))
+                        continue
+                    sent, got = call["input_tokens"] or 0, call["output_tokens"] or 0
+                    words = f"{call.get('reply') or '[text not recorded]'}\n[took {call['seconds']} s]"
+                    reply = AIMessage(words, usage_metadata={
+                        "input_tokens": sent, "output_tokens": got, "total_tokens": sent + got})
+                    await span.on_llm_end(LLMResult(generations=[[ChatGeneration(message=reply)]]))
+                if last:
+                    break
+                with suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(over.wait(), TRACE_SECONDS)
+            for span in running.values():
+                await span.on_llm_error(RuntimeError("Stopped."))
+
     # ---- a run ----
 
     async def _run(self, agent: dict, request: str, given: dict) -> dict:
@@ -578,7 +769,27 @@ class FlowDeskComponent(Component):
             raise FlowDeskError("Say what FlowDesk should do in Request.")
         url = flowdesk_address(self._server(), "desktop").removesuffix(A2A_PATHS["desktop"]) + agent["path"]
         minutes = int(self.time_limit or 0) if int(self.time_limit or 0) > 0 else agent["minutes"]
-        body = a2a_request("message/stream", request, setting_values(agent, given))
+        data = setting_values(agent, given)
+        access = await self._model_access(minutes)
+        if access is None:
+            return (await self._follow(url, minutes, a2a_request("message/stream", request, data), None))[1]
+        over, state = asyncio.Event(), "stopped"
+        trace = asyncio.create_task(self._trace(access, over))
+        try:
+            state, outcome = await self._follow(
+                url, minutes, a2a_request("message/stream", request, data, access.metadata), access)
+            return outcome
+        finally:
+            over.set()
+
+            async def finish() -> None:
+                await trace
+                await access.ended(state)
+
+            await asyncio.shield(asyncio.create_task(finish()))
+
+    async def _follow(self, url: str, minutes: int, body: dict, access: ModelAccess | None) -> tuple[str, dict]:
+        """Sends the message and follows its run: the state it ended in ("stopped" when it ran out of time), and the outcome."""
         progress: list[str] = []
         notes: list[str] = []
         found: dict = {"state": "", "text": "", "data": {}}
@@ -590,6 +801,8 @@ class FlowDeskComponent(Component):
             async with http_client(minutes * MINUTE) as client:
                 async for event in a2a_stream(client, url, self.a2a_key, body):
                     task_id = (event.get("id") if event.get("kind") == "task" else event.get("taskId")) or task_id
+                    if access and task_id and access.task_id != task_id:
+                        await access.started(task_id)
                     kind, parts = event_parts(event)
                     words, data = text_of(parts), data_of(parts)
                     if kind == "artifact":
@@ -621,7 +834,7 @@ class FlowDeskComponent(Component):
         except asyncio.TimeoutError:
             if task_id:
                 await asyncio.shield(cancel_task(url, self.a2a_key, task_id))
-            return ended("failed", f"FlowDesk did not finish within {minutes} minutes, so the work was stopped.")
+            return "stopped", ended("failed", f"FlowDesk did not finish within {minutes} minutes, so the work was stopped.")
         except asyncio.CancelledError:
             if task_id:  # the flow was stopped: stop the work on the computer too
                 await asyncio.shield(cancel_task(url, self.a2a_key, task_id))
@@ -629,10 +842,10 @@ class FlowDeskComponent(Component):
         if not found["state"] and snapshot is not None:  # where the task stands, and nothing after it
             found = snapshot
         if not found["state"]:
-            return ended("failed", "The FlowDesk server ended the run's stream early.")
+            return "", ended("failed", "The FlowDesk server ended the run's stream early.")
         data = found["data"]
         status = str(data.get("status") or STATUS_OF_STATE.get(found["state"], "failed"))
         text = "\n\n".join([*notes, found["text"] or str(data.get("text") or f"FlowDesk ended the run: {status}.")])
         if data.get("taskPage"):
             text += f"\n\nEvery step, live: {data['taskPage']}"
-        return ended(status, text, data)
+        return found["state"], ended(status, text, data)

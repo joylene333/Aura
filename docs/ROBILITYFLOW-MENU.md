@@ -461,38 +461,8 @@ RobilityFlow agent sits between the person and FlowDesk:
 | `POST /flowdesk/embed/session` `{"code"}` | The menu page | Swaps a link's code, once, for an 8-hour session. |
 | `GET/POST /flowdesk/devices`, `PUT/DELETE /flowdesk/devices/{id}/…` | The menu page, with its session | The same computer APIs as the admin page, limited to the user's own computers. The model settings and the tips are not reachable with a session. |
 
-## Later: RobilityFlow provides the model and the traces
+## Next: FlowDesk on the Agent's own model
 
-**FlowDesk's side is built; RobilityFlow's side is not yet.** FlowDesk takes a model token from an A2A message and
-calls the model through the gateway set in `FLOWDESK_MODEL_GATEWAY_URL`, with each call labelled: see
-[MODEL-GATEWAY.md](MODEL-GATEWAY.md), which is also the contract for the gateway. Until RobilityFlow has the gateway,
-FlowDesk's three agents (desktop tasks, web search and web routines) use the one model in the FlowDesk server's `.env`,
-and RobilityFlow's traces show only the A2A call, not the model calls FlowDesk makes behind it. The plan is to let the RobilityFlow agent that calls FlowDesk decide the model, and to see FlowDesk's work
-in that agent's traces.
-
-```
-RobilityFlow agent (its model provider)          FlowDesk server                    FlowDesk on the PC
-───────────────────────────────────────          ───────────────                    ──────────────────
-1. A2A call, with a short-lived model token ──►  2. passes the token on ─────────►  3. calls the model through
-   (never the provider's real key)                                                     RobilityFlow's gateway
-4. RobilityFlow's model gateway  ◄──────────────────────────────────────────────────  (OpenAI-compatible)
-   checks the token, calls the agent's provider with the real key, and records
-   a trace for each call under the agent's session
-```
-
-- **A model gateway in RobilityFlow.** An OpenAI-compatible endpoint (`/v1/chat/completions`) that forwards to the
-  model provider configured on the calling agent. The provider's real key never leaves RobilityFlow: it is not put in
-  A2A messages, not sent to FlowDesk and not stored there.
-- **Short-lived tokens.** Each A2A call carries a token that is good only for that agent's task and expires soon
-  after it (minutes, not days). FlowDesk keeps it in memory only, like today's key, and never logs it.
-- **One provider for all three agents.** Desktop tasks, web search and web routines then use whichever provider the
-  RobilityFlow agent uses; the FlowDesk server's `.env` model stays as the fallback when no token is sent.
-- **Traces for FlowDesk too.** Every model call FlowDesk makes appears in RobilityFlow's traces under the same
-  session as the agent that called it: which FlowDesk agent and step, timing and token counts, and the model's text.
-  **Screenshots are never put in traces**: they can show anything on the user's screen.
-- **The model must fit the task.** Desktop tasks need a model that accepts images. With a text-only model a desktop
-  task stops at once with "The model … does not accept images" (FlowDesk already does this), while web search and web
-  routines work with any model.
-
-Still to be agreed on RobilityFlow's side: the token's format, how the gateway names the session, and how long a token
-lives.
+With RobilityFlow's model gateway, FlowDesk works on the model chosen in the flow, and its model calls show in the flow's
+trace. The provider's key stays in RobilityFlow. It is one more backend file, set up as in Step 3 of this guide: see
+[ROBILITYFLOW-GATEWAY.md](ROBILITYFLOW-GATEWAY.md). Until then, FlowDesk uses the one model in its server's `.env`.

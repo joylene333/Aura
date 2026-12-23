@@ -1,0 +1,118 @@
+# RobilityFlow's model gateway: FlowDesk on the Agent's own model
+
+**In short:** add one file and two lines to RobilityFlow's backend and one line to its `.env`. FlowDesk then works on the
+model chosen in the flow, and each of its model calls shows in that flow's trace. The provider's key stays in RobilityFlow:
+FlowDesk only gets a token for one run.
+
+It works the same for computers on Windows, Mac and Linux, and the FlowDesk app needs no change for it. Until you set it
+up, FlowDesk keeps using the `FLOWDESK_LLM_…` model of its own server. Written for and tested with Langflow 1.12, the
+version RobilityFlow is based on.
+
+## Step 1: Add the gateway file
+
+Copy [integrations/robilityflow/backend/flowdesk_gateway.py](../integrations/robilityflow/backend/flowdesk_gateway.py) to
+`src/backend/base/langflow/api/v1/flowdesk_gateway.py`, next to the `flowdesk.py` of the [menu guide](ROBILITYFLOW-MENU.md).
+
+## Step 2: Register it
+
+Open `src/backend/base/langflow/api/router.py` and add two lines:
+
+1. With the other imports at the top:
+
+   ```python
+   from langflow.api.v1.flowdesk_gateway import router as flowdesk_gateway_router
+   ```
+
+2. Below `router_v1.include_router(api_key_router)`:
+
+   ```python
+   router_v1.include_router(flowdesk_gateway_router)
+   ```
+
+There is no migration to write. The file makes its two small tables in RobilityFlow's database on first use, and Langflow's
+own migrations leave them alone.
+
+## Step 3: Turn it on
+
+In the `.env` that RobilityFlow and the FlowDesk server share:
+
+```ini
+FLOWDESK_MODEL_GATEWAY_URL=http://192.168.1.20:8080/api/v1/flowdesk/gateway/v1
+```
+
+- Use the address people open RobilityFlow at in their browser, and add `/api/v1/flowdesk/gateway/v1`. **Not `localhost`**:
+  FlowDesk on each computer calls this address itself.
+- `http` is accepted on a local network. Use `https` for anything else: screenshots go over this connection.
+- With two separate `.env` files, put the line in both.
+
+Restart RobilityFlow's backend and the FlowDesk server.
+
+**Check:** on a computer that runs FlowDesk, open the address with `/chat/completions` at its end in a browser. It should
+say `{"detail":"Method Not Allowed"}`: the computer reaches the gateway. A page that does not load means that the address or
+a firewall is in the way. `{"detail":"Not Found"}` means that Step 2 is missing or the backend was not restarted.
+
+## Step 4: Update the FlowDesk component
+
+Copy the new [flowdesk.py](../integrations/robilityflow/components/flowdesk/flowdesk.py) over the one in your components
+folder and restart the backend. In flows that already have the component, press **Update** on it. It has a new setting,
+**Model**:
+
+| Model | What FlowDesk uses |
+|---|---|
+| Same as the Agent (the default) | The model picked in the Agent that the component is connected to, with that Agent's own key setting if it has one |
+| Choose a model | The model picked in **FlowDesk's Model**, from the same list the Agent has |
+
+Pick a model on the component when:
+
+- the component is a step of its own, with no Agent;
+- the Agent's model comes from a separate connected model block, which does not say whose model it is;
+- the Agent's model does not accept images. Desktop tasks need one that does. Web searches and web routines work with
+  text only.
+
+**Try it:** ask an Agent for a web search, then open the flow's **Traces**. The Agent's entry has a line such as
+"FlowDesk web search, answer" with the model, the time and the tokens.
+
+## Step 5: Remove FlowDesk's own model
+
+Once your flows work, delete the four `FLOWDESK_LLM_…` lines from the `.env` and restart the FlowDesk server. Every run then
+uses a model chosen in RobilityFlow. Keep them for as long as something still needs them: the three earlier FlowDesk
+components, the general A2A component and FlowDesk's demo page send no token.
+
+## How it stays safe
+
+- **One token, one run, one model.** It ends with the run, or 5 minutes after the run's time limit at the latest. While a
+  task waits for a person's answer, the token waits too.
+- **Only a hash of the token is stored.** The model choice stored beside it is encrypted with RobilityFlow's own key. Both are
+  deleted when the run ends.
+- **The user's own providers.** The gateway opens the model as the Agent does, for the user whose flow it is, and follows
+  RobilityFlow's rules on which providers are allowed.
+- **No quiet switch.** If the model or the token is refused, the run stops and says why.
+- **Screenshots pass through.** They are never stored, logged, cached or traced.
+
+## Settings
+
+All are optional, in RobilityFlow's `.env`:
+
+| Setting | What it does |
+|---|---|
+| `FLOWDESK_TRACE_TEXT` | `true` also records the text of each call in the trace. That text can hold what was on the person's screen, so it is off by default: the trace then has the step, the model, the time, the tokens and the number of images. Images are never recorded |
+| `FLOWDESK_MODEL_MAX_CALLS` | The most model calls one run may make. Default 1000 |
+
+## If something goes wrong
+
+| Message | What to do |
+|---|---|
+| "Choose a model. No Agent is connected…" | Set **Model** to **Choose a model** and pick one |
+| "… / … cannot be used: … API key is required" | Set up that provider in RobilityFlow's model providers, for the user who runs the flow |
+| "A model picked here needs the model gateway" | Do Step 3 |
+| "FLOWDESK_MODEL_GATEWAY_URL is set, but this server has no model gateway" | Do Steps 1 and 2 |
+| "This message carries a model token, but the FlowDesk server has no model gateway set" | The FlowDesk server did not read the line of Step 3: check its `--env-file` and restart it |
+| "The model gateway at … cannot be reached" | The computer cannot open the address: see the check in Step 3 |
+| "Model access for this run has ended" | The run was stopped or took longer than its time limit. Start it again; raise **Time Limit** for long work |
+| "… does not accept images" | Pick a model that does, for desktop tasks |
+| Calls that take over 2 minutes fail behind IIS | Raise the proxy's time-out: IIS ends a request after 120 seconds by default |
+
+## To take it out
+
+Remove the line of Step 3 and restart both. FlowDesk uses its own server's model again, so the `FLOWDESK_LLM_…` settings must
+be there. The file and its two empty tables (`flowdesk_model_run`, `flowdesk_model_call`) can stay.
