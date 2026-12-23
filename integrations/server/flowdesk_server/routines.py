@@ -69,9 +69,9 @@ from a2a.utils.errors import (
     UnsupportedOperationError,
 )
 
+from . import agents
 from . import protocol as p
 from .a2a import (
-    A2A_PATH,
     CANCEL_WAIT_SECONDS,
     CARD_PATHS,
     STOP_WORDS,
@@ -90,7 +90,7 @@ from .settings import current_llm_settings
 
 logger = logging.getLogger("flowdesk_server")
 
-ROUTINES_PATH = A2A_PATH + "/routines"
+ROUTINES_PATH = agents.WEB_ROUTINE.path
 POLL_SECONDS = 2.0
 OFFLINE_GRACE_SECONDS = 15.0
 """How long a result may take to arrive after FlowDesk disconnected or reconnected during a run."""
@@ -1028,7 +1028,6 @@ def parse_request(text: str, data: dict) -> dict:
 
 
 EXAMPLE = "Open https://…, choose Reports as the category, click Search and download the PDF files."
-EXAMPLE_REQUEST = "Open https://example.org/reports, choose March as the month, click Search and download the PDF files"
 
 
 def result_text(result: dict) -> str:
@@ -1077,38 +1076,7 @@ def result_text(result: dict) -> str:
 
 
 def agent_card(url: str):
-    scheme = "flowdeskKey"
-    return pb.AgentCard(
-        name="FlowDesk web routines",
-        description=(
-            "Does work on websites on one paired computer, in its own browser: open a web address, choose values, "
-            "search, collect the links of a list across all its pages and download the files, saved in the download "
-            "folder set in FlowDesk there. Say what to do in plain words, with the web address, for example: Open "
-            "https://…, choose Reports as the category, click Search and download the PDF files. The first time, "
-            "FlowDesk does it with its model and keeps the steps; the next time the same request is made (with the "
-            "same or other values, such as another category), the steps run without the model. The answer says what "
-            "was saved, where, and what failed."
-        ),
-        version="1.0.0",
-        supported_interfaces=[
-            pb.AgentInterface(url=url, protocol_binding="JSONRPC", protocol_version="1.0"),
-            pb.AgentInterface(url=url, protocol_binding="JSONRPC", protocol_version="0.3"),
-        ],
-        capabilities=pb.AgentCapabilities(streaming=True, push_notifications=False),
-        security_schemes={scheme: pb.SecurityScheme(api_key_security_scheme=pb.APIKeySecurityScheme(
-            location="header", name="x-api-key",
-            description="The computer's A2A key from the FlowDesk admin page (also accepted as a bearer token)."))},
-        security_requirements=[pb.SecurityRequirement(schemes={scheme: pb.StringList()})],
-        default_input_modes=["text/plain", "application/json"],
-        default_output_modes=["text/plain", "application/json"],
-        skills=[pb.AgentSkill(
-            id="web-routine",
-            name="Do web work",
-            description="Does a website task said in plain words, and reports the files it saved.",
-            tags=["web", "routine", "download", "automation"],
-            examples=[EXAMPLE_REQUEST],
-        )],
-    )
+    return agents.WEB_ROUTINE.card(url)
 
 
 async def agent_card_route(request: Request) -> Response:
@@ -1126,9 +1094,18 @@ async def agent_card_route(request: Request) -> Response:
 # ---- the request handler -------------------------------------------------------------------
 
 
+_STATUSES = {p.ROUTINE_SUCCEEDED: agents.SUCCEEDED, p.ROUTINE_CANCELLED: agents.CANCELLED, "running": agents.WORKING}
+
+
+def _with_common(text: str, data: dict) -> dict:
+    """The data part with the fields every agent's answers have (the files and links already are)."""
+    return agents.common(agents.WEB_ROUTINE, _STATUSES.get(data.get("outcome"), agents.FAILED), text, data,
+                         steps=agents.steps_of(data.get("log") or []))
+
+
 def _answer(message, text: str, data: dict) -> "pb.Message":
     return pb.Message(message_id=uuid.uuid4().hex, role=pb.Role.ROLE_AGENT, context_id=message.context_id,
-                      parts=[new_text_part(text), new_data_part(data)])
+                      parts=[new_text_part(text), new_data_part(_with_common(text, data))])
 
 
 _TERMINAL = {p.ROUTINE_SUCCEEDED: pb.TaskState.TASK_STATE_COMPLETED, p.ROUTINE_CANCELLED: pb.TaskState.TASK_STATE_CANCELED}
@@ -1145,7 +1122,7 @@ def _final(run_id: str, context_id: str, result: dict) -> tuple["pb.Artifact", "
     public = {"runId": run_id, **public_result(result)}
     text = result_text(public)
     artifact = pb.Artifact(artifact_id=f"{run_id}-result", name="result",
-                           parts=[new_text_part(text), new_data_part(public)])
+                           parts=[new_text_part(text), new_data_part(_with_common(text, public))])
     state = _TERMINAL.get(public["outcome"], pb.TaskState.TASK_STATE_FAILED)
     return artifact, pb.TaskStatus(state=state, message=_agent_message(run_id, context_id, "end", text))
 
@@ -1224,7 +1201,7 @@ class RoutineRequestHandler(RequestHandler):
                      (" Its latest steps:\n" + "\n".join(f"- {line}" for line in steps[-8:]) if steps else "") +
                      "\n\nSend another message to check on it, or stop to end it.")
             return _answer(message, note + words, {"runId": run_id, "state": "working", "outcome": "running",
-                                                   "message": words})
+                                                   "message": words, "steps": agents.steps_of(steps)})
         await broker.set_value(_waiting_key(device_id), "")
         public = public_result(result)
         return _answer(message, note + result_text(public), {"runId": run_id, **public})

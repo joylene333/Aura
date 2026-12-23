@@ -67,7 +67,9 @@ from a2a.utils.errors import (
     UnsupportedOperationError,
 )
 
+from . import agents
 from . import protocol as p
+from .agents import A2A_PATH
 from .broker import Broker, get_broker
 from .config import env, get_config
 from .gateway import DESKTOP_TASK, GatewayRefused, hide_tokens_in_logs, model_for
@@ -87,7 +89,6 @@ from .watchdog import dispatched_event
 
 logger = logging.getLogger("flowdesk_server")
 
-A2A_PATH = "/flowdesk/a2a"
 CARD_PATHS = ("/.well-known/agent-card.json", "/.well-known/agent.json")
 
 POLL_SECONDS = 2.0
@@ -162,40 +163,7 @@ def _state_name(state: int) -> str:
 
 
 def agent_card(url: str):
-    scheme = "flowdeskKey"
-    return pb.AgentCard(
-        name="FlowDesk",
-        description=(
-            "Runs a task on one paired Windows, Mac or Linux computer with FlowDesk, a desktop agent that sees the "
-            "screen and uses the mouse and keyboard, in any application installed there (such as Excel or an ERP "
-            "with no API). Send step-by-step instructions as text. FlowDesk asks before it saves or submits, and "
-            "asks when a value is missing: show those questions to the person and send their answer back. For a "
-            "spreadsheet, say which cell each value goes in (for example B3) and give calculated cells as formulas "
-            "(=SUM(B2:B10)) rather than numbers you worked out. Each key belongs to one computer, which runs one task "
-            "at a time."
-        ),
-        version="1.0.0",
-        supported_interfaces=[
-            pb.AgentInterface(url=url, protocol_binding="JSONRPC", protocol_version="1.0"),
-            pb.AgentInterface(url=url, protocol_binding="JSONRPC", protocol_version="0.3"),
-        ],
-        capabilities=pb.AgentCapabilities(streaming=True, push_notifications=False),
-        security_schemes={scheme: pb.SecurityScheme(api_key_security_scheme=pb.APIKeySecurityScheme(
-            location="header", name="x-api-key",
-            description="The computer's A2A key from the FlowDesk admin page (also accepted as a bearer token)."))},
-        security_requirements=[pb.SecurityRequirement(schemes={scheme: pb.StringList()})],
-        default_input_modes=["text/plain", "application/json"],
-        default_output_modes=["text/plain", "application/json"],
-        skills=[pb.AgentSkill(
-            id="computer-use",
-            name="Run a task on the desktop",
-            description=("Operates the computer's applications like a person would: opens them, fills in forms and "
-                       + "spreadsheets, saves. Returns FlowDesk's summary and the steps it took."),
-            tags=["computer-use", "desktop", "automation", "rpa"],
-            examples=["Open the ERP, go to Customers > New, enter Ada Lovelace (ada@example.com) and save.",
-                      "In Excel, open Book1 and type the quarterly totals into B2:B5."],
-        )],
-    )
+    return agents.DESKTOP_TASK.card(url)
 
 
 async def agent_card_route(request: Request) -> Response:
@@ -275,21 +243,30 @@ class TaskView:
     def question_message(self, index: int, event: dict) -> "pb.Message":
         request = event.get("request") or {}
         shot = screenshot_url(get_config(), request["screenshotId"]) if request.get("screenshotId") else None
-        parts = [new_text_part(_question_text(request, self.computer, shot))]
+        text = _question_text(request, self.computer, shot)
+        parts = [new_text_part(text)]
         if shot:
             parts.append(pb.Part(url=shot, media_type="image/jpeg", filename="screenshot.jpg"))
-        parts.append(new_data_part({"taskId": self.task_id, "state": "input-required", "kind": request.get("kind"),
-                                    "prompt": request.get("prompt"), "requestId": request.get("requestId"),
-                                    "taskPage": task_page_url(get_config(), self.task_id)}))
+        parts.append(new_data_part(self.common(agents.NEEDS_INPUT, text, {
+            "taskId": self.task_id, "state": "input-required", "kind": request.get("kind"),
+            "prompt": request.get("prompt"), "requestId": request.get("requestId"),
+            "taskPage": task_page_url(get_config(), self.task_id)})))
         return self._message(index, pb.Role.ROLE_AGENT, parts)
+
+    def common(self, status: str, text: str, data: dict) -> dict:
+        """A data part with the fields every agent's answers have, the task's steps among them."""
+        lines = [(number, line) for number, step in sorted(self.card.steps.items())
+                 for line in step["thoughts"] + step["actions"]]
+        return agents.common(agents.DESKTOP_TASK, status, text, data, steps=agents.steps_of(lines))
 
     def result_artifact(self) -> "pb.Artifact":
         data = {"outcome": self.card.outcome, "summary": self.card.summary, "stepsTaken": self.card.steps_taken,
                 "screenshot": self.card.latest_screenshot, "taskPage": task_page_url(get_config(), self.task_id)}
         if self.card.timing:
             data["timing"] = self.card.timing
+        text = _result_text(self.card)
         return pb.Artifact(artifact_id=f"{self.task_id}-result", name="result",
-                           parts=[new_text_part(_result_text(self.card)), new_data_part(data)])
+                           parts=[new_text_part(text), new_data_part(self.common(self.card.status, text, data))])
 
     def progress_message(self, index: int, event: dict) -> "pb.Message | None":
         progress = event.get("progress") or {}
@@ -385,7 +362,8 @@ def _rejected(text: str, context_id: str | None = None) -> "pb.Task":
     """A task that never started (the computer is offline or busy). Not stored."""
     task_id = uuid.uuid4().hex
     message = pb.Message(message_id=f"{task_id}-0", role=pb.Role.ROLE_AGENT, task_id=task_id,
-                         context_id=context_id or task_id, parts=[new_text_part(text)])
+                         context_id=context_id or task_id,
+                         parts=[new_text_part(text), new_data_part(agents.common(agents.DESKTOP_TASK, agents.FAILED, text))])
     return pb.Task(id=task_id, context_id=context_id or task_id,
                    status=pb.TaskStatus(state=pb.TaskState.TASK_STATE_REJECTED, message=message))
 
@@ -400,8 +378,12 @@ _STATE_NAMES = {
 def _as_message(task: "pb.Task") -> "pb.Message":
     """A task that ended other than completed, as a Message from FlowDesk with its outcome and state."""
     text = "\n".join(part.text for part in task.status.message.parts if part.text) or "FlowDesk stopped."
+    steps = next((d["steps"] for a in task.artifacts for d in get_data_parts(a.parts) if isinstance(d, dict) and "steps" in d), [])
+    status = agents.CANCELLED if task.status.state == pb.TaskState.TASK_STATE_CANCELED else agents.FAILED
     return pb.Message(message_id=uuid.uuid4().hex, role=pb.Role.ROLE_AGENT, task_id=task.id, context_id=task.context_id,
-                      parts=[new_text_part(text), new_data_part({"taskId": task.id, "state": _STATE_NAMES.get(task.status.state, "failed")})])
+                      parts=[new_text_part(text), new_data_part(agents.common(
+                          agents.DESKTOP_TASK, status, text,
+                          {"taskId": task.id, "state": _STATE_NAMES.get(task.status.state, "failed")}, steps=steps))])
 
 
 def _ended(task: "pb.Task"):
@@ -435,6 +417,9 @@ def _noted(reply, note: str):
     if not note:
         return reply
     parts = reply.artifacts[0].parts if isinstance(reply, pb.Task) and reply.artifacts else reply.parts
+    for part in parts:  # the text in the data part says the same
+        if part.HasField("data") and "text" in part.data.struct_value.fields:
+            part.data.struct_value.fields["text"].string_value = note + part.data.struct_value.fields["text"].string_value
     for part in parts:
         if part.HasField("text"):
             part.text = note + part.text
@@ -574,9 +559,9 @@ class FlowDeskRequestHandler(RequestHandler):
         logger.info("A new task for %s waits for the person to confirm stopping task %s", view.computer, view.task_id)
         return _Sent("asked", view.task_id, reply=pb.Message(
             message_id=uuid.uuid4().hex, role=pb.Role.ROLE_AGENT, task_id=view.task_id, context_id=view.context_id,
-            parts=[new_text_part(reply), new_data_part({"taskId": view.task_id, "state": "input-required",
-                                                        "kind": "confirm-new-task",
-                                                        "taskPage": task_page_url(get_config(), view.task_id)})]))
+            parts=[new_text_part(reply), new_data_part(agents.common(agents.DESKTOP_TASK, agents.NEEDS_INPUT, reply, {
+                "taskId": view.task_id, "state": "input-required", "kind": "confirm-new-task",
+                "taskPage": task_page_url(get_config(), view.task_id)}))]))
 
     def _kept(self, view: TaskView) -> _Sent:
         """The person kept the earlier task: the reply shows where it is (its question again, if it waits for one)."""
@@ -775,8 +760,9 @@ class FlowDeskRequestHandler(RequestHandler):
             text += f"\n\nLatest screenshot: {view.card.latest_screenshot}"
         return pb.Message(message_id=uuid.uuid4().hex, role=pb.Role.ROLE_AGENT, task_id=view.task_id,
                           context_id=view.context_id,
-                          parts=[new_text_part(text), new_data_part({"taskId": view.task_id, "state": "working",
-                                                                     "taskPage": task_page_url(get_config(), view.task_id)})])
+                          parts=[new_text_part(text), new_data_part(view.common(agents.WORKING, text, {
+                              "taskId": view.task_id, "state": "working",
+                              "taskPage": task_page_url(get_config(), view.task_id)}))])
 
     @staticmethod
     def _history_length(params) -> int | None:
