@@ -7,6 +7,8 @@ time limits from the server (GET /flowdesk/agents), so an agent FlowDesk gains l
 - As a tool of an Agent (Tool Mode): each FlowDesk agent is a tool of its own. One that FlowDesk gains later arrives
   switched off, so that an Agent never gains an ability nobody chose.
 
+While a run works, its steps show live in the Playground, with the screen if the flow's owner turns that on.
+
 The last list is kept in the flow, so a flow opens and runs while the list cannot be read. The computer's A2A key
 chooses the computer; stopping the flow stops the work there.
 """
@@ -41,6 +43,7 @@ from lfx.io import (
 )
 from lfx.schema.dataframe import DataFrame
 from lfx.schema.message import Message
+from lfx.schema.properties import Properties, Source
 
 # --- FlowDesk A2A client: the same in each FlowDesk component (a component's file must stand alone) ---------------
 
@@ -351,6 +354,85 @@ def agent_model(template: dict) -> tuple[dict, dict] | None:
     return model, options
 
 
+# ---- progress in the chat ----
+
+SHOW_SECONDS = 1.0  # at most one update of the chat in this time
+SHOWN_STEPS = 6
+SCREEN = re.compile(r"Screenshot: (https?://[^\s()<>\[\]\"'\\]+)")
+
+
+def plain(words: str, most: int = 240) -> str:
+    """Words from a screen or a web page as one line of plain text: nothing in them becomes a picture, link or HTML."""
+    line = " ".join(words.split())
+    line = line if len(line) <= most else line[:most].rstrip() + "…"
+    return re.sub(r"([\\`*_{}\[\]()#+\-.:!|~$>])", r"\\\1", line.replace("&", "&amp;").replace("<", "&lt;"))
+
+
+class ChatProgress:
+    """One message in the Playground with a run's latest steps, updated as they come and taken away at the end. It is
+    only shown, never saved: the chat's history, and so an Agent's memory, does not get it."""
+
+    def __init__(self, component: Component, about: str):
+        graph, self._events = getattr(component, "graph", None), {}
+        self._message = self._timer = None
+        self._next, self._shown, self._about = 0.0, False, about
+        self._steps, self._count, self._screen = [], 0, ""
+        self._screens = getattr(component, "show_screens", False) is True
+        if getattr(component, "show_progress", True) is not True:
+            return
+        events = getattr(getattr(component, "_event_manager", None), "events", None)
+        # A program that calls the flow and streams its answer cannot take a message back: it would get the steps as
+        # part of the answer, so it gets none.
+        if not isinstance(events, dict) or not {"on_message", "on_remove_message"} <= events.keys():
+            return
+        flow, session = getattr(graph, "flow_id", None), getattr(graph, "session_id", None)
+        if not flow or not session:
+            return
+        self._events = events
+        self._message = Message(text="", sender="Machine", sender_name="FlowDesk", session_id=str(session), flow_id=str(flow),
+                                properties=Properties(source=Source(id=component.get_id(), display_name="FlowDesk", source="FlowDesk")))
+        self._ids = {"id": str(uuid.uuid4()), "session_id": str(session), "flow_id": str(flow)}
+        self._changed()
+
+    def step(self, words: str) -> None:
+        self._count += 1
+        self._steps = [*self._steps, plain(words)][-SHOWN_STEPS:]
+        self._changed()
+
+    def screen(self, words: str) -> None:
+        found = SCREEN.fullmatch(words.strip()) if self._screens else None
+        if found:
+            self._screen = found[1]
+            self._changed()
+
+    def _changed(self) -> None:
+        if self._message is not None and self._timer is None:
+            loop = asyncio.get_running_loop()
+            self._timer = loop.call_later(max(0.0, self._next - loop.time()), self._show)
+
+    def _show(self) -> None:
+        self._timer, self._next = None, asyncio.get_running_loop().time() + SHOW_SECONDS
+        # True also when it stays: after Stop the Playground no longer listens, and shows it until the chat is opened again.
+        lines = [f"**{plain(self._about)}**, latest steps:", ""]
+        if self._count > len(self._steps):
+            lines.append(f"- *{self._count - len(self._steps)} earlier*")
+        lines += [f"- {step}" for step in self._steps] or ["- Starting on the computer"]
+        if self._screen:
+            lines += ["", f"![The computer's screen]({self._screen})"]
+        with suppress(Exception):  # showing progress never stops a run
+            self._message.text = "\n".join(lines)
+            self._events["on_message"](data={**self._message.model_dump(), **self._ids})
+            self._shown = True
+
+    def close(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+        if self._shown:
+            with suppress(Exception):
+                self._events["on_remove_message"](data=self._ids)
+        self._message = None
+
+
 class ModelAccess:
     """One run's token for the model gateway, and the task it is for."""
 
@@ -522,6 +604,22 @@ class FlowDeskComponent(Component):
             value="",
             advanced=True,
             real_time_refresh=True,
+        ),
+        BoolInput(
+            name="show_progress",
+            display_name="Show Progress in Chat",
+            info="While FlowDesk works, the Playground shows its latest steps. They go away when the run ends and are not "
+               + "saved in the chat.",
+            value=True,
+            advanced=True,
+        ),
+        BoolInput(
+            name="show_screens",
+            display_name="Show Screenshots in Chat",
+            info="Also shows the computer's latest screen while a desktop task runs. Everyone who follows the chat sees "
+               + "what is on that screen.",
+            value=False,
+            advanced=True,
         ),
         # The last list of agents read from the server, kept in the flow. It holds no key.
         StrInput(name="agent_list", display_name="Agent List", value="", show=False, override_skip=True),
@@ -772,12 +870,12 @@ class FlowDeskComponent(Component):
         data = setting_values(agent, given)
         access = await self._model_access(minutes)
         if access is None:
-            return (await self._follow(url, minutes, a2a_request("message/stream", request, data), None))[1]
+            return (await self._follow(url, minutes, a2a_request("message/stream", request, data), None, agent["name"]))[1]
         over, state = asyncio.Event(), "stopped"
         trace = asyncio.create_task(self._trace(access, over))
         try:
             state, outcome = await self._follow(
-                url, minutes, a2a_request("message/stream", request, data, access.metadata), access)
+                url, minutes, a2a_request("message/stream", request, data, access.metadata), access, agent["name"])
             return outcome
         finally:
             over.set()
@@ -788,13 +886,15 @@ class FlowDeskComponent(Component):
 
             await asyncio.shield(asyncio.create_task(finish()))
 
-    async def _follow(self, url: str, minutes: int, body: dict, access: ModelAccess | None) -> tuple[str, dict]:
+    async def _follow(self, url: str, minutes: int, body: dict, access: ModelAccess | None,
+                      name: str) -> tuple[str, dict]:
         """Sends the message and follows its run: the state it ended in ("stopped" when it ran out of time), and the outcome."""
         progress: list[str] = []
         notes: list[str] = []
         found: dict = {"state": "", "text": "", "data": {}}
         snapshot: dict | None = None
         task_id = None
+        chat = ChatProgress(self, f"FlowDesk {name}")
 
         async def follow() -> None:
             nonlocal task_id, snapshot
@@ -819,8 +919,11 @@ class FlowDeskComponent(Component):
                     elif kind in FINAL_STATES:
                         found.update(state=kind, text=found["text"] or words, data=found["data"] or data)
                         return
-                    elif words and event.get("kind") == "status-update" and not words.startswith("Screenshot: "):
+                    elif words.startswith("Screenshot: "):
+                        chat.screen(words)
+                    elif words and event.get("kind") == "status-update":
                         progress.append(words)
+                        chat.step(words)
                         self.log(words, name=f"Step {len(progress)}")
 
         def ended(status: str, text: str, data: dict | None = None) -> dict:
@@ -839,6 +942,8 @@ class FlowDeskComponent(Component):
             if task_id:  # the flow was stopped: stop the work on the computer too
                 await asyncio.shield(cancel_task(url, self.a2a_key, task_id))
             raise
+        finally:
+            chat.close()
         if not found["state"] and snapshot is not None:  # where the task stands, and nothing after it
             found = snapshot
         if not found["state"]:

@@ -5,6 +5,7 @@ later with no change to the component, and what it refuses."""
 import asyncio
 import copy
 import json
+from types import SimpleNamespace
 
 import pytest
 from starlette.requests import Request
@@ -18,12 +19,16 @@ from flowdesk_server.server import app
 pytest.importorskip("lfx")
 pytest.importorskip("uvicorn")
 from lfx.custom.eval import eval_custom_component_code  # noqa: E402
+from lfx.events.event_manager import create_default_event_manager, create_stream_tokens_event_manager  # noqa: E402
 
 import test_routines  # noqa: E402
+from fakes import FakeFlowDesk  # noqa: E402
 from test_robilityflow_components import FOLDER, SINGLE, SlowFlowDesk, paired, server  # noqa: E402, F401
 from test_routines import RoutineFlowDesk  # noqa: E402
 from test_search import SearchingFlowDesk  # noqa: E402
 
+FLOW = "0f5b1c1e-0000-4000-8000-000000000001"
+PUBLIC = "http://lg.test"  # the FlowDesk server's address for browsers: see conftest.py
 CODE = (FOLDER / SINGLE).read_text(encoding="utf-8")
 
 
@@ -268,6 +273,104 @@ async def test_stopping_the_flow_and_running_out_of_time_stop_the_work(store, br
     slow = m.FlowDeskComponent(**{**values, "request": "Open the ERP", "time_limit": 1})
     assert "did not finish within 1 minutes" in (await asyncio.wait_for(slow.flowdesk_result(), 30)).text
     assert slow.status == "failed" and len([x for x in flowdesk.received if x["type"] == p.CANCEL]) == 2
+
+
+# ---- progress in the chat ----------------------------------------------------------------------
+
+
+class WatchedFlowDesk(FakeFlowDesk):
+    """Reports a step whose words come from a page, then ten more, then its screen, and works on until it is let go."""
+
+    async def _work(self) -> None:
+        self.go = asyncio.Event()
+        for self._step in range(1, 12):
+            await self._progress("action", f"Read row {self._step} ![x](http://example.org/x.png) <img src=x>\n# Title")
+        await self._progress("screenshot", "Screen", screenshot=True)
+        await self.go.wait()
+        await self._finish("succeeded", "Read 11 rows.")
+
+
+def in_chat(c, manager=create_default_event_manager):
+    """The component in a flow someone runs in the Playground, and what the Playground is sent."""
+    queue = asyncio.Queue()
+    c._id = "FlowDesk-1"
+    c._vertex = SimpleNamespace(id="FlowDesk-1", graph=SimpleNamespace(edges=[], flow_id=FLOW, session_id="chat 7"))
+    c._event_manager = manager(queue)
+
+    def sent() -> list[tuple[str, dict]]:
+        events = [json.loads(queue.get_nowait()[1]) for _ in range(queue.qsize())]
+        return [(e["event"], e["data"]) for e in events if e["event"] in ("add_message", "remove_message")]
+
+    return sent
+
+
+@pytest.mark.parametrize("screens", [False, True])
+async def test_the_steps_show_live_in_the_chat_and_go_away_at_the_end(store, broker, server, screens):
+    key, flowdesk = await paired(store, broker, cls=WatchedFlowDesk)
+    template = await refresh(new_template(), server, key)
+    c = of(template, request="Read the list", **({"show_screens": True} if screens else {}))
+    sent, seen = in_chat(c), []
+    running = asyncio.ensure_future(c.flowdesk_result())
+    async with asyncio.timeout(15):
+        while not seen or "Step 11" not in seen[-1][1]["text"]:
+            await asyncio.sleep(0.05)
+            seen += sent()
+    assert len(seen) <= 3  # eleven quick steps are not eleven updates
+    if screens:
+        async with asyncio.timeout(5):
+            while "/screenshots/" not in seen[-1][1]["text"]:
+                await asyncio.sleep(0.05)
+                seen += sent()
+    flowdesk.go.set()
+    assert "Read 11 rows." in (await running).text
+    seen += sent()
+    *shown, (last, gone) = seen
+    assert last == "remove_message" and {kind for kind, _ in shown} == {"add_message"}
+    # The Playground finds a message by these three.
+    assert {(m["id"], m["flow_id"], m["session_id"]) for _, m in seen} == {(gone["id"], FLOW, "chat 7")}
+    first, text = shown[0][1], shown[-1][1]["text"]
+    assert first["sender"] == "Machine" and first["sender_name"] == "FlowDesk" and first["properties"]["state"] == "complete"
+    assert "**FlowDesk Desktop Task**" in text and "*5 earlier*" in text and text.count("Read row") == 6
+    # Words from a page stay words: no picture, link, HTML or heading.
+    assert "![x](" not in text and "<img" not in text and "\n# " not in text and "http://example" not in text
+    assert text.count("![") == screens and (not screens or f"]({PUBLIC}/flowdesk/screenshots/" in text)
+
+
+async def test_stopping_the_flow_takes_the_steps_away(store, broker, server):
+    key, _ = await paired(store, broker, cls=SlowFlowDesk)
+    c = of(await refresh(new_template(), server, key), request="Open the ERP")
+    sent = in_chat(c)
+    running = asyncio.ensure_future(c.flowdesk_result())
+    while not c._logs:
+        await asyncio.sleep(0.05)
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+    assert sent()[-1][0] == "remove_message"
+
+
+async def test_nobody_gets_the_steps_who_should_not(store, broker, server):
+    key, _ = await paired(store, broker)
+    template = await refresh(new_template(), server, key)
+    off = of(template, request="Enter a customer", show_progress=False)
+    sent = in_chat(off)
+    assert (await off.flowdesk_result()).text and sent() == []
+    # A program that streams the flow's answer cannot take a message back, so the steps would end up in the answer.
+    called = of(template, request="Enter a customer")
+    sent = in_chat(called, create_stream_tokens_event_manager)
+    assert (await called.flowdesk_result()).text and sent() == []
+
+
+async def test_a_chat_that_fails_does_not_stop_the_work(store, broker, server):
+    key, _ = await paired(store, broker)
+    c = of(await refresh(new_template(), server, key), request="Enter a customer")
+    in_chat(c)
+
+    def broken(**_):
+        raise RuntimeError("no chat")
+
+    c._event_manager.events.update(on_message=broken, on_remove_message=broken)
+    assert (await c.flowdesk_result()).text and c.status == "succeeded"
 
 
 # ---- as an Agent's tools -----------------------------------------------------------------------
