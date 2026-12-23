@@ -157,7 +157,7 @@ def test_the_download_folder_is_set_when_adding_a_computer_and_changed_on_its_ro
     added = client.post("/flowdesk/devices", json={"name": "Front desk", "downloadFolder": "D:\\Reports"}, headers=ADMIN)
     assert added.status_code == 201
     device_id = added.json()["id"]
-    assert DeviceStore(store.path).get(device_id).download_folder == "D:\\Reports"
+    assert DeviceStore(store.database).get(device_id).download_folder == "D:\\Reports"
 
     refused = client.post("/flowdesk/devices", json={"name": "Back office", "downloadFolder": "C:\\Windows\\Temp"}, headers=ADMIN)
     assert refused.status_code == 400 and "system" in refused.json()["error"]
@@ -213,7 +213,7 @@ def test_the_settings_survive_a_restart(store, tmp_path):
     client = TestClient(app)
     client.put("/flowdesk/settings", json={"settings": {"startAtSignIn": False}}, headers=ADMIN)
     from flowdesk_server.computer_settings import SettingsDefaults
-    assert SettingsDefaults(tmp_path / "computer-settings.json").get()["startAtSignIn"] is False
+    assert SettingsDefaults(store.database).get()["startAtSignIn"] is False
 
 
 def test_a_menu_user_sets_their_own_computers_but_not_those_of_everyone(store):

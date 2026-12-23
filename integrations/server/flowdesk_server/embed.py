@@ -111,6 +111,11 @@ class Principal:
         return self.user is None
 
     @property
+    def actor(self) -> str:
+        """Who it is, for the audit log."""
+        return self.user or "admin"
+
+    @property
     def owner_filter(self) -> str | None:
         """The owner to list computers for; None lists them all (the admin, and everyone when shared)."""
         return None if self.is_admin or shared() else self.user

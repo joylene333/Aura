@@ -454,7 +454,7 @@ without pairing computers again:
 
 1. **Update the FlowDesk server first.** It still accepts computers on the old address (`/aura/ws`),
    reads `AURA_*` environment variables when the `FLOWDESK_*` one is not set (and logs a warning),
-   keeps using `.aura/devices.json` until there is a `.flowdesk/devices.json`, and sends `/aura/` to the
+   keeps its data in `.aura` until there is a store in `.flowdesk`, and sends `/aura/` to the
    new admin page `/flowdesk/`. Pairing keys and tokens issued before the rename stay valid.
 2. **Then update FlowDesk on each PC.** On first start it moves its settings, including the pairing
    token, from `%AppData%\Aura` to `%AppData%\FlowDesk`, and replaces the old start-at-sign-in entry.

@@ -8,6 +8,7 @@ import httpx
 import pytest
 from starlette.testclient import TestClient
 
+from conftest import everything_stored
 from flowdesk_server import a2a as a2a_module
 from flowdesk_server import protocol as p
 from flowdesk_server.cli import main as cli
@@ -127,8 +128,7 @@ async def test_only_a_computers_a2a_key_opens_the_endpoint(store, broker):
 
     # The A2A key is not a device token: FlowDesk cannot connect with it.
     assert store.find_by_token(key) is None
-    raw = (store._path).read_text()
-    assert key not in raw and json.loads(raw)[0]["a2a_key_hash"]
+    assert key not in everything_stored(store.database) and store.get(device.id).a2a_key_hash
 
     store.revoke_a2a_key(device.id)
     assert (await rpc(key, "SendMessage", params, **{"A2A-Version": "1.0"})).status_code == 401
@@ -545,7 +545,7 @@ def test_the_admin_api_creates_replaces_and_deletes_a_computers_a2a_key(store):
 
 
 def test_the_cli_creates_and_deletes_a2a_keys(tmp_path, capsys):
-    path = str(tmp_path / "cli.json")
+    path = str(tmp_path / "cli" / "devices.json")
     cli(["--store", path, "pair", "Laptop"])
     device_id = capsys.readouterr().out.split("(id ")[1].split(")")[0]
     assert cli(["--store", path, "a2a-key", device_id]) == 0

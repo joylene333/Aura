@@ -90,9 +90,9 @@ def test_tips_are_added_edited_and_deleted_by_the_admin():
     assert client.get("/flowdesk/notes", headers=ADMIN).json() == []
 
 
-def test_tips_are_kept_in_a_file_beside_the_computers(store, tmp_path):
+def test_tips_are_there_after_a_restart(store):
     get_note_store().add("Excel", "Use the Name Box to go to a cell.", approved=True, source="admin")
-    again = AppNoteStore(tmp_path / "app-notes.json")
+    again = AppNoteStore(store.database)
     assert [n.note for n in again.list()] == ["Use the Name Box to go to a cell."]
 
 

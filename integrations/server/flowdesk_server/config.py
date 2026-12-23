@@ -61,13 +61,19 @@ def load_env_file(path: str) -> list[str]:
     return notes
 
 
+def _has_store(path: str) -> bool:
+    """Computers were paired in this folder: devices.json, or the database it moved to."""
+    return os.path.exists(path) or os.path.exists(os.path.join(os.path.dirname(path), "flowdesk.db"))
+
+
 def default_device_store() -> str:
-    """FLOWDESK_DEVICE_STORE, else .flowdesk/devices.json; the store from before the rename is kept
+    """Where paired computers were kept before the database, and where the SQLite database is when no
+    FLOWDESK_DATABASE_URL is set: FLOWDESK_DEVICE_STORE, else .flowdesk/devices.json; the store from before the rename is kept
     while there is no new one, so paired computers stay paired."""
     configured = env("DEVICE_STORE")
     if configured:
         return configured
-    if not os.path.exists(DEFAULT_DEVICE_STORE) and os.path.exists(LEGACY_DEVICE_STORE):
+    if not _has_store(DEFAULT_DEVICE_STORE) and _has_store(LEGACY_DEVICE_STORE):
         return LEGACY_DEVICE_STORE
     return DEFAULT_DEVICE_STORE
 

@@ -49,7 +49,6 @@ import binascii
 import hmac
 import json
 import logging
-import os
 import threading
 import time
 import uuid
@@ -70,6 +69,7 @@ from .demo import routes as demo_routes
 from .taskpage import routes as task_page_routes
 from .broker import get_broker
 from .config import get_config, mark_page
+from .database import Database, DatabaseError
 from .devices import Device, DeviceStore, pairing_key, validate_app_names
 from . import computer_settings
 from . import embed
@@ -84,11 +84,18 @@ MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024
 _store: DeviceStore | None = None
 
 
+_store_lock = threading.Lock()
+
+
 def get_device_store() -> DeviceStore:
+    """The paired computers. The first call opens the database (flowdesk-server makes it before it starts serving)."""
     global _store
-    if _store is None:
-        _store = DeviceStore(get_config().device_store_path)
-    return _store
+    with _store_lock:
+        if _store is None:
+            store = DeviceStore(Database.from_settings(get_config().device_store_path))
+            store.database.watch()
+            _store = store
+        return _store
 
 
 def set_device_store(store: DeviceStore | None) -> None:
@@ -104,12 +111,11 @@ _defaults_lock = threading.Lock()
 
 
 def get_settings_defaults() -> computer_settings.SettingsDefaults:
-    """The settings for all computers, kept beside the paired computers."""
+    """The settings for all computers, in the same database as the paired computers."""
     global _defaults
     with _defaults_lock:
         if _defaults is None:
-            _defaults = computer_settings.SettingsDefaults(
-                os.path.join(os.path.dirname(os.path.abspath(get_device_store().path)), "computer-settings.json"))
+            _defaults = computer_settings.SettingsDefaults(get_device_store().database)
         return _defaults
 
 
@@ -130,11 +136,11 @@ _notes_lock = threading.Lock()
 
 
 def get_note_store() -> AppNoteStore:
-    """The tips about applications, kept beside the paired computers."""
+    """The tips about applications, in the same database as the paired computers."""
     global _notes
     with _notes_lock:
         if _notes is None:
-            _notes = AppNoteStore(os.path.join(os.path.dirname(os.path.abspath(get_device_store().path)), "app-notes.json"))
+            _notes = AppNoteStore(get_device_store().database)
         return _notes
 
 
@@ -147,7 +153,13 @@ def _bearer(headers) -> str | None:
 
 
 async def device_socket(websocket: WebSocket) -> None:
-    device = get_device_store().find_by_token(_bearer(websocket.headers))
+    try:
+        device = await asyncio.to_thread(get_device_store().find_by_token, _bearer(websocket.headers))
+    except DatabaseError as error:
+        # Not refused, or FlowDesk would stop trying: it may have been paired a moment ago by another program.
+        logger.error("A computer that is not known yet cannot be looked up: %s", error)
+        await websocket.send_denial_response(Response(status_code=503))
+        return
     if device is None:
         # Closing before accepting answers the handshake with HTTP 403; FlowDesk then stops retrying.
         await websocket.close(code=1008)
@@ -228,7 +240,11 @@ async def handle_device_message(device: Device, machine: str, message: dict) -> 
         return
     if kind == p.RESULT and payload.get("learnedNotes"):
         # Tips FlowDesk learned wait for a person to approve them on the admin page before any task gets them.
-        added = get_note_store().add_learned(device.name, payload.get("learnedNotes"))
+        try:
+            added = await asyncio.to_thread(get_note_store().add_learned, device.name, payload.get("learnedNotes"))
+        except DatabaseError as error:
+            added = 0
+            logger.error("Tips from %s could not be saved: %s", device.name, error)
         if added:
             logger.info("FlowDesk on %s saved %d tip(s) about applications; they wait for approval on the admin page", device.name, added)
 
@@ -260,7 +276,11 @@ async def _settings_on_connect(device_id: str, local) -> None:
         folder, error = computer_settings.validate_download_folder((local or {}).get("routineFolder") if isinstance(local, dict) else "")
         if folder and not error and not device.download_folder:
             changes["download_folder"] = folder
-        store.update(device_id, **changes)
+        try:
+            await asyncio.to_thread(store.update, device_id, by="the computer, on connecting", **changes)
+        except DatabaseError as error:  # taken over the next time it connects
+            logger.error("The settings of %s could not be saved: %s", device.name, error)
+            return
         if own or len(changes) > 1:
             logger.info("Kept the settings %s had on the computer as its own: %s", device.name,
                         ", ".join(sorted(own)) + (", download folder" if len(changes) > 1 else ""))
@@ -351,7 +371,8 @@ async def pair_device(request: Request) -> Response:
     folder, error = computer_settings.validate_download_folder(body.get("downloadFolder"))
     if error:
         return JSONResponse({"error": error}, 400)
-    device, token = get_device_store().pair(name, owner=principal.owner_for_new(), download_folder=folder or "")
+    device, token = await asyncio.to_thread(
+        get_device_store().pair, name, owner=principal.owner_for_new(), download_folder=folder or "", by=principal.actor)
     return JSONResponse({"id": device.id, "name": device.name,
                          "pairingKey": pairing_key(get_config().socket_url(), token)}, 201)
 
@@ -379,7 +400,7 @@ async def put_app_names(request: Request) -> Response:
         return JSONResponse({"error": "not found"}, 404)
     own = computer_settings.own_values(device)
     own["appNames"] = names
-    device = store.update(device.id, settings=own, app_names=names)
+    device = await asyncio.to_thread(store.update, device.id, by=principal.actor, settings=own, app_names=names)
     logger.info("Application names for %s: %d", device.name, len(names))
     return JSONResponse({"id": device.id, "appNames": names})
 
@@ -416,7 +437,7 @@ async def put_defaults(request: Request) -> Response:
     values, error = computer_settings.validate((body or {}).get("settings") if isinstance(body, dict) else None, partial=False)
     if error:
         return JSONResponse({"error": error}, 400)
-    saved = get_settings_defaults().set(values)
+    saved = await asyncio.to_thread(get_settings_defaults().set, values, by="admin")
     logger.info("Settings for all computers saved")
     sent = 0
     for device in get_device_store().list():
@@ -425,9 +446,11 @@ async def put_defaults(request: Request) -> Response:
 
 
 def _device_for(request: Request) -> tuple[Device | None, Response | None]:
+    """The computer a request is about, if its caller may manage it."""
     principal, denied = _principal(request)
     if denied is not None:
         return None, denied
+    request.state.actor = principal.actor
     device = get_device_store().get(request.path_params["device_id"])
     if device is None or not principal.may_manage(device.owner):
         return None, JSONResponse({"error": "not found"}, 404)
@@ -451,7 +474,8 @@ async def put_device_settings(request: Request) -> Response:
     if error:
         return JSONResponse({"error": error}, 400)
     # The names are kept where versions before these settings read them, too.
-    device = get_device_store().update(device.id, settings=own, app_names=dict(own.get("appNames") or {}))
+    device = await asyncio.to_thread(
+        get_device_store().update, device.id, by=request.state.actor, settings=own, app_names=dict(own.get("appNames") or {}))
     logger.info("Settings for %s saved (own values: %s)", device.name, ", ".join(sorted(own)) or "none")
     sent = await send_settings(device.id)
     return JSONResponse({**_section_view(get_settings_defaults().get(), device), "sent": sent})
@@ -465,7 +489,7 @@ async def put_download_folder(request: Request) -> Response:
     folder, error = computer_settings.validate_download_folder((body or {}).get("folder") if isinstance(body, dict) else None)
     if error:
         return JSONResponse({"error": error}, 400)
-    device = get_device_store().update(device.id, download_folder=folder or "")
+    device = await asyncio.to_thread(get_device_store().update, device.id, by=request.state.actor, download_folder=folder or "")
     logger.info("Download folder for %s: %s", device.name, device.download_folder or "(the computer's Downloads/FlowDesk)")
     sent = await send_settings(device.id)
     return JSONResponse({"id": device.id, "downloadFolder": device.download_folder, "sent": sent})
@@ -478,7 +502,7 @@ async def revoke_device(request: Request) -> Response:
     if not principal.is_admin and not _owned(principal, request.path_params["device_id"]):
         return JSONResponse({"error": "not found"}, 404)
     device_id = request.path_params["device_id"]
-    if not get_device_store().revoke(device_id):
+    if not await asyncio.to_thread(get_device_store().revoke, device_id, by=principal.actor):
         return JSONResponse({"error": "not found"}, 404)
     # Disconnect it now, wherever it is connected; it then stops retrying.
     await get_broker().send_to_device(device_id, {"type": p.SERVER_CLOSE, "code": 4401})
@@ -492,7 +516,7 @@ async def create_a2a_key(request: Request) -> Response:
         return denied
     if not principal.is_admin and not _owned(principal, request.path_params["device_id"]):
         return JSONResponse({"error": "not found"}, 404)
-    created = get_device_store().create_a2a_key(request.path_params["device_id"])
+    created = await asyncio.to_thread(get_device_store().create_a2a_key, request.path_params["device_id"], by=principal.actor)
     if created is None:
         return JSONResponse({"error": "not found"}, 404)
     device, key = created
@@ -507,7 +531,7 @@ async def delete_a2a_key(request: Request) -> Response:
         return denied
     if not principal.is_admin and not _owned(principal, request.path_params["device_id"]):
         return JSONResponse({"error": "not found"}, 404)
-    if not get_device_store().revoke_a2a_key(request.path_params["device_id"]):
+    if not await asyncio.to_thread(get_device_store().revoke_a2a_key, request.path_params["device_id"], by=principal.actor):
         return JSONResponse({"error": "not found"}, 404)
     return Response(status_code=204)
 
@@ -619,7 +643,7 @@ async def add_note(request: Request) -> Response:
     cleaned, error = validate_note(body)
     if cleaned is None:
         return JSONResponse({"error": error}, 400)
-    note = get_note_store().add(*cleaned, approved=True, source="admin")
+    note = await asyncio.to_thread(get_note_store().add, *cleaned, approved=True, source="admin")
     if note is None:
         return JSONResponse({"error": "That tip is already there, or there are too many tips."}, 409)
     return JSONResponse(note.public(), status_code=201)
@@ -634,7 +658,8 @@ async def update_note(request: Request) -> Response:
     cleaned, error = validate_note(body)
     if cleaned is None:
         return JSONResponse({"error": error}, 400)
-    note = get_note_store().update(request.path_params["note_id"], *cleaned, approved=body.get("approved") is True)
+    note = await asyncio.to_thread(get_note_store().update, request.path_params["note_id"], *cleaned,
+                                   approved=body.get("approved") is True)
     if note is None:
         return JSONResponse({"error": "not found"}, 404)
     return JSONResponse(note.public())
@@ -643,7 +668,7 @@ async def update_note(request: Request) -> Response:
 async def delete_note(request: Request) -> Response:
     if (denied := _admin(request)) is not None:
         return denied
-    if not get_note_store().delete(request.path_params["note_id"]):
+    if not await asyncio.to_thread(get_note_store().delete, request.path_params["note_id"]):
         return JSONResponse({"error": "not found"}, 404)
     return Response(status_code=204)
 
@@ -722,9 +747,16 @@ routes = [
 ]
 
 
+async def database_problem(request: Request, error: DatabaseError) -> Response:
+    logger.error("%s %s could not be done: %s", request.method, request.url.path, error)
+    return JSONResponse({"error": "FlowDesk's database does not answer, so nothing was changed. Try again in a moment. Connected "
+                                  "computers stay connected."}, 503)
+
+
 def include_flowdesk_routes(app) -> None:
     """Add FlowDesk's routes to an existing Starlette or FastAPI app."""
     app.router.routes.extend(routes)
+    app.add_exception_handler(DatabaseError, database_problem)
 
 
-app = Starlette(routes=routes)
+app = Starlette(routes=routes, exception_handlers={DatabaseError: database_problem})

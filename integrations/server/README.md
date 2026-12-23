@@ -70,6 +70,12 @@ flowdesk-server --env-file /path/to/RobilityFlow/.env
 `flowdesk-server` is a plain [Starlette](https://www.starlette.io) app run with uvicorn. To host it another way,
 serve `flowdesk_server.server:app`, or call `include_flowdesk_routes(app)` on your own Starlette app.
 
+### Where data is kept
+
+Paired computers (as hashes of their keys), settings, learned web tasks, tips and an audit log are kept in a database: a
+SQLite file in `.flowdesk` to try FlowDesk, or PostgreSQL. Setting up PostgreSQL, the move from the earlier JSON files,
+encryption and backups are in [docs/DATABASE.md](../../docs/DATABASE.md).
+
 ## Pair a computer and give it an A2A key
 
 FlowDesk's model is set in `.env` (`FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_ENDPOINT`, `FLOWDESK_LLM_MODEL`,
@@ -101,8 +107,8 @@ On the admin page, sign in with `FLOWDESK_ADMIN_TOKEN`. It shows the model in us
   (it knows the real folders there): if it refuses one, it saves to `Downloads/FlowDesk` and the computer's row
   says why.
 * In the FlowDesk menu of another application, a user changes the settings of their own computers only; the
-  settings for all computers are the admin's. The defaults are kept in `computer-settings.json` beside the paired
-  computers.
+  settings for all computers are the admin's. The defaults are kept, encrypted, in the
+  database.
 
 The **Learned web tasks** list shows the web requests FlowDesk has learned ([below](#web-routines)), with **Forget**.
 With `FLOWDESK_ADMIN_ADVANCED=true` the page also shows **Tips about applications**, and on each row **Remove A2A key**
@@ -233,7 +239,7 @@ What happens:
 2. **The next times**, the server knows the request by its words (no model call): the same words, with the inputs'
    values free, so *…select the category as Manuals…* reuses the steps learned from *…as Reports…*. Case, spacing and
    punctuation do not matter. FlowDesk **runs the steps without the model** (about a minute for the request above).
-   The learned steps are shared by all the paired computers; each saves into its own folder.
+   The learned steps are used for the computers of the person who taught them; each saves into its own folder.
 3. **The same job in other words.** A request that is not known by its words, on a website FlowDesk has learned
    tasks on (the host of its first web address), is sent with up to 5 of them, the closest in words first. FlowDesk
    asks its model once whether the request is one of those jobs, and with which values ("Checking whether FlowDesk
@@ -273,8 +279,8 @@ What happens:
 * Routines never type passwords and do not open local or private addresses. Pages that need a sign-in, a captcha or
   reading pictures are not for routines: use a desktop task.
 * The admin page's **Learned web tasks** list shows each learned request, the values that may change, its steps in
-  words and its last run; **Forget** removes it, and the next such request is learned anew. They are kept in
-  `web-routines.json` beside the paired computers (at most 300: the least recently used make room). The admin API
+  words and its last run; **Forget** removes it, and the next such request is learned anew. They are kept,
+  encrypted, in the database (at most 300 per owner: the least recently used make room). The admin API
   (admin token): `GET /flowdesk/routines`, `DELETE /flowdesk/routines/{id}` and `GET /flowdesk/routines/runs/{runId}`
   (with the steps so far while it runs).
 * Routines saved or added by hand with earlier versions are no longer run (they have no request to be known by):
@@ -370,7 +376,9 @@ See `.env.example`.
 | `FLOWDESK_EMBED_ORIGINS` | Addresses of applications that show the FlowDesk menu in a frame, such as RobilityFlow (`http://192.168.1.20:8080`), spaces between them. See [the FlowDesk menu guide](../../docs/ROBILITYFLOW-MENU.md). |
 | `FLOWDESK_EMBED_SHARED` | `true` lets every user of the menu see and manage every computer. Default: each user sees only the computers they paired there. |
 | `FLOWDESK_LANGFLOW_URL` | Where people open Langflow, for **Langflow + preview**. Default `http://localhost:7860`; it may include a path, such as the flow's own page. |
-| `FLOWDESK_DEVICE_STORE` | JSON file of paired computers (hashes only). Default `.flowdesk/devices.json`. |
+| `FLOWDESK_DATABASE_URL` | The PostgreSQL database: `postgresql://<user>:<password>@host:5432/flowdesk` (`pip install -e ".[postgres]"`). Without it, a SQLite file, `.flowdesk/flowdesk.db`. See [docs/DATABASE.md](../../docs/DATABASE.md). |
+| `FLOWDESK_DATA_KEY` | Encrypts stored settings and learned web tasks: a random string of 32 characters or more. Needed with `FLOWDESK_DATABASE_URL`. |
+| `FLOWDESK_DEVICE_STORE` | Where earlier versions kept paired computers (default `.flowdesk/devices.json`): their data is moved from that folder, and the SQLite file is there. |
 | `FLOWDESK_REDIS_URL` | A `redis://` URL to share connections, task events and screenshots between processes (`pip install -e ".[redis]"`). Without it everything is kept in memory. |
 
 ## A FlowDesk menu in another application
@@ -395,7 +403,7 @@ In flows, FlowDesk's own components call the three A2A agents with a computer's 
   hard looks (game boards, charts) can still be set through the API, kept in memory like the main one; the page no
   longer offers it, since FlowDesk's one model does the work (it must accept images for desktop tasks). APIs: `GET/PUT/DELETE /flowdesk/llm/vision`,
   `GET/POST /flowdesk/notes`, `PUT/DELETE /flowdesk/notes/{id}`, all with the admin token. Tips are kept in
-  `app-notes.json` beside the device store.
+  the database.
 * **One task per computer.** A new request while FlowDesk waits for an answer is told what it is waiting for;
   while it works, a message checks on it. A task the server no longer knows (it restarted mid-task) is stopped on
   the computer, so FlowDesk never keeps working for nobody, and a new task can start.
@@ -412,6 +420,9 @@ In flows, FlowDesk's own components call the three A2A agents with a computer's 
 pip install -e ".[test]"
 pytest
 ```
+
+They run on SQLite. To run them on PostgreSQL, set `FLOWDESK_TEST_DATABASE_URL` to a PostgreSQL server's address with a
+login that may create databases; each run makes a database of its own and removes it.
 
 They cover the WebSocket route and pairing, the admin page and model settings, the `flowdesk-server` command, the
 watchdog, and the A2A endpoint with the official A2A client (blocking, streaming, 0.3, questions, stop, busy and

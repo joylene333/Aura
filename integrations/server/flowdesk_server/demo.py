@@ -15,6 +15,7 @@ Routes (see server.py for the others):
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from starlette.requests import Request
@@ -63,7 +64,7 @@ async def demo_computer(request: Request) -> Response:
         return _off()
     from .server import get_device_store
 
-    device = get_device_store().find_by_a2a_key(_api_key(request))
+    device = await asyncio.to_thread(get_device_store().find_by_a2a_key, _api_key(request))
     if device is None:
         return JSONResponse({"error": "That A2A key is not right. Copy the computer's A2A key from the FlowDesk admin "
                                       "page (Computers, A2A key)."}, 401, headers={"Cache-Control": "no-store"})

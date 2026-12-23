@@ -85,6 +85,7 @@ def test_only_flowdesks_own_names_are_read_from_a_shared_file(tmp_path, clean_en
 def test_a_started_server_holds_none_of_the_other_programs_secrets(tmp_path, clean_environment, monkeypatch, capsys):
     (tmp_path / "shared.env").write_text(SHARED)
     calls = []
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(uvicorn, "run", lambda *args, **kwargs: calls.append(kwargs["port"]))
     config_module.get_config.cache_clear()
     assert serve.main(["--env-file", str(tmp_path / "shared.env")]) == 0
@@ -107,6 +108,6 @@ def test_a_file_others_can_open_is_pointed_out(tmp_path, clean_environment):
 def test_flowdesk_devices_reads_the_same_file(tmp_path, clean_environment, capsys):
     from flowdesk_server import cli
 
-    (tmp_path / "shared.env").write_text(f"FLOWDESK_DEVICE_STORE={tmp_path / 'here.json'}\nFLOWDESK_LLM_API_KEY=k\n")
+    (tmp_path / "shared.env").write_text(f"FLOWDESK_DEVICE_STORE={tmp_path / 'here' / 'devices.json'}\nFLOWDESK_LLM_API_KEY=k\n")
     assert cli.main(["--env-file", str(tmp_path / "shared.env"), "pair", "Front desk"]) == 0
-    assert (tmp_path / "here.json").exists()
+    assert (tmp_path / "here" / "flowdesk.db").exists()

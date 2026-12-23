@@ -20,6 +20,7 @@ appear in A2A messages.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
@@ -271,7 +272,7 @@ def _get_dispatcher():
 async def search_route(request: Request) -> Response:
     from .server import get_device_store
 
-    device = get_device_store().find_by_a2a_key(_api_key(request))
+    device = await asyncio.to_thread(get_device_store().find_by_a2a_key, _api_key(request))
     if device is None:
         return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {
             "code": -32600, "message": "Send this computer's A2A key from the FlowDesk admin page in the x-api-key header "

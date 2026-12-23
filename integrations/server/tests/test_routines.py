@@ -547,7 +547,7 @@ def test_a_full_store_makes_room_by_forgetting_the_least_recently_used(store, mo
 # ---- the admin list -------------------------------------------------------------------------
 
 
-def test_the_admin_page_lists_the_learned_requests_and_forgets_one(tmp_path):
+def test_the_admin_page_lists_the_learned_requests_and_forgets_one(store):
     client = TestClient(app)
     assert client.get("/flowdesk/routines").status_code == 401
     assert client.get("/flowdesk/routines", headers={"Authorization": "Bearer wrong"}).status_code == 401
@@ -555,8 +555,7 @@ def test_the_admin_page_lists_the_learned_requests_and_forgets_one(tmp_path):
     [listed] = client.get("/flowdesk/routines", headers=ADMIN).json()
     assert listed["id"] == item.id and listed["request"] == FIRST and listed["computer"] == "Front desk"
     assert listed["stepsInWords"][1] == 'Choose {category} in "#category"' and "approved" not in listed
-    with open(tmp_path / "web-routines.json", encoding="utf-8") as f:  # kept beside the paired computers
-        assert json.load(f)[0]["instructions"] == FIRST
+    assert routines_module.RoutineStore(store.database).get(item.id).instructions == FIRST  # and after a restart
     # Nothing is added, edited, approved or run by hand any more.
     assert client.post("/flowdesk/routines", json=LEARNED, headers=ADMIN).status_code == 405
     assert client.put(f"/flowdesk/routines/{item.id}", json={}, headers=ADMIN).status_code == 405

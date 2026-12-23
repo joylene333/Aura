@@ -26,6 +26,7 @@ To add an agent: describe it here with `register`, and give it a route at its pa
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 
 from starlette.requests import Request
@@ -276,7 +277,7 @@ async def list_agents(request: Request) -> Response:
     from .a2a import _api_key
     from .server import get_device_store
 
-    if get_device_store().find_by_a2a_key(_api_key(request)) is None:
+    if await asyncio.to_thread(get_device_store().find_by_a2a_key, _api_key(request)) is None:
         return JSONResponse({"error": "Send this computer's A2A key from the FlowDesk admin page in the x-api-key header "
                                       "(or as a bearer token)."}, 401,
                             headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})

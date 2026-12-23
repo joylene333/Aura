@@ -16,8 +16,11 @@ category, click Search and download the PDF files"), sent to the computer's A2A 
   otherwise does the request with the model again: the new steps replace the old ones.
 
 The learned steps are data, never code: a short list of steps from a fixed set (open, fill, choose, click, waitFor,
-collect, download, clickDownload), with named inputs such as {category}. They are kept in a JSON file beside the
-paired computers (web-routines.json), hold no keys, and are shared by all the paired computers.
+collect, download, clickDownload), with named inputs such as {category}. They are kept, encrypted, in the database
+(web_routines) and hold no keys. A learned web task belongs to the owner of the computer it was learned on, and is used
+for that owner's computers only: a user of the menu has their own, and the computers paired on the admin page share
+theirs. (With FLOWDESK_EMBED_SHARED everyone manages every computer, and shares every task.) Tasks learned before tasks
+had owners stay everyone's: a user's new steps or words for one are kept as that user's own copy.
 
 Routes (see server.py for the others):
 - GET  /flowdesk/a2a/routines/.well-known/agent-card.json  The agent card (also at .../agent.json)
@@ -39,9 +42,9 @@ task whose id is the run's: each step is a `working` update, and it ends `comple
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
-import os
 import re
 import threading
 import time
@@ -69,7 +72,7 @@ from a2a.utils.errors import (
     UnsupportedOperationError,
 )
 
-from . import agents
+from . import agents, database, embed
 from . import protocol as p
 from .a2a import (
     CANCEL_WAIT_SECONDS,
@@ -84,6 +87,7 @@ from .a2a import (
 from .a2a import wait_seconds as a2a_wait_seconds
 from .broker import get_broker
 from .config import env, get_config
+from .database import DatabaseError, Table
 from .desktop_task import model_problem
 from .gateway import WEB_ROUTINE, GatewayRefused, hide_tokens_in_logs, model_for, take_token
 from .settings import current_llm_settings
@@ -304,6 +308,8 @@ class WebRoutine:
     created_at: str = field(default_factory=_now)
     updated_at: str = field(default_factory=_now)
     last_run: dict | None = None
+    owner: str = ""  # the owner of the computer it was learned on ("" for the ones paired on the admin page)
+    shared: bool = False  # everyone's: learned before tasks had owners
 
     def routine(self) -> dict:
         """What FlowDesk gets."""
@@ -313,124 +319,144 @@ class WebRoutine:
         return {"id": self.id, **self.routine(), "request": self.instructions,
                 "wordings": [w["request"] for w in _wordings(self)],
                 "source": self.source,
+                "owner": self.owner or None, "shared": self.shared,
                 "computer": self.computer, "createdAt": self.created_at, "updatedAt": self.updated_at,
                 "lastRun": self.last_run, "stepsInWords": [describe_step(s) for s in self.steps]}
 
 
-class RoutineStore:
-    def __init__(self, path: str | os.PathLike):
-        self._path = os.fspath(path)
-        self._lock = threading.Lock()
-        self._items: list[WebRoutine] = []
-        self._load()
+CONTENT = ("name", "description", "inputs", "steps", "instructions", "wordings", "last_run")
+"""What may say something about the work: encrypted together."""
 
-    def _load(self) -> None:
-        try:
-            with open(self._path, encoding="utf-8") as f:
-                raw = json.load(f)
-        except FileNotFoundError:
-            return
-        except (OSError, ValueError):
-            raw = []
+
+class RoutineStore(Table):
+    """The learned web tasks, in the database's `web_routines` table."""
+
+    sql = database.web_routines
+
+    @classmethod
+    def to_row(cls, db: database.Database, item: WebRoutine) -> dict:
+        row = {k: v for k, v in asdict(item).items() if k not in CONTENT}
+        row["content"] = db.vault.encrypt({k: getattr(item, k) for k in CONTENT}, f"web_routines.content:{item.id}")
+        return row
+
+    @classmethod
+    def from_row(cls, db: database.Database, row) -> WebRoutine:
+        content = db.vault.decrypt(row["content"], f"web_routines.content:{row['id']}")
         known = WebRoutine.__dataclass_fields__
-        self._items = [WebRoutine(**{k: v for k, v in item.items() if k in known})
-                       for item in raw if isinstance(item, dict)]
-
-    def _save(self) -> None:
-        os.makedirs(os.path.dirname(self._path) or ".", exist_ok=True)
-        temporary = self._path + ".tmp"
-        with open(temporary, "w", encoding="utf-8") as f:
-            json.dump([asdict(r) for r in self._items], f, ensure_ascii=False, indent=1)
-        os.replace(temporary, self._path)
+        return WebRoutine(**{k: row[k] for k in known if k not in CONTENT}, **{k: v for k, v in content.items() if k in known})
 
     def list(self) -> list[WebRoutine]:
-        with self._lock:
-            return list(self._items)
+        """Every learned task, for the admin page. For a request, see visible_to."""
+        return list(self.items)
+
+    def visible_to(self, owner: str | None) -> list[WebRoutine]:
+        """The tasks a request from this owner's computer may use: their own, and everyone's unless they have their own
+        for the same request."""
+        return _visible(self.items, owner)
 
     def get(self, routine_id: str) -> WebRoutine | None:
-        with self._lock:
-            return next((r for r in self._items if r.id == routine_id), None)
+        return next((r for r in self.items if r.id == routine_id), None)
 
     def find(self, name: str) -> WebRoutine | None:
-        with self._lock:
-            return next((r for r in self._items if r.name.lower() == _clean(name).lower()), None)
-
-    def _taken(self, name: str, other_than: str | None = None) -> bool:
-        return any(r.name.lower() == name.lower() and r.id != other_than for r in self._items)
+        return next((r for r in self.items if r.name.lower() == _clean(name).lower()), None)
 
     def add(self, routine: dict, *, source: str = "learned", computer: str | None = None,
-            instructions: str | None = None, rename: bool = False) -> tuple[WebRoutine | None, str | None]:
-        """Adds a routine. A name already in use is an error, or (rename) gets a number: "Name (2)". When the store
-        is full, the routine used least recently makes room."""
-        with self._lock:
-            if len(self._items) >= MAX_ROUTINES:
-                self._items.sort(key=_last_used)
-                del self._items[:len(self._items) - MAX_ROUTINES + 1]
+            instructions: str | None = None, rename: bool = False, owner: str | None = None) -> tuple[WebRoutine | None, str | None]:
+        """Adds a routine. A name already in use is an error, or (rename) gets a number: "Name (2)". When its owner has
+        too many, the one used least recently makes room."""
+        with self.change() as change:
             name = routine["name"]
-            if self._taken(name):
+            taken = {r.name.lower() for r in _visible(change.items, owner)}
+            if name.lower() in taken:
                 if not rename:
                     return None, f'There is already a routine named "{name}".'
                 number = 2
-                while self._taken(f"{name[:MAX_NAME - 6]} ({number})"):
+                while f"{name[:MAX_NAME - 6]} ({number})".lower() in taken:
                     number += 1
                 name = f"{name[:MAX_NAME - 6]} ({number})"
+            own = [r for r in change.items if not r.shared and r.owner == (owner or "")]
+            for old in sorted(own, key=_last_used)[:max(0, len(own) - MAX_ROUTINES + 1)]:
+                change.items.remove(old)
             item = WebRoutine(id=uuid.uuid4().hex[:12], name=name, description=routine["description"],
                               inputs=routine["inputs"], steps=routine["steps"], source=source,
-                              computer=computer, instructions=instructions)
-            self._items.append(item)
-            self._save()
-            return item, None
+                              computer=computer, instructions=instructions, owner=owner or "")
+            change.items.append(item)
+        return item, None
+
+    def _for(self, items: list[WebRoutine], routine_id: str, owner: str | None) -> WebRoutine | None:
+        """The routine to change: for one that is everyone's, a copy that belongs to `owner`, so that what one user asks
+        for never reaches the others."""
+        item = next((r for r in items if r.id == routine_id), None)
+        if item is not None and item.shared:
+            item = copy.deepcopy(item)
+            item.id, item.shared, item.owner = uuid.uuid4().hex[:12], False, owner or ""
+            items.append(item)
+        return item
 
     def replace(self, routine_id: str, routine: dict, *, computer: str | None = None,
-                instructions: str | None = None) -> WebRoutine | None:
+                instructions: str | None = None, owner: str | None = None) -> WebRoutine | None:
         """Gives a routine new steps (and inputs), keeping its name; with `instructions`, the request they were
         learned from. None when it is gone."""
-        with self._lock:
-            item = next((r for r in self._items if r.id == routine_id), None)
-            if item is None:
-                return None
-            if instructions is not None and item.instructions and _word_list(item.instructions) != _word_list(instructions):
-                # The request the steps were learned from before is still a way of asking for them.
-                before = {i["name"]: i.get("default") or "" for i in item.inputs}
-                item.wordings = _with_wording(item.wordings, item.instructions, before, instructions)
-            item.description, item.inputs, item.steps = routine["description"], routine["inputs"], routine["steps"]
-            if instructions is not None:
-                item.instructions = instructions
-            if computer is not None:
-                item.computer = computer
-            item.approved, item.source, item.updated_at = True, "learned", _now()
-            self._save()
-            return item
+        with self.change() as change:
+            item = self._for(change.items, routine_id, owner)
+            if item is not None:
+                if instructions is not None and item.instructions and _word_list(item.instructions) != _word_list(instructions):
+                    # The request the steps were learned from before is still a way of asking for them.
+                    before = {i["name"]: i.get("default") or "" for i in item.inputs}
+                    item.wordings = _with_wording(item.wordings, item.instructions, before, instructions)
+                item.description, item.inputs, item.steps = routine["description"], routine["inputs"], routine["steps"]
+                if instructions is not None:
+                    item.instructions = instructions
+                if computer is not None:
+                    item.computer = computer
+                item.approved, item.source, item.updated_at = True, "learned", _now()
+        return item
 
-    def add_wording(self, routine_id: str, wording: str, values: dict | None = None) -> bool:
+    def add_wording(self, routine_id: str, wording: str, values: dict | None = None, owner: str | None = None) -> str | None:
         """Remembers another way of asking for a routine (one the model recognised), with the values it said, so that
-        it is known again by its words, without the model. False when the routine is gone or knows these words."""
-        with self._lock:
-            item = next((r for r in self._items if r.id == routine_id), None)
-            if item is None or not _clean(wording):
-                return False
-            words = _word_list(wording)
-            if words == _word_list(item.instructions or "") or any(_word_list(w["request"]) == words for w in _wordings(item)):
-                return False
-            item.wordings = _with_wording(item.wordings, wording, values or {}, item.instructions)
-            self._save()
-            return True
+        it is known again by its words, without the model. The routine's id (a copy's, for one that is everyone's), or
+        None when the routine is gone or knows these words."""
+        kept = self.get(routine_id)
+        words = _word_list(wording)
+        if kept is None or not _clean(wording) or words == _word_list(kept.instructions or "") \
+                or any(_word_list(w["request"]) == words for w in _wordings(kept)):
+            return None
+        with self.change() as change:
+            item = self._for(change.items, routine_id, owner)
+            if item is not None:
+                item.wordings = _with_wording(item.wordings, wording, values or {}, item.instructions)
+        return item.id if item is not None else None
 
     def record_run(self, routine_id: str, run: dict) -> None:
-        with self._lock:
-            item = next((r for r in self._items if r.id == routine_id), None)
-            if item is not None:
-                item.last_run = run
-                self._save()
+        with self.change() as change:
+            for item in change.items:
+                if item.id == routine_id:
+                    item.last_run = run
 
-    def delete(self, routine_id: str) -> bool:
-        with self._lock:
-            before = len(self._items)
-            self._items = [r for r in self._items if r.id != routine_id]
-            if len(self._items) == before:
-                return False
-            self._save()
-            return True
+    def delete(self, routine_id: str, by: str = "") -> bool:
+        with self.change() as change:
+            item = next((r for r in change.items if r.id == routine_id), None)
+            if item is not None:
+                change.items.remove(item)
+                change.audit("web-task.forgotten", by)
+        return item is not None
+
+
+def _visible(items: list[WebRoutine], owner: str | None) -> list[WebRoutine]:
+    """The owner's own, then the others they may use, without the ones that have the name or the request of their own."""
+    own = [r for r in items if not r.shared and r.owner == (owner or "")]
+    names = {r.name.lower() for r in own}
+    requests = {tuple(_word_list(r.instructions)) for r in own if r.instructions}
+    everyones = embed.shared()
+    for r in items:
+        if not r.shared and (not everyones or r.owner == (owner or "")):
+            continue
+        request = tuple(_word_list(r.instructions or ""))
+        if r.name.lower() not in names and (not request or request not in requests):
+            names.add(r.name.lower())
+            requests.add(request)
+            own.append(r)
+    return own
 
 
 MAX_WORDINGS = 20
@@ -466,14 +492,13 @@ _store_lock = threading.Lock()
 
 
 def get_routine_store() -> RoutineStore:
-    """The routines, kept beside the paired computers."""
+    """The routines, in the same database as the paired computers."""
     from .server import get_device_store
 
     global _store
     with _store_lock:
         if _store is None:
-            folder = os.path.dirname(os.path.abspath(get_device_store().path))
-            _store = RoutineStore(os.path.join(folder, "web-routines.json"))
+            _store = RoutineStore(get_device_store().database)
         return _store
 
 
@@ -713,6 +738,8 @@ async def start_run(device_id: str, prompt: str, *, folder: str | None = None, n
     before goes with the steps learned then and the values it says, to run without the model; a new one is done
     with the model, and its steps come back to be kept. `llm` is the caller's gateway for this run (else FlowDesk's
     own model)."""
+    from .server import get_device_store
+
     broker = get_broker()
     status, computer = await _computer(device_id)
     if status is None:
@@ -737,7 +764,9 @@ async def start_run(device_id: str, prompt: str, *, folder: str | None = None, n
         request["name"] = _clean(name)[:MAX_NAME]
     llm = llm or current_llm_settings(get_config())
     no_model = model_problem(llm)
-    routine, said = learned_for(prompt, get_routine_store().list()) if supports_prompts(status) else (None, {})
+    device = get_device_store().get(device_id)
+    learned = get_routine_store().visible_to(device.owner if device else None)
+    routine, said = learned_for(prompt, learned) if supports_prompts(status) else (None, {})
     if routine is not None:
         values, problem = run_values(routine.routine(), said)
         if values is None:  # a value it says cannot be used: done with the model instead
@@ -758,7 +787,7 @@ async def start_run(device_id: str, prompt: str, *, folder: str | None = None, n
         # this is one of those jobs in other words; if not (or with none), the request is done with the model and
         # learned. A FlowDesk older than requests in plain words learns (and does) the request.
         if supports_prompts(status):
-            candidates = same_site_candidates(prompt, get_routine_store().list())
+            candidates = same_site_candidates(prompt, learned)
             request.update({"prompt": prompt, "llm": llm, "candidates": [r.routine() for r in candidates]})
         else:
             request.update({"learn": prompt, "llm": llm})
@@ -923,16 +952,18 @@ def _keep_learned(learned: dict, result: dict, info: dict, device) -> None:
             used = None
     if used is None and relearned:
         words = [w for w, _, _ in _words(prompt)]
-        used = next((r for r in store.list() if r.instructions and [w for w, _, _ in _words(r.instructions)] == words), None)
+        used = next((r for r in store.visible_to(device.owner) if r.instructions and [w for w, _, _ in _words(r.instructions)] == words), None)
     if used is not None:
-        item = store.replace(used.id, routine, computer=device.name, instructions=prompt if relearned else None)
+        item = store.replace(used.id, routine, computer=device.name, instructions=prompt if relearned else None, owner=device.owner)
         if item is not None:
+            if info.get("routineId") == used.id:
+                info["routineId"] = item.id
             result["learnedRoutineId"], result["learnedRoutineName"] = item.id, item.name
             result["message"] = (str(result.get("message") or "") + " FlowDesk keeps the new steps for this request: "
                                  "next time they run without the model.").strip()
             logger.info("FlowDesk on %s gave %r new steps", device.name, item.name)
             return
-    item, problem = store.add(routine, computer=device.name, instructions=prompt, rename=True)
+    item, problem = store.add(routine, computer=device.name, instructions=prompt, rename=True, owner=device.owner)
     if item is None:
         result["outcome"] = p.ROUTINE_FAILED
         result["message"] = f"FlowDesk did the work, but its steps could not be kept: {problem}"
@@ -943,18 +974,17 @@ def _keep_learned(learned: dict, result: dict, info: dict, device) -> None:
     logger.info("FlowDesk on %s learned the steps of %r", device.name, item.name)
 
 
-def _remember_wording(routine_id: str, info: dict, result: dict, learned, device) -> None:
+def _remember_wording(routine_id: str, info: dict, result: dict, device) -> None:
     """After the model recognised a request in other words as a learned job, and its steps did the job, those words
     are kept as another way of asking for it: the next request worded like this is known without the model. (When the
     steps failed and were learned again, the new steps are kept with these words instead: see _keep_learned.)"""
-    if learned is not None or result.get("outcome") != p.ROUTINE_SUCCEEDED:
-        return
     store = get_routine_store()
     routine = store.get(routine_id)
     if routine is None:
         return
     result["recognisedAs"] = routine.name
-    if store.add_wording(routine_id, info.get("instructions") or "", result.get("usedInputs") or {}):
+    if kept := store.add_wording(routine_id, info.get("instructions") or "", result.get("usedInputs") or {}, device.owner):
+        info["routineId"] = kept
         result["message"] = (str(result.get("message") or "") + f' FlowDesk recognised this request as "{routine.name}", '
                              "done before in other words, and knows these words from now on: the next time they run "
                              "without the model.").strip()
@@ -985,16 +1015,25 @@ async def handle_routine_result(device, message: dict) -> None:
     recognised = (info.get("candidates") or {}).get(used) if isinstance(used, str) and not info.get("routineId") else None
     if recognised:
         info["routineId"] = recognised
-        _remember_wording(recognised, info, result, learned, device)
-    if learned is not None:
-        result["replaces"] = replaces
-        _keep_learned(learned, result, info, device)
-        result.pop("replaces", None)
-    routine_id = info.get("routineId") or result.get("learnedRoutineId")
-    if routine_id:
-        get_routine_store().record_run(routine_id, {
-            "at": _now(), "computer": device.name, "outcome": result.get("outcome"),
-            "files": len(result.get("files") or []), "message": str(result.get("message") or "")[:300]})
+    # What is kept for next time is written beside the main loop. The work is done either way: a database that does not
+    # answer is said in the result, which still reaches the caller.
+    try:
+        if recognised and learned is None and result.get("outcome") == p.ROUTINE_SUCCEEDED:
+            await asyncio.to_thread(_remember_wording, recognised, info, result, device)
+        if learned is not None:
+            result["replaces"] = replaces
+            await asyncio.to_thread(_keep_learned, learned, result, info, device)
+        routine_id = info.get("routineId") or result.get("learnedRoutineId")
+        if routine_id:
+            await asyncio.to_thread(get_routine_store().record_run, routine_id, {
+                "at": _now(), "computer": device.name, "outcome": result.get("outcome"),
+                "files": len(result.get("files") or []), "message": str(result.get("message") or "")[:300]})
+    except DatabaseError as error:
+        logger.error("What web request %s taught could not be saved: %s", run_id, error)
+        if learned is not None and not result.get("learnedRoutineId"):
+            result["message"] = (str(result.get("message") or "") + " FlowDesk could not save the steps, because its database "
+                                 "did not answer: the next request like this is learned again.").strip()
+    result.pop("replaces", None)
     await broker.append_event(_key(run_id), {"type": p.ROUTINE_RESULT, "result": result, "at": time.time()})
 
 
@@ -1310,7 +1349,7 @@ def _get_dispatcher():
 async def routines_route(request: Request) -> Response:
     from .server import get_device_store
 
-    device = get_device_store().find_by_a2a_key(_api_key(request))
+    device = await asyncio.to_thread(get_device_store().find_by_a2a_key, _api_key(request))
     if device is None:
         return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {
             "code": -32600, "message": "Send this computer's A2A key from the FlowDesk admin page in the x-api-key header "
@@ -1357,7 +1396,7 @@ async def delete_routine(request: Request) -> Response:
     _, denied = await _admin_body(request)
     if denied:
         return denied
-    if not get_routine_store().delete(request.path_params["routine_id"]):
+    if not await asyncio.to_thread(get_routine_store().delete, request.path_params["routine_id"], "admin"):
         return JSONResponse({"error": "not found"}, 404)
     return Response(status_code=204)
 
