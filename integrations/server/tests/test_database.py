@@ -125,13 +125,16 @@ def test_files_that_were_not_moved_are_left_alone(fresh, open_database, caplog):
     assert "was not moved" in caplog.text and (fresh / "devices.json").exists()
 
 
-def test_a_sqlite_file_moves_to_postgresql(fresh, open_database, postgres):
+def test_a_sqlite_file_moves_to_postgresql(fresh, open_database, postgres, monkeypatch):
     if not postgres:
         pytest.skip("needs FLOWDESK_TEST_DATABASE_URL")
     json_files(fresh)
-    tried = Database.beside(fresh / "devices.json")  # tried without FLOWDESK_DATABASE_URL first
+    with monkeypatch.context() as earlier:  # tried without FLOWDESK_DATABASE_URL first, so with a key it made itself
+        earlier.delenv("FLOWDESK_DATA_KEY", raising=False)
+        tried = Database.beside(fresh / "devices.json")
     _, added = DeviceStore(tried).pair("Laptop")
     tried.close()
+    monkeypatch.setenv("FLOWDESK_DATA_KEY", TEST_KEY)  # set together with the address
     db = open_database()
     store = DeviceStore(db)
     assert [d.name for d in store.list()] == ["Front desk", "Back office", "Laptop"] and store.find_by_token(added)
@@ -146,6 +149,7 @@ def test_a_sqlite_file_moves_to_postgresql(fresh, open_database, postgres):
 def fill(db) -> str:
     store = DeviceStore(db)
     device, token = store.pair("Front desk")
+    store.pair("Just paired")  # no settings of its own
     store.update(device.id, settings={"recordSessions": True, "detailedLogging": False})
     RoutineStore(db).add(STEPS, instructions=REQUEST)
     SettingsDefaults(db).set({"overlayColor": "blue"})
