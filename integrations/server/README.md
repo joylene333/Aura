@@ -11,6 +11,8 @@ It serves:
   with `FLOWDESK_ADMIN_ADVANCED=true`, also tips and application names.
 * `/flowdesk/a2a` — the A2A endpoint (A2A 1.0 and 0.3, on the official `a2a-sdk`). Its agent card is at
   `/flowdesk/a2a/.well-known/agent-card.json`.
+* `/flowdesk/agents` — the list of this server's agents, for applications that offer them all
+  ([below](#the-list-of-agents)).
 * `/flowdesk/demo/` — a demo page: give FlowDesk desktop tasks, web searches and web routines with a computer's A2A
   key, and watch them live, with no Langflow or Robility Flow in front ([below](#demo-page)).
 * `/flowdesk/ws` — where FlowDesk connects with its device token.
@@ -260,6 +262,41 @@ What happens:
 * Routines saved or added by hand with earlier versions are no longer run (they have no request to be known by):
   Forget them. A FlowDesk older than this server learns each request again; one too old for requests in plain words
   (it does not list `webRoutinePrompts`) learns and does each one.
+
+## The list of agents
+
+`GET /flowdesk/agents`, with a computer's A2A key in `x-api-key` (or as a bearer token), says which agents this server
+has, how to call them and which settings they take. An application that reads it offers every agent, and those added to
+FlowDesk later, with no change of its own:
+
+```json
+{"version": 1, "agents": [
+  {"id": "web_routine", "name": "Web Routine", "description": "Does work on websites on one paired computer…",
+   "path": "/flowdesk/a2a/routines", "model": {"needed": "first run", "images": false}, "timeLimitMinutes": 31,
+   "settings": [{"name": "folder", "label": "Folder", "type": "text", "required": false, "help": "…"}]}
+]}
+```
+
+- `id` never changes, and `path` always starts with `/flowdesk/a2a` on the same server. `version` rises only for a
+  change that an application made for the earlier version could misread.
+- To run an agent, send an A2A message to its `path`: the request as text, and the settings that were filled in as a
+  data part, by `name`. Setting types: `text`, `longText`, `number` (with `minimum` and `maximum`), `boolean` and
+  `choice` (with `options`).
+- `model.needed` is `every run`, `first run` or `never`; `model.images` says whether the model must read images.
+- Wait at least `timeLimitMinutes` for a run.
+
+The data part of every answer has the same fields for every agent, beside the agent's own:
+
+| Field | What it is |
+|---|---|
+| `agent` | The agent's `id` |
+| `status` | `succeeded`, `failed`, `cancelled`, `working` (send another message to check on it) or `needs-input` (show the text to the person and send their answer) |
+| `text` | The answer in words |
+| `files` | Files saved on the computer: `name`, `status` (`saved`, `alreadyThere`, `failed`), `url`, `bytes`, `title`, `error` |
+| `links` | Links found, or a search's sources: `title`, `url` |
+| `steps` | What FlowDesk did: `step`, `text` |
+
+The list and the agent cards come from one description of each agent, in `flowdesk_server/agents.py`.
 
 ## Demo page
 

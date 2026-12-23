@@ -42,8 +42,9 @@ from a2a.utils.errors import (
     UnsupportedOperationError,
 )
 
+from . import agents
 from . import protocol as p
-from .a2a import A2A_PATH, CARD_PATHS, _api_key, _ContextBuilder
+from .a2a import CARD_PATHS, _api_key, _ContextBuilder
 from .broker import get_broker
 from .config import env, get_config
 from .desktop_task import model_problem
@@ -52,7 +53,7 @@ from .settings import current_llm_settings
 
 logger = logging.getLogger("flowdesk_server")
 
-SEARCH_PATH = A2A_PATH + "/search"
+SEARCH_PATH = agents.WEB_SEARCH.path
 MAX_QUERY_LENGTH = 1000
 POLL_SECONDS = 2.0
 OFFLINE_GRACE_SECONDS = 10.0
@@ -104,38 +105,7 @@ async def handle_search_result(device, message: dict) -> None:
 
 
 def agent_card(url: str):
-    scheme = "flowdeskKey"
-    return pb.AgentCard(
-        name="FlowDesk web search",
-        description=(
-            "Searches the web from one paired computer and answers with sources. Send the question as text, the way "
-            "you would ask a person (for example: who designed the Eiffel Tower, and when was it built?). FlowDesk "
-            "searches, reads the top pages, and answers with citations like [1] and a numbered list of sources. Use "
-            "it for every question whose answer can change over time (winners, results, news, prices, versions, "
-            "schedules, who holds a role), even when you think you know: your own knowledge may be out of date. Quote "
-            "its sources when you answer. Searches run "
-            "beside the computer's desktop tasks and do not disturb them."
-        ),
-        version="1.0.0",
-        supported_interfaces=[
-            pb.AgentInterface(url=url, protocol_binding="JSONRPC", protocol_version="1.0"),
-            pb.AgentInterface(url=url, protocol_binding="JSONRPC", protocol_version="0.3"),
-        ],
-        capabilities=pb.AgentCapabilities(streaming=True, push_notifications=False),
-        security_schemes={scheme: pb.SecurityScheme(api_key_security_scheme=pb.APIKeySecurityScheme(
-            location="header", name="x-api-key",
-            description="The computer's A2A key from the FlowDesk admin page (also accepted as a bearer token)."))},
-        security_requirements=[pb.SecurityRequirement(schemes={scheme: pb.StringList()})],
-        default_input_modes=["text/plain", "application/json"],
-        default_output_modes=["text/plain", "application/json"],
-        skills=[pb.AgentSkill(
-            id="web-search",
-            name="Search the web",
-            description="Answers a question from the web's top results, citing the pages it read.",
-            tags=["search", "web", "research"],
-            examples=["What is the latest stable version of Python?", "Opening hours of the city library this weekend"],
-        )],
-    )
+    return agents.WEB_SEARCH.card(url)
 
 
 async def agent_card_route(request: Request) -> Response:
@@ -154,6 +124,9 @@ async def agent_card_route(request: Request) -> Response:
 
 
 def _answer(message, text: str, data: dict) -> "pb.Message":
+    links = [{"title": s.get("title"), "url": s["url"]} for s in data.get("sources") or [] if s.get("url")]
+    status = agents.FAILED if data.get("outcome") == p.SEARCH_FAILED else agents.SUCCEEDED
+    data = agents.common(agents.WEB_SEARCH, status, text, data, links=links)
     return pb.Message(message_id=uuid.uuid4().hex, role=pb.Role.ROLE_AGENT, context_id=message.context_id,
                       parts=[new_text_part(text), new_data_part(data)])
 

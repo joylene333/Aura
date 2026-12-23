@@ -18,6 +18,8 @@ Routes
                                            such as RobilityFlow (admin token, from that application's backend)
 - POST /flowdesk/embed/session {code}      Swaps that link's code for a menu session: see embed.py
 - GET  /flowdesk/embed/                    The FlowDesk menu page: computers, pairing and A2A keys only
+- GET  /flowdesk/agents                    What the agents below are, where they are and which settings they take
+                                           (a computer's A2A key): see agents.py
 - GET  /flowdesk/a2a/.well-known/agent-card.json  The A2A agent card
 - POST /flowdesk/a2a                       A2A (JSON-RPC), with a computer's A2A key: see a2a.py
 - GET  /flowdesk/a2a/search/.well-known/agent-card.json  The web search agent's card
@@ -61,6 +63,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import protocol as p
 from .a2a import routes as a2a_routes
+from .agents import routes as agents_routes
 from .search import handle_search_result, routes as search_routes
 from .routines import handle_routine_progress, handle_routine_result, reset_routine_store, routes as routine_routes
 from .demo import routes as demo_routes
@@ -705,6 +708,7 @@ routes = [
     Route("/flowdesk/settings", put_defaults, methods=["PUT"]),
     Route("/flowdesk/devices/{device_id:str}/a2a-key", create_a2a_key, methods=["POST"]),
     Route("/flowdesk/devices/{device_id:str}/a2a-key", delete_a2a_key, methods=["DELETE"]),
+    *agents_routes,
     *a2a_routes,
     *search_routes,
     *routine_routes,
