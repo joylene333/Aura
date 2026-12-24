@@ -5,6 +5,7 @@ later with no change to the component, and what it refuses."""
 import asyncio
 import copy
 import json
+import socket
 from types import SimpleNamespace
 
 import pytest
@@ -213,6 +214,47 @@ async def test_a_question_and_its_answer(store, broker, server):
     text = (await asyncio.wait_for(answer.flowdesk_result(), 30)).text
     assert text.startswith("Your message was taken as the answer") and answer.status == "succeeded"
     assert flowdesk.replies[0]["text"] == "Use number 42"
+
+
+async def test_an_approval_is_given_with_yes(store, broker, server):
+    key, flowdesk = await paired(store, broker, questions=[(p.KIND_APPROVAL, "Save customer Ada Lovelace?")])
+    template = await refresh(new_template(), server, key)
+    text = (await asyncio.wait_for(of(template, request="Enter customer Ada Lovelace").flowdesk_result(), 30)).text
+    assert text.startswith("FlowDesk on Front desk asks for approval: Save customer Ada Lovelace?")
+    done = (await asyncio.wait_for(of(template, request="yes").flowdesk_result(), 30)).text
+    assert done.startswith("FlowDesk finished the task on Front desk.")
+    assert flowdesk.replies[0]["kind"] == p.REPLY_APPROVED
+
+
+async def test_a_new_task_while_one_runs_is_answered_at_once_and_the_task_goes_on(store, broker, server):
+    key, flowdesk = await paired(store, broker, cls=SlowFlowDesk)
+    template = await refresh(new_template(), server, key)
+    first = of(template, request="Open the ERP")
+    running = asyncio.ensure_future(first.flowdesk_result())
+    while not first._logs:
+        await asyncio.sleep(0.05)
+    second = of(template, request="Open the spreadsheet")
+    text = (await asyncio.wait_for(second.flowdesk_result(), 30)).text
+    assert text.startswith("FlowDesk is still working on the earlier task, so this message did not start a new one.")
+    assert 'starting with "new task:"' in text and second.status == "working"
+    assert not running.done() and not flowdesk.finished
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+
+
+async def test_set_up_mistakes_are_explained(store, broker, server):
+    key, _ = await paired(store, broker)
+    template = await refresh(new_template(), server, key)
+    with pytest.raises(ValueError, match="did not accept the A2A key"):
+        await of(template, request="x", a2a_key="wrong").flowdesk_result()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        closed = f"http://127.0.0.1:{s.getsockname()[1]}"
+    with pytest.raises(ValueError, match="cannot be reached"):
+        await of(template, request="x", server_url=closed).flowdesk_result()
+    with pytest.raises(ValueError, match="no FlowDesk agent"):
+        await of(template, request="x", server_url=server + "/elsewhere/flowdesk/").flowdesk_result()
 
 
 async def test_a_web_search_gives_its_sources_as_links(store, broker, server):

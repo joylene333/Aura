@@ -7,7 +7,7 @@ The tests name Windows applications: on a Mac or Linux computer use others, such
 
 Work from top to bottom: set up first, then test the parts one by one. Each test has a number, what to do, what you should see, and a **Result** you set to Pass or Fail.
 
-1. **Set up** the trial block, the new FlowDesk server and the new component: about 1 hour.
+1. **Set up** a test flow, the new FlowDesk server and the new component: about 1 hour.
 2. **Test the FlowDesk menu** and the computer's settings: about 20 minutes.
 3. **Test the work**: desktop tasks, web search and web routines: about 1 hour.
 4. **Set up and test the Agent's model** and the traces: about 40 minutes.
@@ -19,12 +19,11 @@ Work from top to bottom: set up first, then test the parts one by one. Each test
 
 ## Before you start
 
-You need four files, a running RobilityFlow, and the FlowDesk app on your PC. All four files come from this repository: get its
+You need three files, a running RobilityFlow, and the FlowDesk app on your PC. All three files come from this repository: get its
 latest `main` first (`git pull`).
 
 | File | Used in | Where it is in this repository |
 | --- | --- | --- |
-| `flowdesk_trial.py` | Set-up 1 | [`integrations/robilityflow/trial/flowdesk_trial.py`](../integrations/robilityflow/trial/flowdesk_trial.py) |
 | `flowdesk-server.zip` | Set-up 2 | Made from `integrations/server`, see below the table |
 | `flowdesk_component.py` | Set-up 3 | [`integrations/robilityflow/components/flowdesk/flowdesk.py`](../integrations/robilityflow/components/flowdesk/flowdesk.py), the same file under its own name |
 | `flowdesk_gateway.py` | Set-up 4 | [`integrations/robilityflow/backend/flowdesk_gateway.py`](../integrations/robilityflow/backend/flowdesk_gateway.py) |
@@ -54,7 +53,7 @@ Do set-up 1, 2 and 3 now. Set-up 4 (the Agent's model) and set-up 5 (PostgreSQL)
 
 ### How to paste a component's code
 
-You do this twice, in set-up 1 and set-up 3.
+You do this in set-up 3.
 
 1. Open the `.py` file in VS Code or Notepad. Press Ctrl+A, then Ctrl+C.
 2. In your flow in RobilityFlow, click **New Custom Component** at the bottom left. A new block appears.
@@ -64,19 +63,10 @@ You do this twice, in set-up 1 and set-up 3.
 
 If **Check & Save** shows an error, take a picture of it. Set-up 4 is different: its code goes into RobilityFlow's own files, through VS Code.
 
-### Set-up 1: the trial block
+### Set-up 1: a test flow
 
-This checks that your RobilityFlow copy can do what the new component needs. It opens nothing on your PC.
-
-1. Make a new flow: Chat Input → Agent → Chat Output. Pick your model in the Agent.
-2. Click **New Custom Component**. On the new block click **Code**, replace everything with the text of `flowdesk_trial.py`, then click **Check & Save**.
-3. Turn on **Tool Mode**. Three tools show under **Actions**.
-4. Turn on **Pretend FlowDesk gained an agent**, then open the button beside **Actions**. **New Agent** is listed and not ticked.
-5. Connect **Toolset** to the Agent's **Tools**.
-6. In **Playground** send: `Use the FlowDesk desktop task tool to open the notes app`
-7. Open the tool's step in the reply.
-
-**Pass:** the checks say OK. If you see FAILED or NO, stop here and take a picture: set-up 3 and 4 depend on it.
+Make a new flow: Chat Input → Agent → Chat Output. Pick your model in the Agent, and save it as **FlowDesk test**. Most tests
+below use its Playground.
 
 ### Set-up 2: the new FlowDesk server
 
@@ -103,11 +93,10 @@ nohup flowdesk-server > flowdesk.log 2>&1 &
 
 ### Set-up 3: the new FlowDesk component
 
-1. In a new flow, click **New Custom Component** and paste the text of `flowdesk_component.py` (in the repository: `flowdesk.py`) into **Code**. Click **Check & Save**.
+1. In the **FlowDesk test** flow, click **New Custom Component** and paste the text of `flowdesk_component.py` (in the repository: `flowdesk.py`) into **Code**. Click **Check & Save**.
 2. In **Computer Key**, pick the global variable that holds your computer's A2A key.
 3. Open the **Agent** list. It shows Desktop Task, Web Search and Web Routine.
-4. Turn on **Tool Mode** and connect **Toolset** to an Agent's **Tools**. Add Chat Input and Chat Output, and pick your model in the Agent.
-5. Save this flow as **FlowDesk test**. Most tests below use its Playground.
+4. Turn on **Tool Mode** and connect **Toolset** to the Agent's **Tools**. Save the flow.
 
 **Pass:** three FlowDesk tools show under **Actions**.
 
@@ -299,7 +288,7 @@ FLOWDESK_DATA_KEY=<the data key>
 
 These pictures show most of what is needed to find a problem:
 
-- [ ] Set-up 1: the **Actions** list, and the tool's output with the checks
+- [ ] Set-up 3: the **Actions** list
 - [ ] Set-up 2: the first lines of `flowdesk.log`
 - [ ] L1 or L2: the chat **while FlowDesk works**
 - [ ] G1: the trace
@@ -318,7 +307,7 @@ These pictures show most of what is needed to find a problem:
 | "… cannot be used: … API key is required", "… asks for a key", or "… refused the key" | Set up that provider in RobilityFlow for the user who runs the flow |
 | "… does not accept images" | Pick a model that does, for desktop tasks |
 | No picture in L2 | Open `<FlowDesk address>/flowdesk/` in the same browser. If it does not open, the browser cannot reach FlowDesk |
-| The FlowDesk server is gone after the dev server restarts | It does not start by itself yet. Start it as in set-up 4, step 6 |
+| The FlowDesk server is gone after the dev server restarts | Start it as in set-up 4, step 6. To have it start by itself: [GO-LIVE.md](GO-LIVE.md), step 2 |
 
 ## How to go back
 
@@ -331,4 +320,6 @@ Each set-up can be undone alone. Your existing flows are not changed by any of t
 
 ## Not part of these tests
 
-Not built yet: sending downloaded files into RobilityFlow, FlowDesk pages in React, crawling whole websites, and starting the FlowDesk server by itself after a restart.
+Not built yet: sending downloaded files into RobilityFlow, FlowDesk pages in React, and crawling whole websites.
+
+When the tests pass, [GO-LIVE.md](GO-LIVE.md) has the steps to real use.

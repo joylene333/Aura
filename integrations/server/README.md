@@ -67,6 +67,32 @@ flowdesk-server --env-file /path/to/RobilityFlow/.env
 - Close the file to other accounts (`chmod 600 .env` on Linux and Mac), never commit it, and give dev and live their own.
 - Restart both programs after a change.
 
+### Start it with the computer
+
+`flowdesk-server` in a window stops with the window, and does not come back after a restart. To run it in the background,
+in the folder with its `.env`:
+
+```bash
+flowdesk-service install      # sets it up and starts it
+flowdesk-service status       # does it run, and where is its log
+flowdesk-service restart      # after a change of .env, or an update
+flowdesk-service stop
+flowdesk-service remove       # it no longer starts by itself; data and .env stay
+```
+
+| System | What it uses | Starts |
+|---|---|---|
+| Linux | A systemd service of your own account. Where the account may not have one that runs while it is signed out, a crontab line (`@reboot`) | With the computer |
+| Mac | A launch agent | When you sign in |
+| Windows | An entry in your account's Run list | When you sign in |
+
+- It needs no administrator rights. On Linux it says which of the two it used, and why.
+- It starts the server again when it ends by itself, for example while the database is not up yet.
+- The log is `flowdesk.log` in the same folder. At 10 MB it becomes `flowdesk.log.1`, and the one before is removed.
+- Only `.env` counts, not variables set in your window. For one file with RobilityFlow on Linux or Mac, make `.env` a link to
+  it: `ln -s /path/to/RobilityFlow/.env .env`.
+- Stop a server you started by hand first. It says so if one is in the way.
+
 `flowdesk-server` is a plain [Starlette](https://www.starlette.io) app run with uvicorn. To host it another way,
 serve `flowdesk_server.server:app`, or call `include_flowdesk_routes(app)` on your own Starlette app.
 
@@ -387,7 +413,7 @@ RobilityFlow, or any other Langflow-based application, can show FlowDesk's compu
 under a menu of its own, without its users typing the admin token. Its backend keeps the token and asks
 `POST /flowdesk/embed/links` for a one-time link for the signed-in user. The page in the frame swaps that link for a
 session that reaches only that user's computers. Step-by-step guide: [docs/ROBILITYFLOW-MENU.md](../../docs/ROBILITYFLOW-MENU.md).
-In flows, FlowDesk's own components call the three A2A agents with a computer's A2A key:
+In flows, FlowDesk's own component calls the A2A agents with a computer's A2A key:
 [docs/ROBILITYFLOW-COMPONENTS.md](../../docs/ROBILITYFLOW-COMPONENTS.md).
 
 ## Good to know

@@ -78,7 +78,7 @@ Pick a model on the component when:
 ## Step 5: Remove FlowDesk's own model
 
 Once your flows work, delete the four `FLOWDESK_LLM_…` lines from the `.env` and restart the FlowDesk server. Every run then
-uses a model chosen in RobilityFlow. Keep them for as long as something still needs them: the three earlier FlowDesk
+uses a model chosen in RobilityFlow. Keep them for as long as something still needs them: flows with the earlier FlowDesk
 components, the general A2A component and FlowDesk's demo page send no token.
 
 ## How it stays safe
