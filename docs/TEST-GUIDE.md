@@ -19,20 +19,25 @@ Work from top to bottom: set up first, then test the parts one by one. Each test
 
 ## Before you start
 
-You need four files, a running RobilityFlow, and the FlowDesk app on your PC.
+You need four files, a running RobilityFlow, and the FlowDesk app on your PC. All four files come from this repository: get its
+latest `main` first (`git pull`).
 
-| File | Used in | Which one |
+| File | Used in | Where it is in this repository |
 | --- | --- | --- |
-| `flowdesk_trial.py` | Set-up 1 | Handed out with this guide; it is not in this repository |
-| `flowdesk-server.zip` | Set-up 2 | Made from this repository, see below the table |
-| `flowdesk_component.py` | Set-up 3 | [`integrations/robilityflow/components/flowdesk/flowdesk.py`](../integrations/robilityflow/components/flowdesk/flowdesk.py), saved under this name |
+| `flowdesk_trial.py` | Set-up 1 | [`integrations/robilityflow/trial/flowdesk_trial.py`](../integrations/robilityflow/trial/flowdesk_trial.py) |
+| `flowdesk-server.zip` | Set-up 2 | Made from `integrations/server`, see below the table |
+| `flowdesk_component.py` | Set-up 3 | [`integrations/robilityflow/components/flowdesk/flowdesk.py`](../integrations/robilityflow/components/flowdesk/flowdesk.py), the same file under its own name |
 | `flowdesk_gateway.py` | Set-up 4 | [`integrations/robilityflow/backend/flowdesk_gateway.py`](../integrations/robilityflow/backend/flowdesk_gateway.py) |
 
-To make `flowdesk-server.zip`, run this in a clone of this repository:
+To make `flowdesk-server.zip`, run this in the repository's folder:
 
 ```bash
 git archive --format=zip -o flowdesk-server.zip HEAD:integrations/server
 ```
+
+Without the `git` command on Windows: open `integrations\server` in File Explorer, select **only** `flowdesk_server`, `pyproject.toml`,
+`README.md` and `.env.example`, right-click, compress them to a ZIP file, and name it `flowdesk-server.zip`. Never add `.env` or
+`.flowdesk`: they would replace the ones on the server.
 
 - [ ] RobilityFlow opens in the browser and you can sign in
 - [ ] VS Code is connected to the dev server
@@ -98,7 +103,7 @@ nohup flowdesk-server > flowdesk.log 2>&1 &
 
 ### Set-up 3: the new FlowDesk component
 
-1. In a new flow, click **New Custom Component** and paste the text of `flowdesk_component.py` into **Code**. Click **Check & Save**.
+1. In a new flow, click **New Custom Component** and paste the text of `flowdesk_component.py` (in the repository: `flowdesk.py`) into **Code**. Click **Check & Save**.
 2. In **Computer Key**, pick the global variable that holds your computer's A2A key.
 3. Open the **Agent** list. It shows Desktop Task, Web Search and Web Routine.
 4. Turn on **Tool Mode** and connect **Toolset** to an Agent's **Tools**. Add Chat Input and Chat Output, and pick your model in the Agent.
