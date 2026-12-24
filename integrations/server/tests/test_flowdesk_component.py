@@ -135,8 +135,15 @@ async def test_the_agents_and_the_chosen_ones_settings_come_from_the_server(stor
 async def test_problems_are_said_on_the_component_and_the_last_list_stays(store, broker, server, monkeypatch):
     monkeypatch.delenv("FLOWDESK_SERVER_URL", raising=False)
     key, _ = await paired(store, broker)
-    empty = await refresh(new_template(), server, "", "agent", "")
-    assert empty["agent"]["placeholder"] == "Set Computer Key first" and empty["agent"]["options"] == []
+    first = "Set Computer Key first"
+    assert new_template()["agent"]["options"] == [first]  # never empty: Langflow would read it again without end
+    empty = await refresh(new_template(), server, "", "agent", first)
+    assert (empty["agent"]["placeholder"], empty["agent"]["options"], empty["agent"]["value"]) == (first, [first], "")
+    tools = await refresh(empty, server, "", "tool_mode", True, tool_mode=True)
+    assert tools["agent"]["options"] == [first] and not tools["agent"]["show"]
+    assert (tools["tools_metadata"]["placeholder"], tools["tools_metadata"]["value"]) == (first, [])
+    tools = await refresh(tools, server, key, "a2a_key", key, tool_mode=True)
+    assert [t["status"] for t in tools["tools_metadata"]["value"]] == [True] * 3
     wrong = await refresh(new_template(), server, "flowdesk_a2a_wrong")
     assert "did not accept the A2A key" in wrong["agent"]["helper_text"]
     assert "Set FlowDesk Server" in (await refresh(new_template(), "", key))["agent"]["helper_text"]

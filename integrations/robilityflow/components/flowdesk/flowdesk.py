@@ -231,6 +231,7 @@ LINK_COLUMNS = ("title", "url")
 STEP_COLUMNS = ("step", "text")
 STATUS_OF_STATE = {"completed": "succeeded", "canceled": "cancelled", "input-required": "needs-input"}
 SAME_MODEL, PICK_MODEL = "Same as the Agent", "Choose a model"
+NO_KEY, NO_AGENTS = "Set Computer Key first", "FlowDesk's agents could not be read"  # in place of the list
 MODEL_OPTIONS = (("api_key", "api_key"), ("base_url_ibm_watsonx", "watsonx_url"), ("project_id", "watsonx_project_id"),
                  ("ollama_base_url", "ollama_base_url"))
 """The Agent's own settings for its model, and what they are called when the model is opened."""
@@ -564,9 +565,9 @@ class FlowDeskComponent(Component):
             name="agent",
             display_name="Agent",
             info="Which FlowDesk agent does the work. The list comes from the FlowDesk server: refresh it to see new ones.",
-            options=[],
+            options=[NO_KEY],
             value="",
-            placeholder="Set Computer Key first",
+            placeholder=NO_KEY,
             real_time_refresh=True,
             refresh_button=True,
         ),
@@ -695,7 +696,7 @@ class FlowDeskComponent(Component):
         agents, problem = before, ""
         if field_name in ("a2a_key", "server_url", "agent") or not before:
             if not (self.a2a_key or "").strip():
-                problem = "Set Computer Key first"
+                problem = NO_KEY
             else:
                 try:
                     agents = await fetch_agents(self._server(), self.a2a_key)
@@ -719,13 +720,17 @@ class FlowDeskComponent(Component):
     def _show(self, build_config: dict, before: list[dict], agents: list[dict], problem: str, tool_mode: bool) -> None:
         build_config["agent_list"]["value"] = json.dumps(agents, ensure_ascii=False) if agents else ""
         box = build_config["agent"]
+        if box.get("value") in (NO_KEY, NO_AGENTS):
+            box["value"] = ""
         chosen = next((a["id"] for a in [*agents, *before] if a["name"] == box.get("value")), None)
         agent = next((a for a in agents if a["id"] == chosen), None)  # still the same agent when its name was reworded
         if agent:
             box["value"] = agent["name"]
         elif agents and not box.get("value"):
             agent, box["value"] = agents[0], agents[0]["name"]
-        box["options"] = [a["name"] for a in agents]
+        # Never empty: Langflow reads an empty list again each time it appears. When Tool Mode is turned on meanwhile, that
+        # answer turns it off and on again without end.
+        box["options"] = [a["name"] for a in agents] or [NO_KEY if problem == NO_KEY else NO_AGENTS]
         box["placeholder"] = problem or "Choose an agent"
         box["helper_text"] = problem or None
         box["show"], box["required"] = not tool_mode, not tool_mode
@@ -772,6 +777,8 @@ class FlowDeskComponent(Component):
         saved = getattr(self, "tools_metadata", None)
         before = {t["tags"][0]: t for t in saved if isinstance(t, dict) and t.get("tags")} if isinstance(saved, list) else {}
         built = await super()._build_tools_metadata_input()
+        if not built.value:
+            built.placeholder = NO_AGENTS if (self.a2a_key or "").strip() else NO_KEY
         for tool in built.value if before and isinstance(built.value, list) else []:
             old = before.get(tool["tags"][0])
             if old is None:

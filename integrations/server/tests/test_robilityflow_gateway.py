@@ -28,6 +28,7 @@ from langchain_openai import ChatOpenAI  # noqa: E402
 from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 from sqlmodel.ext.asyncio.session import AsyncSession  # noqa: E402
 
+from flowdesk_server.config import get_config
 from flowdesk_server import protocol as p  # noqa: E402
 from test_flowdesk_component import new_template, of, refresh  # noqa: E402
 from test_robilityflow_components import SlowFlowDesk, paired, server  # noqa: E402, F401
@@ -347,6 +348,20 @@ async def test_without_the_gateway_flowdesk_uses_its_own_model_as_before(store, 
     monkeypatch.delattr(langflow.api.v1, "flowdesk_gateway")
     with pytest.raises(ValueError, match="this server has no model gateway"):
         await in_flow(of(template, request="x"), AGENT).flowdesk_result()
+
+
+async def test_the_flowdesk_server_needs_no_model_of_its_own(store, broker, server, gateway, provider, monkeypatch):
+    monkeypatch.delenv("FLOWDESK_LLM_API_KEY")
+    get_config.cache_clear()
+    c, flowdesk, _ = await component(store, broker, server)
+    text = (await asyncio.wait_for(c.flowdesk_result(), 30)).text
+    assert text.startswith("FlowDesk finished the task") and flowdesk.task["llm"]["endpoint"] == gateway.address
+    assert [a.status_code for a in flowdesk.answers] == [200] * len(flowdesk.answers) and flowdesk.answers
+
+    monkeypatch.delenv("FLOWDESK_MODEL_GATEWAY_URL")  # not in RobilityFlow's .env: the words say so
+    c, *_ = await component(store, broker, server)
+    text = (await asyncio.wait_for(c.flowdesk_result(), 30)).text
+    assert "FLOWDESK_MODEL_GATEWAY_URL must be in the .env that RobilityFlow's backend reads" in text
 
 
 async def test_the_gateway_is_found_in_a_backend_package_of_another_name(store, broker, server, gateway, monkeypatch):

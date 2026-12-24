@@ -113,9 +113,11 @@ def model_problem(llm_settings: dict) -> str | None:
     if problem := llm_settings_problem(llm_settings):
         return problem
     if not llm_settings.get("apiKey") and not key_optional:
-        return ("No model is set up for FlowDesk. Set FLOWDESK_LLM_PROVIDER, FLOWDESK_LLM_MODEL and FLOWDESK_LLM_API_KEY "
-                "(and FLOWDESK_LLM_ENDPOINT for an OpenAI-compatible server) in the FlowDesk server's environment, then "
-                "restart it.")
+        return ("No model came with this work, and the FlowDesk server has none of its own. To use the model of the Agent in "
+                "RobilityFlow, FLOWDESK_MODEL_GATEWAY_URL must be in the .env that RobilityFlow's backend reads: check it, "
+                "and restart that backend. To give FlowDesk a model of its own instead, set FLOWDESK_LLM_PROVIDER, "
+                "FLOWDESK_LLM_MODEL and FLOWDESK_LLM_API_KEY (and FLOWDESK_LLM_ENDPOINT for an OpenAI-compatible server) in "
+                "the FlowDesk server's .env, and restart it.")
     return None
 
 
