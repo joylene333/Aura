@@ -108,7 +108,9 @@ All are optional, in RobilityFlow's `.env`:
 | "Choose a model. No Agent is connected…" | Set **Model** to **Choose a model** and pick one |
 | "… / … cannot be used: … API key is required" | Set up that provider in RobilityFlow's model providers, for the user who runs the flow |
 | "A model picked here needs the model gateway" | Do Step 3 |
-| "… asks for a key, and none is set for the user who runs the flow", or "… refused the key set for it" | Set the provider's key in RobilityFlow, under **Settings → Model Providers**, for the user who runs the flow |
+| "… asks for a key, and none is set for the user who runs the flow" | Set the provider's key in RobilityFlow, under **Settings → Model Providers**, for the user who runs the flow |
+| "… refused the request (HTTP 401 or 403), which was sent with …" | The message names the key: the one in **Settings → Model Providers**, or **API Key** on the Agent block (clear it to use the one in the settings). After "It said" come the provider's own words. With 403 the key is often right, but may not do this, such as send pictures |
+| "… refused the key set for it" | The gateway file is an older one: copy `flowdesk_gateway.py` again, and restart RobilityFlow's backend |
 | "No model came with this work, and the FlowDesk server has none of its own" (earlier: "No model is set up for FlowDesk") | RobilityFlow's backend does not have `FLOWDESK_MODEL_GATEWAY_URL`: check the `.env` **it** reads (Step 3), and restart the backend. Or the flow uses an earlier FlowDesk block or the A2A component, which send no model |
 | "FLOWDESK_MODEL_GATEWAY_URL is set, but this server has no model gateway" | Do Steps 1 and 2 |
 | "This message carries a model token, but the FlowDesk server has no model gateway set" | The FlowDesk server did not read the line of Step 3: check its `--env-file` and restart it |
