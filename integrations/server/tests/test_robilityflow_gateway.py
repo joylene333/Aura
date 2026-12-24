@@ -346,6 +346,59 @@ async def test_the_key_the_running_agent_has_is_the_one_used(store, broker, serv
     assert set(provider.keys) == {f"Bearer {PROVIDER_KEY}"}
 
 
+class OwnChatModel(ChatOpenAI):
+    """A chat model class of an application built on Langflow."""
+
+
+def called_by(c, llm):
+    """Makes `llm` the model that the Agent, which is running and calls the component, answers with."""
+    get_vertex = c._vertex.graph.get_vertex
+    c._vertex.graph.get_vertex = lambda name: SimpleNamespace(data=get_vertex(name).data, custom_component=SimpleNamespace(llm=llm))
+
+
+@pytest.mark.parametrize("way", ["overrides", "without overrides", "its own class"])
+async def test_calls_go_where_the_running_agents_go(store, broker, server, gateway, provider, monkeypatch, way):
+    """The application gives its Agent the provider's address and key in a way of its own: Langflow alone finds neither."""
+    def get_llm(model, user_id, max_tokens=None, temperature=None, overrides=None):
+        return ChatOpenAI(**{"model": model[0]["name"], "api_key": "another-" + "key", "max_tokens": max_tokens, **(overrides or {})})
+
+    def get_llm_without(model, user_id, max_tokens=None, temperature=None):
+        return get_llm(model, user_id, max_tokens)
+
+    monkeypatch.setattr(gateway, "get_llm", get_llm if way == "overrides" else get_llm_without)
+    kind = OwnChatModel if way == "its own class" else ChatOpenAI
+    own = "-".join(("the", "agents", "key"))
+    c, flowdesk, _ = await component(store, broker, server)
+    called_by(c, kind(model="test-model", api_key=own, base_url=provider.url, streaming=True, temperature=0.2,
+                      max_tokens=50, default_headers={"X-Team": "blue"}))
+    answer = (await asyncio.wait_for(c.flowdesk_result(), 30)).text
+    assert "Saved customer" in answer and provider.keys == ["Bearer the-agents-key"]
+    [call] = provider.calls
+    assert (call.get("max_completion_tokens") or call.get("max_tokens")) == 900 and not call.get("stream")
+    assert b"the-agents-key" not in gateway.stored() and "the-agents-key" not in answer + json.dumps(flowdesk.received)
+    provider.status, provider.error = 401, {"message": "No"}
+    token = await opened(gateway, agent_llm=kind(model="test-model", api_key="k", base_url=provider.url))
+    assert "sent with the address and key the Agent itself uses" in (await ask(gateway, token)).text
+
+
+async def test_nothing_goes_to_openai_when_another_providers_address_is_missing(gateway, monkeypatch):
+    monkeypatch.setattr(gateway, "get_llm", lambda model, **asked: ChatOpenAI(model="test-model", api_key="k"))
+    with pytest.raises(gateway.GatewayError, match="no server address was found for Test Provider, so nothing was sent"):
+        await opened(gateway)
+    assert await opened(gateway, model={**MODEL, "provider": "OpenAI"})
+
+
+async def test_an_older_gateway_file_is_told(store, broker, server, gateway, provider, monkeypatch):
+    async def open_run(*, user_id, flow_id, model, options=None, minutes):
+        raise AssertionError
+
+    monkeypatch.setattr(gateway, "open_run", open_run)
+    c, *_ = await component(store, broker, server)
+    called_by(c, ChatOpenAI(model="test-model", api_key="k", base_url=provider.url))
+    with pytest.raises(ValueError, match="flowdesk_gateway.py is older than this component"):
+        await c.flowdesk_result()
+
+
 async def test_a_model_picked_on_the_component_is_used_instead_of_the_agents(store, broker, server, gateway, provider):
     c, flowdesk, template = await component(store, broker, server)
     for field in ("model_source", "model"):

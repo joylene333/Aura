@@ -31,6 +31,7 @@ from contextlib import contextmanager
 import sqlalchemy as sa
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, convert_to_messages
 from lfx.base.models.unified_models import get_llm
 from lfx.log.logger import logger
@@ -59,6 +60,10 @@ NO_KEY = "EMPTY"
 _TOKEN = re.compile(r"fdm_[A-Za-z0-9_-]{43}")
 _MODEL_NAME = re.compile(r"[\x21-\x7e][\x20-\x7e]{0,198}")
 _KEY_PART = re.compile(r"\S*(?:\*{2,}|\.{3})\S*|[A-Za-z0-9_-]{20,}")
+_CONNECTION = re.compile(r"key|url|base|endpoint|host|header|query|organi[sz]ation|project|region|version|auth|deployment|"
+                         r"model_kwargs|extra_body", re.IGNORECASE)
+"""The settings of a chat model that say where its calls go, and as whom."""
+_NOT_SETTINGS = {"name", "metadata", "tags", "profile", "callbacks", "cache", "verbose", "custom_get_token_ids"}
 _AGENTS = {"desktopTask": "desktop task", "webSearch": "web search", "webRoutine": "web routine"}
 
 # The tables have their own metadata: they are not part of this application's migrations, which leave them alone.
@@ -102,14 +107,17 @@ class GatewayError(ValueError):
 # ---- for the FlowDesk component ----
 
 
-async def open_run(*, user_id, flow_id, model: dict, options: dict | None = None, minutes: int) -> tuple[str, str]:
+async def open_run(*, user_id, flow_id, model: dict, options: dict | None = None, minutes: int, agent_llm=None) -> tuple[str, str]:
     """A token for one run of `model` (as Langflow's model list gives it: name, provider, metadata), and the model name to
     send with it. `options` are the Agent's own settings for it: {name: {"value": …, "variable": is it a global
-    variable's name}}. Raises GatewayError when the model cannot be opened."""
+    variable's name}}. `agent_llm` is the chat model the running Agent answers with: FlowDesk's calls then go to the same
+    address with the same key, wherever the Agent has them from. Raises GatewayError when the model cannot be opened."""
     provider, name = str(model.get("provider") or "").strip(), str(model.get("name") or "").strip()
     if not provider or not name:
         raise GatewayError("Choose a model.")
     selection = {"model": model, "options": options or {}}
+    if agent_llm is not None:
+        selection["agent"] = {"class": _class_of(agent_llm), "settings": _settings(agent_llm)}
     await _open_model(user_id, selection)  # a missing key is said now, not halfway through the work
     token, now = f"fdm_{secrets.token_urlsafe(32)}", time.time()
     await _make_tables()
@@ -206,7 +214,7 @@ async def chat_completions(request: Request) -> JSONResponse:
         await _finished(call, error="Stopped.")
         return _error(499, "The caller left.", "stopped")
     except Exception as error:  # noqa: BLE001 - whatever the provider's library raises becomes one plain answer
-        status, words = _why(error, llm, run, own_key="api_key" in (selection.get("options") or {}))
+        status, words = _why(error, llm, run, selection)
         logger.warning(f"FlowDesk model gateway: {run['provider']} / {run['model']}: HTTP {status} ({type(error).__name__})")
         await _finished(call, error=words)
         return _error(status, words, "provider_error")
@@ -292,12 +300,77 @@ async def _open_model(user_id, selection: dict, max_tokens=None, temperature=Non
         value = option.get("value")
         options[name] = await _variable(user_id, str(value)) if option.get("variable") else value
     try:
-        llm = await asyncio.to_thread(get_llm, model=[selection["model"]], user_id=user_id or None, max_tokens=max_tokens,
-                                      temperature=temperature, **options)
+        asked = {"model": [selection["model"]], "user_id": user_id or None, "max_tokens": max_tokens,
+                 "temperature": temperature, **options}
+        llm = await asyncio.to_thread(get_llm, **asked)
+        if selection.get("agent"):
+            llm = await asyncio.to_thread(_as_the_agent, llm, selection["agent"], asked)
     except (ValueError, ImportError) as error:  # Langflow's own words: a missing key, a provider that is not allowed
         raise GatewayError(str(error)) from error
+    provider = str(selection["model"].get("provider"))
+    if not selection.get("agent") and "openai" not in provider.lower() and _goes_to_openai(llm):
+        raise GatewayError(f"no server address was found for {provider}, so nothing was sent: it would have gone to OpenAI. "
+                           "Set the address in Settings, Model Providers, or use the Agent's model.")
     llm.cache = False  # a screen that looks the same is a new question, and screenshots stay out of the cache
     return llm
+
+
+def _class_of(llm) -> str:
+    return f"{type(llm).__module__}:{type(llm).__qualname__}"
+
+
+def _settings(llm) -> dict:
+    """What a chat model was made with, by the names its class takes, as far as it can be stored: no clients, no callbacks."""
+    settings = {}
+    for name in sorted(llm.model_fields_set & set(type(llm).model_fields) - _NOT_SETTINGS):
+        value = getattr(llm, name, None)
+        value = value.get_secret_value() if hasattr(value, "get_secret_value") else value
+        if value is None or value in ("", {}, [], ()):
+            continue
+        try:
+            settings[type(llm).model_fields[name].alias or name] = json.loads(json.dumps(value))
+        except (TypeError, ValueError):
+            continue
+    return settings
+
+
+def _connection(settings: dict) -> dict:
+    return {name: value for name, value in settings.items() if _CONNECTION.search(name)}
+
+
+def _as_the_agent(llm, agent: dict, asked: dict):
+    """`llm`, or when the Agent reaches its model at another address, with another key or other headers: one that does too.
+    An application built on Langflow may give its Agent these in a way of its own."""
+    wanted = _connection(agent["settings"])
+    if _class_of(llm) == agent["class"]:
+        found = _connection(_settings(llm))
+        if found == wanted:
+            return llm
+        if "overrides" in inspect.signature(get_llm).parameters:
+            try:
+                again = get_llm(**asked, overrides={n: v for n, v in wanted.items() if found.get(n) != v})
+            except (ValueError, TypeError):
+                again = None
+            if again is not None and _connection(_settings(again)) == wanted:
+                return again
+    kind = next((k for k in _chat_models(BaseChatModel) if f"{k.__module__}:{k.__qualname__}" == agent["class"]), None)
+    if kind is None:  # in another worker that has not used it yet
+        raise GatewayError(f"the Agent's model ({agent['class'].partition(':')[2]}) could not be opened again.")
+    settings = {n: v for n, v in agent["settings"].items() if n not in ("streaming", "stream_usage", "disable_streaming")}
+    if asked["max_tokens"] and "max_tokens" in kind.model_fields:
+        settings[kind.model_fields["max_tokens"].alias or "max_tokens"] = asked["max_tokens"]
+    return kind(**settings)
+
+
+def _chat_models(kind: type):
+    """Every chat model class that is loaded, the newest first."""
+    for each in reversed(kind.__subclasses__()):
+        yield each
+        yield from _chat_models(each)
+
+
+def _goes_to_openai(llm) -> bool:
+    return "://api.openai.com" in str(getattr(getattr(llm, "root_client", None), "base_url", ""))
 
 
 async def _variable(user_id, name: str) -> str:
@@ -332,7 +405,7 @@ def _completion(answer: AIMessage, model: str) -> dict:
             "choices": [{"index": 0, "message": message, "finish_reason": finish}], "usage": counts}
 
 
-def _why(error: Exception, llm, run: dict, *, own_key: bool = False) -> tuple[int, str]:
+def _why(error: Exception, llm, run: dict, selection: dict) -> tuple[int, str]:
     """The status and the words for a failed call. FlowDesk tries again on 429 and 5xx, and not on others."""
     if isinstance(error, TimeoutError):
         return 504, f"The model {run['model']} did not answer in time."
@@ -346,7 +419,9 @@ def _why(error: Exception, llm, run: dict, *, own_key: bool = False) -> tuple[in
         if any(hasattr(v, "get_secret_value") and v.get_secret_value() == NO_KEY for v in (vars(llm).values() if llm else ())):
             return 400, (f"{run['provider']} asks for a key, and none is set for the user who runs the flow. Set it in "
                          "Settings, Model Providers.")
-        key = "the API Key set on the Agent block" if own_key else "the key in Settings, Model Providers"
+        key = ("the address and key the Agent itself uses" if selection.get("agent") else
+               "the API Key set on the Agent block" if (selection.get("options") or {}).get("api_key") else
+               "the key in Settings, Model Providers")
         # Providers like to repeat a part of the key, or its hash: whatever looks like one is left out.
         said = " ".join(_KEY_PART.sub("[hidden]", re.sub(r"<[^>]*>", " ", words)).split())[:200]
         return 400, f"{run['provider']} refused the request (HTTP {status}), which was sent with {key}. It said: {said}"
