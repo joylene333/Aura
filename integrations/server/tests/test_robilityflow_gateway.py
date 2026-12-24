@@ -383,9 +383,29 @@ async def test_calls_go_where_the_running_agents_go(store, broker, server, gatew
 
 async def test_nothing_goes_to_openai_when_another_providers_address_is_missing(gateway, monkeypatch):
     monkeypatch.setattr(gateway, "get_llm", lambda model, **asked: ChatOpenAI(model="test-model", api_key="k"))
-    with pytest.raises(gateway.GatewayError, match="no server address was found for Test Provider, so nothing was sent"):
+    with pytest.raises(gateway.GatewayError, match="no server address was found for Test Provider, so nothing was sent.*older one"):
         await opened(gateway)
+    with pytest.raises(gateway.GatewayError, match="so nothing was sent.*Set the address in Settings"):
+        await opened(gateway, agent_llm=None)
     assert await opened(gateway, model={**MODEL, "provider": "OpenAI"})
+
+
+@pytest.mark.parametrize("known", [False, True])
+async def test_a_picked_model_uses_the_agents_address_only_when_there_is_no_other(store, broker, server, gateway, provider, monkeypatch, known):
+    of_settings, of_agent = "from-settings", "from-agent"
+
+    def get_llm(model, user_id, max_tokens=None, temperature=None):
+        return ChatOpenAI(model=model[0]["name"], api_key=of_settings, base_url=provider.url if known else None)
+
+    monkeypatch.setattr(gateway, "get_llm", get_llm)
+    c, flowdesk, template = await component(store, broker, server)
+    template["model_source"]["value"] = "Choose a model"
+    template["model"].update(show=True, value=[{**MODEL, "name": "other-model"}])
+    c = in_flow(of(template, request="Enter a customer"), AGENT)
+    called_by(c, ChatOpenAI(model="test-model", api_key=of_agent, base_url=provider.url).with_config(tags=["wrapped"]))
+    await asyncio.wait_for(c.flowdesk_result(), 30)
+    assert provider.calls[0]["model"] == "other-model"
+    assert provider.keys == ["Bearer " + (of_settings if known else of_agent)]
 
 
 async def test_an_older_gateway_file_is_told(store, broker, server, gateway, provider, monkeypatch):

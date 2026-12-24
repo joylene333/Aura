@@ -107,17 +107,21 @@ class GatewayError(ValueError):
 # ---- for the FlowDesk component ----
 
 
-async def open_run(*, user_id, flow_id, model: dict, options: dict | None = None, minutes: int, agent_llm=None) -> tuple[str, str]:
+async def open_run(*, user_id, flow_id, model: dict, options: dict | None = None, minutes: int, agent_llm=...,
+                   spare: bool = False) -> tuple[str, str]:
     """A token for one run of `model` (as Langflow's model list gives it: name, provider, metadata), and the model name to
     send with it. `options` are the Agent's own settings for it: {name: {"value": …, "variable": is it a global
     variable's name}}. `agent_llm` is the chat model the running Agent answers with: FlowDesk's calls then go to the same
-    address with the same key, wherever the Agent has them from. Raises GatewayError when the model cannot be opened."""
+    address with the same key, wherever the Agent has them from (with `spare`, another model of the same provider was picked:
+    then only when no address is found without the Agent). Raises GatewayError when the model cannot be opened."""
     provider, name = str(model.get("provider") or "").strip(), str(model.get("name") or "").strip()
     if not provider or not name:
         raise GatewayError("Choose a model.")
     selection = {"model": model, "options": options or {}}
-    if agent_llm is not None:
-        selection["agent"] = {"class": _class_of(agent_llm), "settings": _settings(agent_llm)}
+    if agent_llm is ...:
+        selection["older"] = True  # a component from before this argument
+    elif agent_llm is not None:
+        selection["agent"] = {"class": _class_of(agent_llm), "settings": _settings(agent_llm), "spare": spare}
     await _open_model(user_id, selection)  # a missing key is said now, not halfway through the work
     token, now = f"fdm_{secrets.token_urlsafe(32)}", time.time()
     await _make_tables()
@@ -303,14 +307,18 @@ async def _open_model(user_id, selection: dict, max_tokens=None, temperature=Non
         asked = {"model": [selection["model"]], "user_id": user_id or None, "max_tokens": max_tokens,
                  "temperature": temperature, **options}
         llm = await asyncio.to_thread(get_llm, **asked)
-        if selection.get("agent"):
-            llm = await asyncio.to_thread(_as_the_agent, llm, selection["agent"], asked)
+        agent, provider = selection.get("agent"), str(selection["model"].get("provider"))
+        lost = "openai" not in provider.lower() and _goes_to_openai(llm)
+        if agent and (lost or not agent["spare"]):
+            llm, lost = await asyncio.to_thread(_as_the_agent, llm, agent, asked), False
     except (ValueError, ImportError) as error:  # Langflow's own words: a missing key, a provider that is not allowed
         raise GatewayError(str(error)) from error
-    provider = str(selection["model"].get("provider"))
-    if not selection.get("agent") and "openai" not in provider.lower() and _goes_to_openai(llm):
-        raise GatewayError(f"no server address was found for {provider}, so nothing was sent: it would have gone to OpenAI. "
-                           "Set the address in Settings, Model Providers, or use the Agent's model.")
+    if lost:
+        raise GatewayError(f"no server address was found for {provider}, so nothing was sent: it would have gone to OpenAI. " + (
+            "The FlowDesk component in this flow is an older one, which does not pass on the address the Agent uses: press "
+            "Update on it, or delete it and add it again." if selection.get("older") else
+            "Set the address in Settings, Model Providers, or connect the component to the Tools of an Agent that uses "
+            f"{provider}."))
     llm.cache = False  # a screen that looks the same is a new question, and screenshots stay out of the cache
     return llm
 
@@ -359,6 +367,8 @@ def _as_the_agent(llm, agent: dict, asked: dict):
     settings = {n: v for n, v in agent["settings"].items() if n not in ("streaming", "stream_usage", "disable_streaming")}
     if asked["max_tokens"] and "max_tokens" in kind.model_fields:
         settings[kind.model_fields["max_tokens"].alias or "max_tokens"] = asked["max_tokens"]
+    if agent["spare"]:
+        settings.update({n: asked["model"][0]["name"] for n in ("model", "model_name", "model_id") if n in settings})
     return kind(**settings)
 
 

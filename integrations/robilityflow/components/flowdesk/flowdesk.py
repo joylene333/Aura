@@ -370,11 +370,19 @@ def agent_model(template: dict, running=None) -> tuple[dict, dict] | None:
 
 def answering_model(running):
     """The chat model the running Agent answers with. None when it cannot be told: then its settings are used."""
-    model = getattr(running, "llm", None)
-    if not isinstance(model, BaseChatModel):
+    def bare(model):
+        for _ in range(5):  # wrapped, such as by with_config or with_retry
+            if isinstance(model, BaseChatModel):
+                return model
+            model = getattr(model, "bound", None)
+        return None
+
+    model = bare(getattr(running, "llm", None))
+    if model is None:
         with suppress(Exception):
-            model = running._get_llm()  # noqa: SLF001
-    return model if isinstance(model, BaseChatModel) else None
+            model = bare(running._get_llm())  # noqa: SLF001
+    held = getattr(running, "_attributes", None)
+    return model or next(filter(None, map(bare, held.values() if isinstance(held, dict) else ())), None)
 
 
 # ---- progress in the chat ----
@@ -812,13 +820,14 @@ class FlowDeskComponent(Component):
     # ---- the model ----
 
     def _model(self) -> tuple[dict, dict, object]:
-        """The model of this run, its settings and the Agent that is running it: the one picked here (then without an
-        Agent), or the connected Agent's."""
+        """The model of this run, its settings and the Agent that is running it: the one picked here (then only an Agent
+        that uses the same provider), or the connected Agent's."""
+        picked = None
         if getattr(self, "model_source", None) == PICK_MODEL:
             picked = getattr(self, "model", None)
             if not (isinstance(picked, list) and picked and isinstance(picked[0], dict)):
                 raise FlowDeskError("Choose a model: pick one in FlowDesk's Model.")
-            return picked[0], {}, None
+            picked = picked[0]
         graph, found, running, blocks = getattr(self, "graph", None), [], None, 0
         edges = getattr(graph, "edges", None) or []  # none when the component runs outside a flow
         for target in {e.target_id for e in edges if e.source_id == self.get_id()}:
@@ -831,10 +840,13 @@ class FlowDeskComponent(Component):
             calls = any(e.target_id == target and e.source_id == self.get_id() and getattr(e, "target_param", None) == "tools"
                         for e in edges)  # as its tool: then the Agent is running now
             agent = getattr(block, "custom_component", None) if calls else None
-            running = running or agent
             model = None if connected else agent_model(template, agent)
+            if picked is None or (model and model[0].get("provider") == picked.get("provider")):
+                running = running or agent
             if model and model not in found:
                 found.append(model)
+        if picked is not None:
+            return picked, {}, running
         if len(found) == 1:
             return *found[0], running
         why = ("No Agent is connected to this component" if not blocks else
@@ -853,15 +865,19 @@ class FlowDeskComponent(Component):
             return None
         model, options, running = self._model()
         llm = await asyncio.to_thread(answering_model, running) if running is not None else None
-        if llm is not None and "agent_llm" not in inspect.signature(gateway.open_run).parameters:
+        current = "spare" in inspect.signature(gateway.open_run).parameters
+        if llm is not None and not current:
             raise FlowDeskError("RobilityFlow's flowdesk_gateway.py is older than this component: copy the new one there and "
                                 "restart its backend.")
         try:
             token, name = await gateway.open_run(user_id=self.user_id, flow_id=getattr(getattr(self, "graph", None), "flow_id", None),
                                                  model=model, options=options, minutes=minutes,
-                                                 **({} if llm is None else {"agent_llm": llm}))
+                                                 **({"agent_llm": llm, "spare": getattr(self, "model_source", None) == PICK_MODEL}
+                                                    if current else {}))
         except gateway.GatewayError as error:
-            raise FlowDeskError(f"{model.get('provider')} / {model.get('name')} cannot be used: {error}") from error
+            unread = (f" (The model of the running {type(running).__name__} could not be read.)"
+                      if running is not None and llm is None else "")
+            raise FlowDeskError(f"{model.get('provider')} / {model.get('name')} cannot be used: {error}{unread}") from error
         return ModelAccess(gateway, token, name)
 
     async def _trace(self, access: ModelAccess, over: asyncio.Event) -> None:
