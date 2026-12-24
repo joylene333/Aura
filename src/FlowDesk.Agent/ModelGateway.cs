@@ -1,6 +1,7 @@
 using System.ClientModel;
 using System.ClientModel.Primitives;
 using System.Net.Sockets;
+using System.Text.Json;
 using FlowDesk.Contracts;
 
 namespace FlowDesk.Agent;
@@ -90,6 +91,25 @@ internal static class ModelGateway
                        "FlowDesk server, and that the gateway is running and reachable from this computer.";
         }
         return null;
+    }
+
+    /// <summary>The gateway's own message for a failed call ({"error": {"message": …}}), on one line of at most 300 characters.</summary>
+    public static string Words(Exception exception)
+    {
+        for (var ex = exception; ex is not null; ex = ex.InnerException)
+        {
+            if (ex is not ClientResultException { Status: > 0 } failed) continue;
+            try
+            {
+                using var body = JsonDocument.Parse(failed.GetRawResponse()?.Content ?? BinaryData.FromString("{}"));
+                if (body.RootElement.TryGetProperty("error", out var error) && error.TryGetProperty("message", out var message) &&
+                    message.GetString() is { } said && string.Join(' ', said.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) is { Length: > 0 } words)
+                    return words.Length <= 300 ? words : words[..300] + "…";
+            }
+            catch (Exception unread) when (unread is JsonException or InvalidOperationException) { }
+            return $"the model gateway answered HTTP {failed.Status}.";
+        }
+        return "it did not answer.";
     }
 
     private static string Where(string? endpoint) =>

@@ -77,8 +77,9 @@ public sealed class WebSearchOptions
 /// Answers a question from the web, on this computer, in FlowDesk's own hidden browser: it searches (Bing, then
 /// DuckDuckGo, then Wikipedia), reads the top result pages at the same time, picks the passages about the question, and
 /// has the model write a short answer citing them. When an engine asks for a captcha, FlowDesk quietly tries again and
-/// then another engine, and tries that engine last for the next hour: nobody is asked anything. Without a model, or if the
-/// model fails, the answer lists what was found.
+/// then another engine, and tries that engine last for the next hour: nobody is asked anything. Without a model the answer
+/// lists what was found. When the server's model fails it does so too, and says that; when a caller's model gateway does,
+/// the search fails with the reason.
 /// </summary>
 public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory, WebSearchOptions? options = null, ILogger? logger = null)
 {
@@ -89,6 +90,7 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
     private readonly SemaphoreSlim _parallel = new((options ?? new WebSearchOptions()).MaxParallelSearches);
     private readonly EngineMemory _memory = options?.Memory ?? new EngineMemory();
     private const int MaxCacheEntries = 200;
+    internal const string ModelFailed = "The model could not write an answer, so this is only a list of results. The reason is in FlowDesk's log on this computer.\n\n";
 
     internal sealed record Found(string Title, string Url, string? Snippet);
 
@@ -142,7 +144,8 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
             deadline.CancelAfter(_options.SearchTimeout);
             using var secret = LogSecrets.Register(request.Llm?.ApiKey);
             var result = await RunAsync(request, query, pages, timer, deadline.Token, cancellationToken, progress);
-            if (result.Outcome == WebSearchOutcome.Succeeded && keep > TimeSpan.Zero)
+            // An answer the model could not write is not kept: the same question may get a real one next time.
+            if (result.Outcome == WebSearchOutcome.Succeeded && !result.Answer.StartsWith(ModelFailed, StringComparison.Ordinal) && keep > TimeSpan.Zero)
             {
                 if (_cache.Count >= MaxCacheEntries)
                     foreach (var old in _cache.OrderBy(c => c.Value.At).Take(MaxCacheEntries / 4)) _cache.TryRemove(old.Key, out _);
@@ -476,8 +479,9 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                _log.LogWarning(ex, "The model could not write the search answer; listing the results instead");
-                return null;
+                _log.LogWarning(ex, "The model could not write the search answer");
+                if (ModelGateway.Uses(llm)) throw new ModelGatewayException($"The model could not write the answer: {ModelGateway.Words(ex)}", ex);
+                return ModelFailed + Listing(query, sources);
             }
         }
     }

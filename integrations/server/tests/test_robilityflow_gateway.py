@@ -399,6 +399,9 @@ async def test_the_providers_failures_are_told_without_its_key(gateway, provider
     provider.status, provider.error = 401, {"message": f"Bad key {PROVIDER_KEY}"}
     refused = await ask(gateway, token)  # not a 401: that would read as the end of FlowDesk's own token
     assert refused.status_code == 400 and "Test Provider refused the key" in refused.text and PROVIDER_KEY not in refused.text
+    no_key = await opened(gateway, options={"api_key": {"value": "EMPTY", "variable": False}})  # as Langflow opens vLLM without one
+    missing = await ask(gateway, no_key)
+    assert missing.status_code == 400 and "Test Provider asks for a key, and none is set" in missing.text
     provider.status, provider.error = 400, {"message": "This model does not accept images."}
     assert "does not accept images" in (await ask(gateway, token)).json()["error"]["message"]
 

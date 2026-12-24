@@ -53,6 +53,8 @@ MAX_TRACE_TEXT = 100_000
 REFUSED_SECONDS = 1.0
 """A refused token is answered after this wait, so that guessing is slow."""
 DEFAULT_MODEL = "default"
+NO_KEY = "EMPTY"
+"""What Langflow sends when a provider may go without a key (such as vLLM) and none is set."""
 
 _TOKEN = re.compile(r"fdm_[A-Za-z0-9_-]{43}")
 _MODEL_NAME = re.compile(r"[\x21-\x7e][\x20-\x7e]{0,198}")
@@ -334,6 +336,9 @@ def _why(error: Exception, llm, run: dict) -> tuple[int, str]:
         return 504, f"The model {run['model']} did not answer in time."
     status = getattr(error, "status_code", None) or getattr(getattr(error, "response", None), "status_code", None)
     if status in (401, 403):  # not FlowDesk's token: the provider refused the key kept here
+        if any(hasattr(v, "get_secret_value") and v.get_secret_value() == NO_KEY for v in (vars(llm).values() if llm else ())):
+            return 400, (f"{run['provider']} asks for a key, and none is set for the user who runs the flow. Set it in "
+                         "Settings, Model Providers.")
         return 400, f"{run['provider']} refused the key set for it. Check the provider's settings."
     body = getattr(error, "body", None)
     words = str((body.get("message") if isinstance(body, dict) else None) or error or type(error).__name__)
