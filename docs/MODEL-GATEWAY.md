@@ -90,7 +90,7 @@ FlowDesk calls the gateway the way it calls any OpenAI-compatible server:
 | A token that cannot go in a header (spaces, line breaks, too long) | "The model token in this message is not a valid token." |
 | The gateway answers 401 or 403 (the token ended or was refused) | The run fails: "Model access for this run has ended, or the model gateway refused it (HTTP 401). Start the work again from the flow to get new access." |
 | The gateway cannot be reached from the computer | The run fails: "The model gateway at https://… cannot be reached. Check FLOWDESK_MODEL_GATEWAY_URL on the FlowDesk server, and that the gateway is running and reachable from this computer." |
-| Any other model error | As today, with the gateway's own message |
+| Any other model error | The gateway's own message. A web search fails with "The model could not write the answer: …" |
 
 **No silent fallback.** A run that came with a token never falls back to the `.env` model. When the gateway refuses,
 the run stops and says so. A web search with a token whose answer call is refused fails with the gateway's message,

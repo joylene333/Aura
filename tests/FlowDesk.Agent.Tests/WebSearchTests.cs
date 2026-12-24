@@ -188,14 +188,33 @@ public class WebSearchTests
     }
 
     [Fact]
-    public async Task When_the_model_fails_the_answer_lists_what_was_found()
+    public async Task When_the_model_fails_the_answer_says_so_lists_what_was_found_and_is_not_kept()
     {
         var failing = new FlakyChatClient(new ScriptedChatClient(), new InvalidOperationException("model down"));
-        var result = await new WebSearcher(Browser(), new FakeAgentFactory(new ScriptedChatClient(), failing), Fast)
-            .SearchAsync(Ask(llm: Llm), CancellationToken.None);
+        var searcher = new WebSearcher(Browser(), new FakeAgentFactory(new ScriptedChatClient(), failing), Fast);
+        var result = await searcher.SearchAsync(Ask(llm: Llm), CancellationToken.None);
 
         Assert.Equal(WebSearchOutcome.Succeeded, result.Outcome);
-        Assert.StartsWith("Here is what the search found", result.Answer);
+        Assert.StartsWith("The model could not write an answer, so this is only a list of results.", result.Answer);
+        Assert.Contains("Here is what the search found", result.Answer);
+        Assert.False((await searcher.SearchAsync(Ask(llm: Llm), CancellationToken.None)).FromCache);
+    }
+
+    [Fact]
+    public async Task When_the_caller_s_gateway_reports_a_model_error_the_search_fails_with_its_words()
+    {
+        const string said = "Test Provider refused the key set for it.";
+        using var gateway = new TroubledModelServer((_, context, _) => TroubledModelServer.NoImages(context, 400, said));
+        var llm = new LlmSettings
+        {
+            Provider = LlmProviders.OpenAICompatible, Model = "test-model", Endpoint = gateway.Endpoint, ApiKey = string.Concat("run", "-1"),
+            ModelGateway = true, AgentKind = "webSearch",
+        };
+        var result = await new WebSearcher(Browser(), new AgentFactory(), Fast).SearchAsync(Ask(llm: llm), CancellationToken.None);
+
+        Assert.Equal(WebSearchOutcome.Failed, result.Outcome);
+        Assert.Equal($"The model could not write the answer: {said}", result.Answer);
+        Assert.NotEmpty(result.Sources);
     }
 
     [Fact]
