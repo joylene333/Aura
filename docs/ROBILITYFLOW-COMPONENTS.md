@@ -1,16 +1,12 @@
-# FlowDesk components for RobilityFlow and Langflow
+# The FlowDesk component for RobilityFlow and Langflow
 
 **In short:** one component, **FlowDesk**, puts every FlowDesk agent in a flow: desktop tasks, web searches, web routines,
-and any agent your FlowDesk server gains later. Use it in new flows. It reads the list of agents from the FlowDesk
-server, so it needs no update when FlowDesk gains an agent.
+and any agent your FlowDesk server gains later. It reads the list of agents from the FlowDesk server, so it needs no
+update when FlowDesk gains an agent.
 
-The three earlier components (**FlowDesk Desktop Task**, **FlowDesk Web Search** and **FlowDesk Web Routine**) stay for
-flows that use them.
-
-All four are plain component files: no RobilityFlow code changes, and no new Python packages (the model gateway, which is
-optional, is a backend file of its own). They show each step in the
-component's logs as it happens, and stopping the flow stops the work on the computer. Checked against Langflow 1.12.10
-(the version RobilityFlow is based on).
+It is one plain component file: no RobilityFlow code changes, and no new Python packages (the model gateway, which is
+optional, is a backend file of its own). It shows each step in the component's logs as it happens, and
+stopping the flow stops the work on the computer. Checked against Langflow 1.12.10 (the version RobilityFlow is based on).
 
 ## The FlowDesk component
 
@@ -53,30 +49,9 @@ arrives switched **off**: tick it under **Actions** to let the Agent use it. You
 **When the FlowDesk server is off.** The last list is kept in the flow, so the flow still opens. The component says why
 the list could not be read. The list holds no key.
 
-## The three earlier components
+## Step 1: Add the component to RobilityFlow
 
-| Component | FlowDesk agent it calls | Input | Outputs |
-|---|---|---|---|
-| FlowDesk Desktop Task | `/flowdesk/a2a` | **Task**: step-by-step instructions | **Result** (message), **Steps** (table: step, text, link) |
-| FlowDesk Web Search | `/flowdesk/a2a/search` | **Question** | **Answer** (message with citations), **Sources** (table: number, title, url, snippet, read) |
-| FlowDesk Web Routine | `/flowdesk/a2a/routines` | **Request**: web work in plain words, with the address | **Result** (message), **Files** (table: name, status, url, bytes, title, error), **Links** (table: title, url), **Steps** (table: step, text) |
-
-Each of these three also has **FlowDesk Server** and **A2A Key**. Some inputs only show under the component's advanced
-settings:
-
-| Input | Component | Default | What it does |
-|---|---|---|---|
-| FlowDesk Server | all | The global variable or environment variable `FLOWDESK_SERVER_URL` | The FlowDesk server's address. An agent's address (…/flowdesk/a2a) works too |
-| A2A Key | all | (choose a global variable) | The computer's A2A key from the FlowDesk admin page or menu. It chooses the computer |
-| Application | Desktop Task | empty | The application to use, as named on the computer |
-| Most Steps | Desktop Task | 0 (the server's setting) | The most steps the task may take, 1 to 500 |
-| Pages to Read | Web Search | 0 (FlowDesk's choice) | How many of the top pages to read, 1 to 5 |
-| Folder | Web Routine | empty | A folder inside the computer's download folder for the files |
-| Time Limit | all | 30 minutes (Web Search: 120 seconds) | How long to wait. When it runs out, the work is stopped on the computer |
-
-## Step 1: Add the components to RobilityFlow
-
-The files are in [integrations/robilityflow/components/flowdesk](../integrations/robilityflow/components/flowdesk).
+The file is [integrations/robilityflow/components/flowdesk/flowdesk.py](../integrations/robilityflow/components/flowdesk/flowdesk.py).
 Use one of these two ways.
 
 ### Way A: a components folder (no code changes)
@@ -85,7 +60,7 @@ Langflow loads extra components from a folder named in the `LANGFLOW_COMPONENTS_
 a category in the sidebar.
 
 1. On RobilityFlow's server, make a folder, for example `/opt/robilityflow-components`, and copy the `flowdesk` folder
-   into it. The files end up in `/opt/robilityflow-components/flowdesk/`.
+   into it. The file ends up as `/opt/robilityflow-components/flowdesk/flowdesk.py`.
 2. In RobilityFlow's backend `.env`, add:
 
    ```
@@ -94,19 +69,19 @@ a category in the sidebar.
 
    If your fork renamed Langflow's settings, look in its settings file for `components_path` and use the environment
    variable it reads. Several folders are separated with commas.
-3. Restart RobilityFlow's backend. A **flowdesk** category with the components appears in the sidebar.
+3. Restart RobilityFlow's backend. A **flowdesk** category with the component appears in the sidebar.
 
 ### Way B: inside RobilityFlow's own components
 
-Copy the files into the package that holds Langflow's components in your fork. In Langflow 1.12 that is
-`src/lfx/src/lfx/components/`: make a `flowdesk` folder there with them. Then list them the way the other
+Copy the file into the package that holds Langflow's components in your fork. In Langflow 1.12 that is
+`src/lfx/src/lfx/components/`: make a `flowdesk` folder there with it. Then list it the way the other
 folders do in their `__init__.py`. Way A is simpler, and it survives updates of RobilityFlow's code.
 
 ### If your fork has no `lfx` package
 
-The files import from `lfx`, the package that holds Langflow's components since Langflow 1.6. Langflow 1.12 has it,
+The file imports from `lfx`, the package that holds Langflow's components since Langflow 1.6. Langflow 1.12 has it,
 so normally nothing changes. If your fork renamed it too (there is no `lfx` folder under `src/`, and `pip show lfx`
-finds nothing), replace `lfx.` with your package's name in the imports at the top of each file, for example
+finds nothing), replace `lfx.` with your package's name in the imports at the top of the file, for example
 `robilityflow.`.
 
 ## Step 2: Set the two global variables
@@ -119,42 +94,39 @@ In RobilityFlow, **Settings → Global Variables**:
 | `FLOWDESK_A2A_KEY` | Credential | The computer's A2A key, from the FlowDesk admin page or the FlowDesk menu |
 
 - If RobilityFlow's backend `.env` already has `FLOWDESK_SERVER_URL` (from Step 2 of the
-  [menu guide](ROBILITYFLOW-MENU.md)), the components use it, and the global variable can be left out.
+  [menu guide](ROBILITYFLOW-MENU.md)), the component uses it, and the global variable can be left out.
 - Each computer has its own key. For several computers, make one variable per computer (`FLOWDESK_A2A_KEY_FRONT_DESK`,
-  …) and choose it in the component's **A2A Key**.
+  …) and choose it in the component's **Computer Key**.
 - Use the address RobilityFlow's backend reaches FlowDesk at, not the IIS address of Step 5 of the menu guide. IIS ends a
   request after 120 seconds by default, and FlowDesk's work often takes longer.
 
 ## Step 3: Use them in a flow
 
-Drag a FlowDesk component onto the canvas, or import one of the sample flows in
+Drag the FlowDesk component onto the canvas, or import one of the sample flows in
 [integrations/robilityflow/flows](../integrations/robilityflow/flows). On RobilityFlow's home page, use the upload icon
 beside **Projects**:
 
 | Sample flow | What it shows |
 |---|---|
-| [flowdesk-web-routine.json](../integrations/robilityflow/flows/flowdesk-web-routine.json) | One component: web work typed in the chat, answered with what was done, the files and the links |
-| [flowdesk-agent.json](../integrations/robilityflow/flows/flowdesk-agent.json) | An Agent whose tools are the three FlowDesk components. Choose the Agent's model before running it |
-| [flowdesk-search-then-type.json](../integrations/robilityflow/flows/flowdesk-search-then-type.json) | A chain: Web Search answers the question, and Desktop Task types the answer into a text editor on the computer |
+| [flowdesk-web-routine.json](../integrations/robilityflow/flows/flowdesk-web-routine.json) | One block: web work typed in the chat, answered with what was done, the files and the links |
+| [flowdesk-agent.json](../integrations/robilityflow/flows/flowdesk-agent.json) | An Agent with every FlowDesk agent as a tool. Choose the Agent's model before running it |
+| [flowdesk-search-then-type.json](../integrations/robilityflow/flows/flowdesk-search-then-type.json) | Two blocks in a row: Web Search answers the question, and Desktop Task types the answer into a text editor on the computer |
 
-**The three earlier components as an Agent's tools.** Turn on **Tool Mode** on each and connect it to the Agent's
-**Tools**. Each component is one tool: `flowdesk_desktop_task`, `flowdesk_web_search` and `flowdesk_web_routine`. The Agent fills in the Task,
-Question or Request. The tables stay available to other blocks only when the component is used as a block, not as a
-tool. The Agent's instructions in `flowdesk-agent.json` say when to use which tool and how to handle FlowDesk's
+The Agent's instructions in `flowdesk-agent.json` say when to use which tool and how to handle FlowDesk's
 questions; copy them into your own agents.
 
 ## How runs behave
 
 | | What happens |
 |---|---|
-| Steps | Each step FlowDesk reports appears in the component's logs as it happens, with the FlowDesk component also in the Playground, and in the **Steps** table at the end |
-| A question or an approval | FlowDesk asks before it saves or submits, and when a value is missing. The question is the component's **Result**. Show it to the person and run the component again with their answer as the Task: `yes`, the value, or `stop`. The answer goes to the waiting task |
-| A new task while one runs | A computer does one task at a time. While FlowDesk works on a task, a new one does not start: the Result says so at once. While FlowDesk waits for an answer, the next Task is taken as that answer, and the Result says so. To replace the task FlowDesk is on, start the new one with `new task:`. FlowDesk then asks whether to stop the earlier task: reply `yes` or `no` |
+| Steps | Each step FlowDesk reports appears in the component's logs as it happens, in the Playground, and in the **Steps** table at the end |
+| A question or an approval | FlowDesk asks before it saves or submits, and when a value is missing. The question is the component's **Result**. Show it to the person and run the component again with their answer as the Request: `yes`, the value, or `stop`. The answer goes to the waiting task |
+| A new task while one runs | A computer does one task at a time. While FlowDesk works on a task, a new one does not start: the Result says so at once. While FlowDesk waits for an answer, the next Request is taken as that answer, and the Result says so. To replace the task FlowDesk is on, start the new one with `new task:`. FlowDesk then asks whether to stop the earlier task: reply `yes` or `no` |
 | Stop | Stopping the flow stops the task or the web routine on the computer |
 | Time Limit | When it runs out, the work is stopped on the computer and the Result says so |
 | An offline computer | The Result says FlowDesk on that computer is not connected |
 | Searches | A web search runs beside a desktop task on the same computer without disturbing it |
-| The model | With the [model gateway](ROBILITYFLOW-GATEWAY.md), the FlowDesk component uses the Agent's model or the one picked on it. Without it, and always for the three earlier components, FlowDesk uses the model in the FlowDesk server's `.env` |
+| The model | With the [model gateway](ROBILITYFLOW-GATEWAY.md), the FlowDesk component uses the Agent's model or the one picked on it. Without it, FlowDesk uses the model in the FlowDesk server's `.env` |
 
 ## If something goes wrong
 
@@ -166,10 +138,13 @@ questions; copy them into your own agents.
 | "There is no list of agents at …" | The FlowDesk server is older than the FlowDesk component: update it and restart it |
 | The FlowDesk server "no longer lists" an agent | Open **Agent**, press **Refresh list**, and choose an agent |
 | "FLOWDESK_SERVER_URL variable not found." (or the key's) | Add the global variable (Step 2), or choose another one in the component |
-| The components are not in the sidebar | Check `LANGFLOW_COMPONENTS_PATH` points at the folder that **holds** the `flowdesk` folder, and restart the backend. Its log names any file it could not load |
-| "No module named lfx" when the components load | Your fork renamed `lfx`: see "If your fork has no `lfx` package" above |
+| The component is not in the sidebar | Check `LANGFLOW_COMPONENTS_PATH` points at the folder that **holds** the `flowdesk` folder, and restart the backend. Its log names any file it could not load |
+| "No module named lfx" when the component loads | Your fork renamed `lfx`: see "If your fork has no `lfx` package" above |
 
 ## Earlier flows keep working
 
 Flows that use the A2A component with FlowDesk's addresses (Step 7 of the [menu guide](ROBILITYFLOW-MENU.md)) work as
-before. The components call the same three agents, with the same keys, so you can move flows over one at a time.
+before. The component calls the same agents, with the same keys, so you can move flows over one at a time.
+
+Earlier versions had three components: FlowDesk Desktop Task, FlowDesk Web Search and FlowDesk Web Routine. Flows that hold them
+keep working too, because a flow carries the code of its components. Use the FlowDesk component in new flows.
