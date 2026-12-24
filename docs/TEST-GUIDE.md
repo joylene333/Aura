@@ -304,7 +304,7 @@ These pictures show most of what is needed to find a problem:
 | The **Agent** list is empty | Set **Computer Key** first, then press **Refresh list** |
 | "FLOWDESK_MODEL_GATEWAY_URL is set, but this server has no model gateway" | Set-up 4, steps 2 to 4 are missing, or the backend was not restarted. If set-up 4 passed, the flow has an older FlowDesk component: replace its code with the newest |
 | "The model gateway at … cannot be reached" | Your PC cannot open the address: do set-up 4, step 7 |
-| "… cannot be used: … API key is required", "… asks for a key", or "… refused the key" | Set up that provider in RobilityFlow for the user who runs the flow |
+| "… cannot be used: … API key is required", "… asks for a key", or "… refused the request" | Set up that provider in RobilityFlow for the user who runs the flow. A refusal names the key that was sent and gives the provider's own words |
 | "… does not accept images" | Pick a model that does, for desktop tasks |
 | No picture in L2 | Open `<FlowDesk address>/flowdesk/` in the same browser. If it does not open, the browser cannot reach FlowDesk |
 | The FlowDesk server is gone after the dev server restarts | Start it as in set-up 4, step 6. To have it start by itself: [GO-LIVE.md](GO-LIVE.md), step 2 |

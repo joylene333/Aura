@@ -58,6 +58,7 @@ NO_KEY = "EMPTY"
 
 _TOKEN = re.compile(r"fdm_[A-Za-z0-9_-]{43}")
 _MODEL_NAME = re.compile(r"[\x21-\x7e][\x20-\x7e]{0,198}")
+_KEY_PART = re.compile(r"\S*(?:\*{2,}|\.{3})\S*|[A-Za-z0-9_-]{20,}")
 _AGENTS = {"desktopTask": "desktop task", "webSearch": "web search", "webRoutine": "web routine"}
 
 # The tables have their own metadata: they are not part of this application's migrations, which leave them alone.
@@ -188,9 +189,10 @@ async def chat_completions(request: Request) -> JSONResponse:
         return _error(403, "This run has used all its model calls.", "call_limit")
 
     call = await _started(request, run, body["messages"])
-    llm = None
+    llm, selection = None, {}
     try:
-        llm = await _open_model(run["user_id"], json.loads(decrypt_api_key(run["selection"])),
+        selection = json.loads(decrypt_api_key(run["selection"]))
+        llm = await _open_model(run["user_id"], selection,
                                 max_tokens=body.get("max_completion_tokens") or body.get("max_tokens"),
                                 temperature=body.get("temperature"))
         answer = await _ask(request, llm, messages, tools, body)
@@ -204,7 +206,7 @@ async def chat_completions(request: Request) -> JSONResponse:
         await _finished(call, error="Stopped.")
         return _error(499, "The caller left.", "stopped")
     except Exception as error:  # noqa: BLE001 - whatever the provider's library raises becomes one plain answer
-        status, words = _why(error, llm, run)
+        status, words = _why(error, llm, run, own_key="api_key" in (selection.get("options") or {}))
         logger.warning(f"FlowDesk model gateway: {run['provider']} / {run['model']}: HTTP {status} ({type(error).__name__})")
         await _finished(call, error=words)
         return _error(status, words, "provider_error")
@@ -330,21 +332,24 @@ def _completion(answer: AIMessage, model: str) -> dict:
             "choices": [{"index": 0, "message": message, "finish_reason": finish}], "usage": counts}
 
 
-def _why(error: Exception, llm, run: dict) -> tuple[int, str]:
+def _why(error: Exception, llm, run: dict, *, own_key: bool = False) -> tuple[int, str]:
     """The status and the words for a failed call. FlowDesk tries again on 429 and 5xx, and not on others."""
     if isinstance(error, TimeoutError):
         return 504, f"The model {run['model']} did not answer in time."
     status = getattr(error, "status_code", None) or getattr(getattr(error, "response", None), "status_code", None)
-    if status in (401, 403):  # not FlowDesk's token: the provider refused the key kept here
-        if any(hasattr(v, "get_secret_value") and v.get_secret_value() == NO_KEY for v in (vars(llm).values() if llm else ())):
-            return 400, (f"{run['provider']} asks for a key, and none is set for the user who runs the flow. Set it in "
-                         "Settings, Model Providers.")
-        return 400, f"{run['provider']} refused the key set for it. Check the provider's settings."
     body = getattr(error, "body", None)
     words = str((body.get("message") if isinstance(body, dict) else None) or error or type(error).__name__)
     for value in vars(llm).values() if llm is not None else ():
         if hasattr(value, "get_secret_value") and value.get_secret_value():
             words = words.replace(value.get_secret_value(), "[hidden]")
+    if status in (401, 403):  # not FlowDesk's token: the provider refused the key kept here
+        if any(hasattr(v, "get_secret_value") and v.get_secret_value() == NO_KEY for v in (vars(llm).values() if llm else ())):
+            return 400, (f"{run['provider']} asks for a key, and none is set for the user who runs the flow. Set it in "
+                         "Settings, Model Providers.")
+        key = "the API Key set on the Agent block" if own_key else "the key in Settings, Model Providers"
+        # Providers like to repeat a part of the key, or its hash: whatever looks like one is left out.
+        said = " ".join(_KEY_PART.sub("[hidden]", re.sub(r"<[^>]*>", " ", words)).split())[:200]
+        return 400, f"{run['provider']} refused the request (HTTP {status}), which was sent with {key}. It said: {said}"
     return status if isinstance(status, int) and 400 <= status < 600 else 502, words[:500]
 
 

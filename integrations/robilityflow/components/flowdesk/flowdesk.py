@@ -337,9 +337,10 @@ def model_gateway():
     return flowdesk_gateway
 
 
-def agent_model(template: dict) -> tuple[dict, dict] | None:
+def agent_model(template: dict, running=None) -> tuple[dict, dict] | None:
     """The model an Agent block uses (name, provider, metadata) and its own settings for it. None when it is not picked
-    in the Agent's list: a connected model block gives no provider to look up."""
+    in the Agent's list: a connected model block gives no provider to look up. `running` is the Agent that called this
+    component: its settings are the ones it uses itself, with variables, tweaks and connections already filled in."""
     def field(name: str) -> dict:
         return template.get(name) if isinstance(template.get(name), dict) else {}
 
@@ -354,9 +355,14 @@ def agent_model(template: dict) -> tuple[dict, dict] | None:
         return None
     options = {}
     for name, option in MODEL_OPTIONS:
-        value = field(name).get("value")
+        if name not in template or field(name).get("show") is False:
+            continue  # Langflow leaves a hidden setting out, whatever was once saved in it: so the Agent never uses it
+        value, variable = field(name).get("value"), bool(field(name).get("load_from_db"))
+        if running is not None:
+            value, variable = getattr(running, name, None), False
+        value = value.get_secret_value() if hasattr(value, "get_secret_value") else value
         if isinstance(value, str) and value.strip():
-            options[option] = {"value": value.strip(), "variable": bool(field(name).get("load_from_db"))}
+            options[option] = {"value": value.strip(), "variable": variable}
     return model, options
 
 
@@ -804,12 +810,15 @@ class FlowDeskComponent(Component):
         graph, found, blocks = getattr(self, "graph", None), [], 0
         edges = getattr(graph, "edges", None) or []  # none when the component runs outside a flow
         for target in {e.target_id for e in edges if e.source_id == self.get_id()}:
-            template = (graph.get_vertex(target).data.get("node") or {}).get("template") or {}
+            block = graph.get_vertex(target)
+            template = (block.data.get("node") or {}).get("template") or {}
             if "model" not in template and "agent_llm" not in template:
                 continue
             blocks += 1
             connected = any(e.target_id == target and getattr(e, "target_param", None) in ("model", "agent_llm") for e in edges)
-            model = None if connected else agent_model(template)
+            calls = any(e.target_id == target and e.source_id == self.get_id() and getattr(e, "target_param", None) == "tools"
+                        for e in edges)  # as its tool: then the Agent is running now
+            model = None if connected else agent_model(template, getattr(block, "custom_component", None) if calls else None)
             if model and model not in found:
                 found.append(model)
         if len(found) == 1:

@@ -25,12 +25,13 @@ from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 from langchain_core.callbacks import BaseCallbackHandler  # noqa: E402
 from langchain_openai import ChatOpenAI  # noqa: E402
+from pydantic import SecretStr  # noqa: E402
 from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 from sqlmodel.ext.asyncio.session import AsyncSession  # noqa: E402
 
 from flowdesk_server.config import get_config
 from flowdesk_server import protocol as p  # noqa: E402
-from test_flowdesk_component import new_template, of, refresh  # noqa: E402
+from test_flowdesk_component import module, new_template, of, refresh  # noqa: E402
 from test_robilityflow_components import SlowFlowDesk, paired, server  # noqa: E402, F401
 from fakes import FakeFlowDesk  # noqa: E402
 
@@ -302,6 +303,49 @@ async def test_the_agents_own_key_and_the_older_agent_block(store, broker, serve
     assert "Saved customer" in (await asyncio.wait_for(c.flowdesk_result(), 30)).text
 
 
+async def test_a_key_left_in_a_hidden_setting_is_not_used_as_the_agent_does_not_use_it(store, broker, server, gateway, provider):
+    left = {**AGENT, "api_key": {"value": "another-providers-" + "key", "load_from_db": False, "show": False},
+            "base_url_ibm_watsonx": {"value": "https://watsonx.example.org", "show": False}}
+    c, flowdesk, template = await component(store, broker, server, agent=left)
+    await asyncio.wait_for(c.flowdesk_result(), 30)
+    assert set(provider.keys) == {f"Bearer {PROVIDER_KEY}"} and "watsonx_url" not in gateway.opened[-1]
+
+
+def test_a_hidden_setting_reaches_neither_langflows_agent_nor_flowdesk():
+    """With Langflow's own Agent and its own reading of a flow, so that a change there is noticed."""
+    from lfx.components.models_and_agents.agent import AgentComponent
+    from lfx.graph.graph.base import Graph
+
+    agent_model = module().agent_model
+    for show in (True, False):
+        node = AgentComponent().to_frontend_node()
+        node["id"] = node["data"]["id"] = "Agent-1"
+        template = node["data"]["node"]["template"]
+        template["model"]["value"] = [MODEL]
+        template["api_key"].update(value="TEAM_KEY", load_from_db=True, show=show)
+        block = Graph.from_payload({"nodes": [node], "edges": []}, flow_id="f1", user_id=USER).get_vertex("Agent-1")
+        block.build_params()
+        assert bool(block.params.get("api_key")) is show
+        assert ("api_key" in agent_model(block.data["node"]["template"])[1]) is show
+
+
+async def test_the_key_the_running_agent_has_is_the_one_used(store, broker, server, gateway, provider):
+    """Its saved block may hold another: a tweak, a connection or a variable has changed it since."""
+    saved = {**AGENT, "api_key": {"value": "OLD_KEY", "load_from_db": True, "show": True}}
+    c, flowdesk, template = await component(store, broker, server, agent=saved)
+    get_vertex = c._vertex.graph.get_vertex
+    running = SimpleNamespace(api_key=SecretStr("the-running-" + "key"))
+    c._vertex.graph.get_vertex = lambda name: SimpleNamespace(data=get_vertex(name).data, custom_component=running)
+    await asyncio.wait_for(c.flowdesk_result(), 30)
+    assert set(provider.keys) == {"Bearer the-running-key"}
+    running.api_key = None  # the Agent uses the one in Model Providers
+    provider.keys.clear()
+    c2 = of(template, request="Again")
+    c2._id, c2._user_id, c2._vertex, c2.get_langchain_callbacks = c._id, USER, c._vertex, lambda: []
+    await asyncio.wait_for(c2.flowdesk_result(), 30)
+    assert set(provider.keys) == {f"Bearer {PROVIDER_KEY}"}
+
+
 async def test_a_model_picked_on_the_component_is_used_instead_of_the_agents(store, broker, server, gateway, provider):
     c, flowdesk, template = await component(store, broker, server)
     for field in ("model_source", "model"):
@@ -413,7 +457,15 @@ async def test_the_providers_failures_are_told_without_its_key(gateway, provider
     assert limited.status_code == 429 and limited.json()["error"]["message"] == "Slow down, [hidden]"
     provider.status, provider.error = 401, {"message": f"Bad key {PROVIDER_KEY}"}
     refused = await ask(gateway, token)  # not a 401: that would read as the end of FlowDesk's own token
-    assert refused.status_code == 400 and "Test Provider refused the key" in refused.text and PROVIDER_KEY not in refused.text
+    assert refused.status_code == 400 and PROVIDER_KEY not in refused.text
+    assert refused.json()["error"]["message"] == ("Test Provider refused the request (HTTP 401), which was sent with the key in "
+                                                  "Settings, Model Providers. It said: Bad key [hidden]")
+    part, digest = "sk-" + "...wxyz", "0f" * 32
+    provider.status, provider.error = 403, {"message": f"Key {part} ({digest}) may not send images"}
+    own = await ask(gateway, await opened(gateway, options={"api_key": {"value": "the-agents-" + "key", "variable": False}}))
+    assert own.json()["error"]["message"] == ("Test Provider refused the request (HTTP 403), which was sent with the API Key set "
+                                              "on the Agent block. It said: Key [hidden] ([hidden]) may not send images")
+    provider.status = 401
     no_key = await opened(gateway, options={"api_key": {"value": "EMPTY", "variable": False}})  # as Langflow opens vLLM without one
     missing = await ask(gateway, no_key)
     assert missing.status_code == 400 and "Test Provider asks for a key, and none is set" in missing.text
