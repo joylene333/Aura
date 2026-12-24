@@ -10,6 +10,9 @@ version RobilityFlow is based on.
 
 ## Step 1: Add the gateway file
 
+If your backend's package is not called `langflow`, use its own folder and name in these steps. For example, with
+`src/backend/robilityflow/api/v1/`, the import line is `from robilityflow.api.v1.flowdesk_gateway import …`.
+
 Copy [integrations/robilityflow/backend/flowdesk_gateway.py](../integrations/robilityflow/backend/flowdesk_gateway.py) to
 `src/backend/base/langflow/api/v1/flowdesk_gateway.py`, next to the `flowdesk.py` of the [menu guide](ROBILITYFLOW-MENU.md).
 

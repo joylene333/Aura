@@ -19,6 +19,7 @@ import asyncio
 import json
 import os
 import re
+import sys
 import uuid
 from contextlib import suppress
 
@@ -320,14 +321,18 @@ async def fetch_agents(server: str, key: str) -> list[dict]:
 
 
 def model_gateway():
-    """This application's model gateway (backend/flowdesk_gateway.py), or None when it is not set up."""
+    """This application's model gateway (backend/flowdesk_gateway.py), or None when it is not set up. Its router has
+    loaded it under this application's own package name, which is not langflow in every copy of Langflow."""
     if not os.getenv("FLOWDESK_MODEL_GATEWAY_URL", "").strip():
         return None
+    for name, module in list(sys.modules.items()):
+        if name.endswith(".flowdesk_gateway") and hasattr(module, "open_run"):
+            return module
     try:
         from langflow.api.v1 import flowdesk_gateway
     except ImportError as error:
-        raise FlowDeskError("FLOWDESK_MODEL_GATEWAY_URL is set, but this server has no model gateway "
-                            f"(langflow/api/v1/flowdesk_gateway.py): {error}.") from error
+        raise FlowDeskError("FLOWDESK_MODEL_GATEWAY_URL is set, but this server has no model gateway: "
+                            f"flowdesk_gateway.py is not in the backend's api/v1 folder, or router.py does not load it ({error}).") from error
     return flowdesk_gateway
 
 
@@ -362,7 +367,7 @@ SCREEN = re.compile(r"Screenshot: (https?://[^\s()<>\[\]\"'\\]+)")
 
 
 def plain(words: str, most: int = 240) -> str:
-    """Words from a screen or a web page as one line of plain text: nothing in them becomes a picture, link or HTML."""
+    """Words from a screen or a web page as one line of plain text: nothing in them becomes a picture or HTML."""
     line = " ".join(words.split())
     line = line if len(line) <= most else line[:most].rstrip() + "…"
     return re.sub(r"([\\`*_{}\[\]()#+\-.:!|~$>])", r"\\\1", line.replace("&", "&amp;").replace("<", "&lt;"))

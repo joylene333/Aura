@@ -349,6 +349,17 @@ async def test_without_the_gateway_flowdesk_uses_its_own_model_as_before(store, 
         await in_flow(of(template, request="x"), AGENT).flowdesk_result()
 
 
+async def test_the_gateway_is_found_in_a_backend_package_of_another_name(store, broker, server, gateway, monkeypatch):
+    import langflow.api.v1
+
+    monkeypatch.setitem(sys.modules, "langflow.api.v1.flowdesk_gateway", None)
+    monkeypatch.delattr(langflow.api.v1, "flowdesk_gateway")
+    monkeypatch.setitem(sys.modules, "otherflow.api.v1.flowdesk_gateway", gateway)
+    _, flowdesk, template = await component(store, broker, server, cls=FakeFlowDesk)
+    assert "Saved customer" in (await asyncio.wait_for(in_flow(of(template, request="x"), AGENT).flowdesk_result(), 30)).text
+    assert flowdesk.task["llm"]["endpoint"] == gateway.address and gateway.opened
+
+
 # ---- what the gateway refuses -------------------------------------------------------------------------
 
 

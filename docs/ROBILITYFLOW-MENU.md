@@ -127,6 +127,9 @@ FLOWDESK_ADMIN_TOKEN=<the same token as in Step 1>
 
 ### 3a. Create the file
 
+If your backend's package is not called `langflow`, use its own folder and name in these steps. For example, with
+`src/backend/robilityflow/api/v1/`, the import line is `from robilityflow.api.v1.flowdesk import …`.
+
 Create `src/backend/base/langflow/api/v1/flowdesk.py` (next to `api_key.py`) with exactly this:
 
 ```python
