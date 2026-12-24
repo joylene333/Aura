@@ -187,6 +187,9 @@ With this set-up, FlowDesk works on the model picked in the flow, and its calls 
 
 ### Set-up 4: add the model gateway
 
+If your backend's package is not called `langflow`, use its own folder and name in these steps. For example, with
+`src/backend/robilityflow/api/v1/`, the import line is `from robilityflow.api.v1.flowdesk_gateway import …`.
+
 1. In your RobilityFlow folder, run this check. It must print at least one line; if it prints nothing, stop and take a picture of that file.
 
 ```bash
@@ -310,7 +313,7 @@ These pictures show most of what is needed to find a problem:
 | "There is no list of agents at …" | The old server is still running. Do set-up 2 again |
 | "The FlowDesk server did not accept the A2A key" | Make a new key in the FlowDesk menu and put it in the global variable |
 | The **Agent** list is empty | Set **Computer Key** first, then press **Refresh list** |
-| "FLOWDESK_MODEL_GATEWAY_URL is set, but this server has no model gateway" | Set-up 4, steps 2 to 4 are missing, or the backend was not restarted |
+| "FLOWDESK_MODEL_GATEWAY_URL is set, but this server has no model gateway" | Set-up 4, steps 2 to 4 are missing, or the backend was not restarted. If set-up 4 passed, the flow has an older FlowDesk component: replace its code with the newest |
 | "The model gateway at … cannot be reached" | Your PC cannot open the address: do set-up 4, step 7 |
 | "… cannot be used: … API key is required" | Set up that provider in RobilityFlow for the user who runs the flow |
 | "… does not accept images" | Pick a model that does, for desktop tasks |
