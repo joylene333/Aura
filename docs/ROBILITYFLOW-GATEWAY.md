@@ -109,6 +109,7 @@ All are optional, in RobilityFlow's `.env`:
 
 | Message | What to do |
 |---|---|
+| The trace shows "[text not recorded]" | Set `FLOWDESK_TRACE_TEXT=true` in RobilityFlow's `.env` (not the FlowDesk server's), restart the backend and run again: earlier runs stay without text. Is only the input without text? Then copy the newest `flowdesk_gateway.py`. "[images left out]" always stays |
 | "Choose a model. No Agent is connected…" | Set **Model** to **Choose a model** and pick one |
 | "… / … cannot be used: … API key is required" | Set up that provider in RobilityFlow's model providers, for the user who runs the flow |
 | "A model picked here needs the model gateway" | Do Step 3 |

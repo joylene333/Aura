@@ -343,8 +343,11 @@ async def test_a_message_to_a_working_task_does_not_end_its_token(store, broker,
     assert left == [] and flowdesk.finished
 
 
-async def test_the_text_is_in_the_trace_only_when_asked_for_and_pictures_never(store, broker, server, gateway, provider, monkeypatch):
+@pytest.mark.parametrize("seconds", [0.0, 2.5])  # the trace writes a call's prompt when it sees the call: often before the answer
+async def test_the_text_is_in_the_trace_only_when_asked_for_and_pictures_never(store, broker, server, gateway, provider, monkeypatch,
+                                                                               seconds):
     monkeypatch.setenv("FLOWDESK_TRACE_TEXT", "true")
+    provider.delay = seconds
     c, _, _ = await component(store, broker, server)
     await asyncio.wait_for(c.flowdesk_result(), 30)
     [seen] = c.seen.calls.values()
