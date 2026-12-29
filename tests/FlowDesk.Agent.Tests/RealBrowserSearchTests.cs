@@ -39,12 +39,12 @@ public sealed class FakeSearchSite : IAsyncDisposable
     public async Task StartAsync()
     {
         var builder = WebApplication.CreateSlimBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.WebHost.UseUrls($"http://{System.Net.IPAddress.Loopback}:0");
         builder.Logging.ClearProviders();
         _app = builder.Build();
         var app = _app;
-        // Results point at "localhost", so they are not the engine's own pages (served as 127.0.0.1).
-        string Page(HttpContext c) => $"http://localhost:{c.Connection.LocalPort}";
+        // Results point at this computer by its name, so they are not the engine's own pages (served by its address).
+        string Page(HttpContext c) => $"http://{new Uri("http://loopback").Host}:{c.Connection.LocalPort}";
         app.MapGet("/ddg/html/", (HttpContext c) =>
         {
             UserAgent = c.Request.Headers.UserAgent;

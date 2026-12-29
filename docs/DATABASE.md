@@ -36,7 +36,7 @@ REVOKE CONNECT ON DATABASE <robilityflow database> FROM PUBLIC;
 In the `.env` file the FlowDesk server reads (it can be [RobilityFlow's](../integrations/server/README.md#one-env-file-with-robilityflow)):
 
 ```ini
-FLOWDESK_DATABASE_URL=postgresql://flowdesk:<password>@localhost:5432/flowdesk
+FLOWDESK_DATABASE_URL=postgresql://flowdesk:<password>@<database address>:5432/flowdesk
 FLOWDESK_DATA_KEY=<a random string of 32 characters or more>
 ```
 
@@ -61,7 +61,7 @@ pip install -e ".[postgres]"
 flowdesk-server
 ```
 
-The start text says `Data is kept in the PostgreSQL database flowdesk on localhost:5432`. When there was data to move, the
+The start text says `Data is kept in the PostgreSQL database flowdesk on <database address>:5432`. When there was data to move, the
 log says what moved: `Moved FlowDesk's data from its JSON files to …: 2 computers, 5 web routines, …`.
 
 **Check:** open the admin page. The computers are there and connect by themselves.

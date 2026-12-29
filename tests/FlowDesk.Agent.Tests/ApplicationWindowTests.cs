@@ -269,7 +269,7 @@ public class ApplicationWindowTests
         Instructions = "Open the customer list.",
         Application = application,
         ApplicationNames = names,
-        Llm = new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "test-model", ApiKey = "", Endpoint = "http://localhost:11434/v1" },
+        Llm = new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "test-model", ApiKey = "", Endpoint = "http://model-server:11434/v1" },
     };
 
     private static List<string> AllToolResults(ScriptedChatClient model) =>
@@ -537,7 +537,7 @@ public class SavedProofTests
     {
         TaskId = "t1",
         Instructions = "Sign in, add the customer, then log out.",
-        Llm = new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "test-model", ApiKey = "", Endpoint = "http://localhost:11434/v1" },
+        Llm = new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "test-model", ApiKey = "", Endpoint = "http://model-server:11434/v1" },
     };
 
     [Fact]

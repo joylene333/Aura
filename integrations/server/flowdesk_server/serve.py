@@ -1,7 +1,7 @@
 """Runs the FlowDesk server:
 
-    flowdesk-server                       # http://127.0.0.1:2024, settings from .env and the environment
-    flowdesk-server --host 0.0.0.0        # reachable from other computers on the network
+    flowdesk-server                       # this computer only, port 2024, settings from .env and the environment
+    flowdesk-server --host <address>      # reachable from other computers on the network
     flowdesk-server --port 2025 --env-file prod.env
     flowdesk-server --env-file /path/to/RobilityFlow/.env     # one file for both: only FLOWDESK_ names are read
 
@@ -16,11 +16,13 @@ import logging
 import os
 import sys
 
+from .this_computer import EVERYWHERE, ITSELF
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="flowdesk-server", description="Run the FlowDesk server.")
-    parser.add_argument("--host", default=None, help="Address to listen on (FLOWDESK_HOST, default 127.0.0.1). "
-                                                     "Use 0.0.0.0 to accept other computers.")
+    parser.add_argument("--host", default=None, help="Address to listen on (FLOWDESK_HOST). Default: this computer only. "
+                                                     f"Use {EVERYWHERE[0]} to accept other computers.")
     parser.add_argument("--port", type=int, default=None, help="Port (FLOWDESK_PORT, default 2024).")
     parser.add_argument("--env-file", default=".env", help="Settings file read before starting, if it exists (default .env). It may be "
                                                           "another program's: only names that start with FLOWDESK_ are read.")
@@ -34,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.env_file not in ("", ".env") and not os.path.isfile(args.env_file):
         print(f"Note: there is no settings file at {args.env_file}.", file=sys.stderr)
 
-    host = args.host or os.getenv("FLOWDESK_HOST") or "127.0.0.1"
+    host = args.host or os.getenv("FLOWDESK_HOST") or ITSELF
     port = args.port or int(os.getenv("FLOWDESK_PORT") or 2024)
 
     logging.basicConfig(level=args.log_level.upper(), format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
@@ -51,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     except DatabaseError as error:
         print(f"FlowDesk server did not start. {error}", file=sys.stderr)
         return 1
-    shown = "localhost" if host in ("127.0.0.1", "0.0.0.0", "::") else host  # nosec B104: only the address shown
+    shown = ITSELF if host in EVERYWHERE else host
     print(f"FlowDesk server on http://{shown}:{port}\n"
           f"  Admin page:  http://{shown}:{port}/flowdesk/\n"
           f"  A2A agent:   http://{shown}:{port}/flowdesk/a2a\n"

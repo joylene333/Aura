@@ -93,7 +93,7 @@ public sealed class LlmSettings
     /// <summary>
     /// Endpoint. Required for Azure OpenAI (<c>https://{resource}.openai.azure.com</c>) and for an
     /// OpenAI-compatible server (its base URL, such as <c>https://openrouter.ai/api/v1</c> or
-    /// <c>http://localhost:11434/v1</c>); optional for the others (a gateway or proxy URL).
+    /// <c>http://model-server:11434/v1</c>); optional for the others (a gateway or proxy URL).
     /// </summary>
     public string? Endpoint { get; init; }
 

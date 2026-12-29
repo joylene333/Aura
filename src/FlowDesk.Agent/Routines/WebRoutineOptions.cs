@@ -18,7 +18,7 @@ public sealed class WebRoutineOptions
     public string DownloadFolder { get; init; } = DefaultDownloadFolder();
 
     /// <summary>
-    /// Whether pages on this computer or its network (localhost, private addresses, intranet names) may be opened or
+    /// Whether pages on this computer or its network (its own, private addresses, intranet names) may be opened or
     /// downloaded from. Off: a routine cannot make this PC's browser reach into its own network.
     /// </summary>
     public bool AllowLocalPages { get; init; }

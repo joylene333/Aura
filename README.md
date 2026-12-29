@@ -100,9 +100,9 @@ Set `FLOWDESK_ADMIN_TOKEN` in `.env` to any long random string: your password fo
 flowdesk-server
 ```
 
-It serves on <http://localhost:2024> and prints the admin page and the A2A agent URL. If that port is taken, run
-`flowdesk-server --port 2030` and set `FLOWDESK_PUBLIC_URL=http://localhost:2030` in `.env`. To let a computer
-elsewhere on the network connect, run `flowdesk-server --host 0.0.0.0` and set
+It listens on port 2024 of this computer, and prints the addresses of the admin page and the A2A agent. If that port is taken, run
+`flowdesk-server --port 2030` and set `FLOWDESK_PUBLIC_URL=http://<server address>:2030` in `.env`. To let a computer
+elsewhere on the network connect, start it with the `--host` that `flowdesk-server --help` names for this, and set
 `FLOWDESK_PUBLIC_URL=http://<this machine's IP>:2024`. See [integrations/server](integrations/server/README.md)
 for every setting.
 
@@ -110,10 +110,10 @@ for every setting.
 
 **The model** goes in `.env`: `FLOWDESK_LLM_PROVIDER`, `FLOWDESK_LLM_ENDPOINT`, `FLOWDESK_LLM_MODEL` and
 `FLOWDESK_LLM_API_KEY`, then restart the server. Desktop tasks need a model that accepts images (a vision model) and
-tool calls; web search and web routines also work with a text-only model. `localhost` here means the computer running
-FlowDesk, because FlowDesk calls the model itself.
+tool calls; web search and web routines also work with a text-only model. FlowDesk calls the
+model itself, so the endpoint must be an address the computer running FlowDesk can reach.
 
-Open <http://localhost:2024/flowdesk/> and sign in with your `FLOWDESK_ADMIN_TOKEN`. The page shows the model in use
+Open the admin page it printed (`/flowdesk/`) and sign in with your `FLOWDESK_ADMIN_TOKEN`. The page shows the model in use
 and your computers. Type a name and click **Add computer**: you get two keys, each shown only once.
 
 * The **pairing key** goes into FlowDesk on that PC (next step).
@@ -201,7 +201,7 @@ To keep them, put the two lines (`LANGFLOW_SUPERUSER=admin`, `LANGFLOW_SUPERUSER
 `langflow.env` and run `langflow run --env-file langflow.env`. Without them Langflow stops with
 "Username and password must be set".
 
-Langflow opens on <http://localhost:7860>; sign in with that user name and password. Then:
+Langflow opens on port 7860, at the address it prints; sign in with that user name and password. Then:
 
 1. **Import the flow.** On Langflow's home page, click the upload icon (↑, "Upload a flow") beside **Projects** in the
    left sidebar and pick [`integrations/langflow/flowdesk-flow.json`](integrations/langflow/flowdesk-flow.json), or drag
@@ -209,12 +209,12 @@ Langflow opens on <http://localhost:7860>; sign in with that user name and passw
 2. **Add the A2A key.** Open **Settings → Global Variables → Add New**, choose type **Credential**, name it
    `FLOWDESK_A2A_KEY` and paste the key from step 2 as its value. The flow's A2A Agent reads it from there, so the key is never saved in
    the flow.
-3. **Pick the agent's model.** Open <http://localhost:7860/settings> (or your picture at the top right, then
-   **Settings**), go to **Model Providers**, click **+** next to any provider (OpenAI, Anthropic, Google, Ollama,
+3. **Pick the agent's model.** Open your picture at the top right, then
+   **Settings**, go to **Model Providers**, click **+** next to any provider (OpenAI, Anthropic, Google, Ollama,
    OpenRouter, an OpenAI-compatible server, ...) and enter its API key. Then, in the flow's **Agent** node, choose a
    model under **Language Model**. It must support tool calls. This is the agent's own model; FlowDesk uses the one
    from the admin page.
-4. If the FlowDesk server isn't on `localhost:2024`, change **Agent URL** in the **A2A Agent (FlowDesk)** node to
+4. **Set the FlowDesk server's address.** Change **Agent URL** in the **A2A Agent (FlowDesk)** node to
    `http://<server>:<port>/flowdesk/a2a`, and in the **A2A Agent (FlowDesk web search)** node to
    `http://<server>:<port>/flowdesk/a2a/search`.
 
@@ -255,8 +255,8 @@ or hide it with **›**. The preview follows whatever task the computer is on, s
 
 ![Langflow's Playground with the live FlowDesk preview beside it](docs/images/langflow-preview.png)
 
-The page opens Langflow at `FLOWDESK_LANGFLOW_URL` (default `http://localhost:7860`). Open the admin page with the
-same host name as Langflow (both `localhost`, or both the same IP address), or the browser won't keep you signed in
+The page opens Langflow at `FLOWDESK_LANGFLOW_URL` (default: port 7860 on the host name
+you opened the admin page with). Open the admin page with the same host name as Langflow, or the browser won't keep you signed in
 to Langflow inside the page. Langflow and the server must also both be `http` or both `https`.
 
 Good to know:
@@ -264,7 +264,7 @@ Good to know:
 * **The agent should never answer FlowDesk's questions itself.** The flow's instructions and FlowDesk's question both
   say so, but it is up to the agent's model to obey. Use a model that follows instructions well.
 * **Screenshot links** use `FLOWDESK_PUBLIC_URL`, so set it to an address the person using Langflow can open.
-* **Langflow refuses private addresses** other than localhost (its SSRF protection). If Langflow runs in Docker or
+* **Langflow refuses private addresses** other than its own computer (its SSRF protection). If Langflow runs in Docker or
   calls the server by a private IP, set `LANGFLOW_SSRF_ALLOWED_HOSTS` to the server's host before `langflow run`.
 * **Timeouts.** The flow's A2A Agent waits up to 900 seconds; keep the server's `FLOWDESK_A2A_WAIT_SECONDS` (600)
   below that.
@@ -339,10 +339,10 @@ See [integrations/server](integrations/server/README.md#web-routines) and
 
 ### Show FlowDesk without Langflow: the demo page
 
-When Langflow or Robility Flow is not at hand (for a demo, say), open `http://localhost:2024/flowdesk/demo/` and
+When Langflow or Robility Flow is not at hand (for a demo, say), open `http://<server address>:2024/flowdesk/demo/` and
 paste the computer's A2A key. Type a task, ask a question or give it web work: FlowDesk's steps and screenshots
 appear live, its approvals and questions are answered on the page, and **Stop** stops it. For a demo on one laptop,
-run the FlowDesk server and FlowDesk there and pair FlowDesk with `ws://localhost:2024`; FlowDesk still needs to reach
+run the FlowDesk server and FlowDesk there and pair FlowDesk with it; FlowDesk still needs to reach
 its model. See [integrations/server](integrations/server/README.md#demo-page).
 
 ## FlowDesk on a Mac

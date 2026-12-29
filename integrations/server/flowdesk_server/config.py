@@ -9,7 +9,11 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from urllib.parse import urlsplit
 
+from .this_computer import ITSELF
+
 logger = logging.getLogger("flowdesk_server")
+
+DEFAULT_URL = f"http://{ITSELF}:2024"
 
 LEGACY_ENV_PREFIX = "AURA_"
 """Settings were named AURA_* before the product was renamed FlowDesk; they are still read."""
@@ -88,7 +92,7 @@ _API_KEY_FALLBACKS = {
 @dataclass(frozen=True)
 class FlowDeskConfig:
     # Where people reach this server from their browser. Screenshot links in FlowDesk's answers point here.
-    public_url: str = "http://localhost:2024"
+    public_url: str = DEFAULT_URL
     # Where FlowDesk connects (ws:// or wss://). Defaults to public_url; set it when FlowDesk reaches the
     # server by another address, or through a proxy that cannot carry WebSockets.
     device_url: str = ""
@@ -100,8 +104,9 @@ class FlowDeskConfig:
     # Shared state between processes (FLOWDESK_REDIS_URL). Empty keeps everything in this process.
     redis_url: str = ""
     # Where people open Langflow, for the page that shows Langflow beside a live preview of the computer
-    # (FLOWDESK_LANGFLOW_URL). It may include a path, e.g. the flow's own page.
-    langflow_url: str = "http://localhost:7860"
+    # (FLOWDESK_LANGFLOW_URL). It may include a path, e.g. the flow's own page. Empty: Langflow's usual port, on the
+    # host name this server was opened with.
+    langflow_url: str = ""
     screenshot_ttl_seconds: int = 24 * 3600
     session_ttl_seconds: int = 24 * 3600
     # The model FlowDesk drives the computer with. The key goes to FlowDesk over the authenticated
@@ -137,7 +142,7 @@ class FlowDeskConfig:
             logger.warning("FLOWDESK_LLM_PROVIDER is openai-compatible but FLOWDESK_LLM_ENDPOINT is empty: set the server's "
                            "base URL there.")
         return FlowDeskConfig(
-            public_url=(env("PUBLIC_URL") or "http://localhost:2024").rstrip("/"),
+            public_url=(env("PUBLIC_URL") or DEFAULT_URL).rstrip("/"),
             device_url=env("DEVICE_URL").rstrip("/"),
             signing_key=signing.encode() if signing else secrets.token_bytes(32),
             device_store_path=default_device_store(),
@@ -216,12 +221,12 @@ def _max_steps() -> int | None:
 
 
 def _langflow_url() -> str:
-    """FLOWDESK_LANGFLOW_URL if it is an http(s) address, else Langflow's own default."""
+    """FLOWDESK_LANGFLOW_URL if it is an http(s) address, else empty."""
     value = env("LANGFLOW_URL").strip().rstrip("/")
     if value and not langflow_origin(value):
-        logger.warning("FLOWDESK_LANGFLOW_URL must start with http:// or https://; using http://localhost:7860.")
+        logger.warning("FLOWDESK_LANGFLOW_URL must start with http:// or https://; leaving it out.")
         value = ""
-    return value or "http://localhost:7860"
+    return value
 
 
 def langflow_origin(url: str) -> str:

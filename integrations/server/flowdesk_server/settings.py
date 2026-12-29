@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from .config import SCREEN_MARKS, WEB_PAGES, FlowDeskConfig
+from .this_computer import is_itself
 
 OPENAI_COMPATIBLE = "openai-compatible"
 PROVIDERS = (OPENAI_COMPATIBLE,)
@@ -118,7 +119,7 @@ def llm_settings_problem(llm: dict) -> str | None:
                 f"(for example qwen2.5-vl:7b, as the server's /v1/models lists it) in {where}.")
     if provider == OPENAI_COMPATIBLE and not endpoint:
         return ("FlowDesk's model is on an OpenAI-compatible server, but its base URL is empty. Set "
-                "FLOWDESK_LLM_ENDPOINT in the server's environment, for example http://localhost:11434/v1.")
+                "FLOWDESK_LLM_ENDPOINT in the server's environment, for example http://model-server:11434/v1.")
     return None
 
 
@@ -149,7 +150,7 @@ def validate(body: dict, current: LlmSettings | None) -> tuple[LlmSettings | Non
     except ValueError:
         parts, port = None, None
     if not parts or len(endpoint) > 500 or parts.scheme not in ("http", "https") or not parts.hostname:
-        return None, "Enter the server's base URL, for example https://openrouter.ai/api/v1 or http://localhost:11434/v1."
+        return None, "Enter the server's base URL, for example https://openrouter.ai/api/v1 or http://model-server:11434/v1."
     if parts.username or parts.password:
         return None, "Put the key in the API key box, not in the URL."
     if parts.query or parts.fragment or "?" in endpoint or "#" in endpoint:
@@ -157,7 +158,7 @@ def validate(body: dict, current: LlmSettings | None) -> tuple[LlmSettings | Non
     # The key and every screenshot travel to this address: only a server on the same PC or the local
     # network may use plain http.
     if parts.scheme == "http" and not is_local_host(parts.hostname):
-        return None, "Use https for a server on the internet. Plain http is allowed only for localhost or the local network."
+        return None, "Use https for a server on the internet. Plain http is allowed only on this computer or the local network."
 
     marks = str(body.get("screenMarks") or SCREEN_MARKS[0]).strip().lower()
     if marks not in SCREEN_MARKS:
@@ -182,12 +183,11 @@ def validate(body: dict, current: LlmSettings | None) -> tuple[LlmSettings | Non
 
 
 def is_local_host(host: str) -> bool:
-    """localhost, a loopback or private address, or a single-label, .local, .lan or .internal name."""
+    """This computer or its network: a loopback or private address, or a single-label, .local, .lan or .internal name."""
     host = host.strip("[]").lower()
-    if host == "localhost" or host.endswith(".localhost"):
-        return True
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
-        return "." not in host or host.endswith((".local", ".lan", ".internal"))
+        return "." not in host or (host.endswith((".local", ".lan", ".internal"))
+                                   or is_itself(host.rpartition(".")[2]))
     return ip.is_loopback or ip.is_private or ip.is_link_local

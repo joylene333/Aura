@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,12 +26,14 @@ from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 from langchain_core.callbacks import BaseCallbackHandler  # noqa: E402
 from langchain_openai import ChatOpenAI  # noqa: E402
+from lfx.base.models import unified_models  # noqa: E402
 from pydantic import SecretStr  # noqa: E402
 from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 from sqlmodel.ext.asyncio.session import AsyncSession  # noqa: E402
 
-from flowdesk_server.config import get_config
 from flowdesk_server import protocol as p  # noqa: E402
+from flowdesk_server.config import get_config  # noqa: E402
+from flowdesk_server.this_computer import ITSELF  # noqa: E402
 from test_flowdesk_component import module, new_template, of, refresh  # noqa: E402
 from test_robilityflow_components import SlowFlowDesk, paired, server  # noqa: E402, F401
 from fakes import FakeFlowDesk  # noqa: E402
@@ -47,15 +50,15 @@ CLICK = {"type": "function", "function": {"name": "click", "description": "Click
 @asynccontextmanager
 async def serving(app):
     with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
+        s.bind((ITSELF, 0))
         port = s.getsockname()[1]
-    running = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    running = uvicorn.Server(uvicorn.Config(app, host=ITSELF, port=port, log_level="warning"))
     thread = threading.Thread(target=running.run, daemon=True)
     thread.start()
     while not running.started:
         await asyncio.sleep(0.02)
     try:
-        yield f"http://127.0.0.1:{port}"
+        yield f"http://{ITSELF}:{port}"
     finally:
         running.should_exit = True
         await asyncio.to_thread(thread.join, 5)
@@ -238,6 +241,57 @@ async def test_flowdesk_works_on_the_agents_model_and_never_gets_its_key(store, 
     assert llm["apiKey"].encode() not in gateway.stored()
 
 
+class OwnTrace(Seen):
+    """Langflow's own tracer, as far as the component uses it: spans by run, and the finished ones."""
+
+    def __init__(self):
+        super().__init__()
+        self._spans, self.parents, self.took, self.tracer = {}, {}, [], SimpleNamespace(completed_spans=[])
+
+    def _start(self, run_id, parent_run_id):
+        self._spans[run_id] = {"span_id": run_id, "start_time": datetime.now(timezone.utc)}
+        self.parents[run_id] = parent_run_id
+
+    def on_tool_start(self, serialized, input_str, *, run_id, parent_run_id=None, **kwargs):
+        self.tool = run_id
+        self._start(run_id, parent_run_id)
+
+    def on_tool_end(self, output, *, run_id, **kwargs):
+        self.tracer.completed_spans.append({"id": str(self._spans.pop(run_id)["span_id"]), "attributes": {}})
+
+    def on_chat_model_start(self, serialized, messages, *, run_id, parent_run_id=None, **kwargs):
+        super().on_chat_model_start(serialized, messages, run_id=run_id, **kwargs)
+        self._start(run_id, parent_run_id)
+
+    def on_llm_end(self, response, *, run_id, **kwargs):
+        self.took.append((datetime.now(timezone.utc) - self._spans.pop(run_id)["start_time"]).total_seconds())
+        super().on_llm_end(response, run_id=run_id, **kwargs)
+
+
+async def test_an_agents_tool_call_holds_its_model_calls_with_their_time_and_tokens(store, broker, server, gateway, provider, monkeypatch):
+    real = gateway.take_calls
+
+    async def take_calls(*asked):
+        return [{**call, "seconds": 4.2} for call in await real(*asked)]
+
+    monkeypatch.setattr(gateway, "take_calls", take_calls)
+    c, *_ = await component(store, broker, server)
+    trace, answers = OwnTrace(), Seen()
+    c.get_langchain_callbacks = lambda: [trace]
+    [desktop, *_] = await c._get_tools()
+    text = await asyncio.wait_for(desktop.ainvoke({"request": "Enter a customer"}, {"callbacks": [trace, answers]}), 30)
+    assert "Saved customer" in text
+    [call] = trace.calls
+    assert trace.parents[call] == trace.tool and trace.parents[trace.tool] is None
+    assert 4.2 <= trace.took[0] < 5
+    assert answers.calls == {}  # what shows an Agent's answer as it comes does not get FlowDesk's calls
+    async with asyncio.timeout(5):
+        while not trace.tracer.completed_spans[0]["attributes"]:
+            await asyncio.sleep(0.02)
+    assert trace.tracer.completed_spans == [{"id": str(trace.tool), "attributes": {
+        "gen_ai.usage.input_tokens": 120, "gen_ai.usage.output_tokens": 8}}]
+
+
 async def test_a_task_that_waits_for_an_answer_keeps_its_model(store, broker, server, gateway, provider):
     c, flowdesk, template = await component(store, broker, server, questions=[(p.KIND_QUESTION, "Which number?")])
     assert "Which number?" in (await asyncio.wait_for(c.flowdesk_result(), 30)).text
@@ -406,6 +460,32 @@ async def test_a_picked_model_uses_the_agents_address_only_when_there_is_no_othe
     await asyncio.wait_for(c.flowdesk_result(), 30)
     assert provider.calls[0]["model"] == "other-model"
     assert provider.keys == ["Bearer " + (of_settings if known else of_agent)]
+
+
+@pytest.mark.parametrize("where", ["provider settings", "server settings"])
+async def test_a_picked_model_works_without_an_agent_by_the_providers_own_address(store, broker, server, gateway, provider, monkeypatch, where):
+    own = "from-settings"
+    monkeypatch.setattr(gateway, "get_llm", lambda model, user_id, max_tokens=None, temperature=None: ChatOpenAI(
+        model=model[0]["name"], api_key=own, max_tokens=max_tokens))
+    if where == "provider settings":
+        monkeypatch.setattr(unified_models, "get_all_variables_for_provider", lambda user_id, name: {"TEST_KEY": own, "TEST_PLACE": provider.url})
+    else:
+        monkeypatch.setenv("TEST_PROVIDER_BASE_URL", provider.url)
+    c, _, template = await component(store, broker, server)
+    template["model_source"]["value"] = "Choose a model"
+    template["model"].update(show=True, value=[{**MODEL, "name": "other-model"}])
+    c = in_flow(of(template, request="Enter a customer"))
+    assert "Saved customer" in (await asyncio.wait_for(c.flowdesk_result(), 30)).text
+    assert provider.calls[0]["model"] == "other-model" and provider.keys == ["Bearer " + own]
+
+
+async def test_a_provider_without_an_address_is_told_by_the_names_of_its_settings(gateway, monkeypatch):
+    own = "from-settings"
+    monkeypatch.setattr(gateway, "get_llm", lambda model, **asked: ChatOpenAI(model="test-model", api_key=own))
+    monkeypatch.setattr(unified_models, "get_all_variables_for_provider", lambda user_id, name: {"TEST_KEY": own})
+    with pytest.raises(gateway.GatewayError, match="Its settings here are TEST_KEY: none is a web address") as told:
+        await opened(gateway, agent_llm=None)
+    assert own not in str(told.value)
 
 
 async def test_an_older_gateway_file_is_told(store, broker, server, gateway, provider, monkeypatch):

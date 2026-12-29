@@ -86,10 +86,10 @@ public class ModelGatewayTests
         var port = ((IPEndPoint)probe.LocalEndpoint).Port;
         probe.Stop(); // nothing listens there now
 
-        var result = await Agent().RunAsync(Task(Gateway($"http://127.0.0.1:{port}/v1")));
+        var result = await Agent().RunAsync(Task(Gateway($"http://{IPAddress.Loopback}:{port}/v1")));
 
         Assert.Equal(TaskOutcome.Failed, result.Outcome);
-        Assert.Equal($"The model gateway at http://127.0.0.1:{port} cannot be reached. Check FLOWDESK_MODEL_GATEWAY_URL on the " +
+        Assert.Equal($"The model gateway at http://{IPAddress.Loopback}:{port} cannot be reached. Check FLOWDESK_MODEL_GATEWAY_URL on the " +
                      "FlowDesk server, and that the gateway is running and reachable from this computer.", result.Summary);
     }
 
@@ -97,7 +97,7 @@ public class ModelGatewayTests
     public void The_server_s_gateway_fields_are_read_and_the_token_is_never_shown()
     {
         var json = $$"""
-            {"provider":"openai-compatible","model":"default","apiKey":"{{RunToken}}","endpoint":"http://127.0.0.1:9/v1",
+            {"provider":"openai-compatible","model":"default","apiKey":"{{RunToken}}","endpoint":"http://192.168.1.20:9/v1",
              "modelGateway":true,"agentKind":"webSearch","screenMarks":"controls"}
             """;
         var llm = JsonSerializer.Deserialize<LlmSettings>(json, AgentSocketProtocol.JsonOptions)!;

@@ -43,7 +43,8 @@ In the `.env` that RobilityFlow and the FlowDesk server share:
 FLOWDESK_MODEL_GATEWAY_URL=http://192.168.1.20:8080/api/v1/flowdesk/gateway/v1
 ```
 
-- Use the address people open RobilityFlow at in their browser, and add `/api/v1/flowdesk/gateway/v1`. **Not `localhost`**:
+- Use the address people open RobilityFlow at in their browser, and add `/api/v1/flowdesk/gateway/v1`. **Not one that only works
+  on the server itself**:
   FlowDesk on each computer calls this address itself.
 - `http` is accepted on a local network. Use `https` for anything else: screenshots go over this connection.
 - With two separate `.env` files, put the line in both.
@@ -72,8 +73,10 @@ Pick a model on the component when:
 - the Agent's model does not accept images. Desktop tasks need one that does. Web searches and web routines work with
   text only.
 
-**Try it:** ask an Agent for a web search, then open the flow's **Traces**. The Agent's entry has a line such as
-"FlowDesk web search, answer" with the model, the time and the tokens.
+**Try it:** ask an Agent for a web search, then open the flow's **Traces**. Under the Agent there is one line for the tool,
+`flowdesk_web_search` (or `flowdesk_desktop_task`), with the time and the tokens of the whole run. Open it for each model
+call, such as "FlowDesk web search, answer", with the model, its time and its tokens. The trace's total counts each token
+once.
 
 ## Step 5: Remove FlowDesk's own model
 
@@ -110,7 +113,7 @@ All are optional, in RobilityFlow's `.env`:
 | "A model picked here needs the model gateway" | Do Step 3 |
 | "… asks for a key, and none is set for the user who runs the flow" | Set the provider's key in RobilityFlow, under **Settings → Model Providers**, for the user who runs the flow |
 | "… refused the request (HTTP 401 or 403), which was sent with …" | The message names the key: the one the Agent itself uses, the one in **Settings → Model Providers**, or **API Key** on the Agent block (clear it to use the one in the settings). After "It said" come the provider's own words. With 403 the key is often right, but may not do this, such as send pictures |
-| "… no server address was found for …, so nothing was sent" | The provider's address is not in **Settings → Model Providers**. Set it there, or set the component's **Model** to **Same as the Agent** and connect it to the Agent as a tool: it then uses the address the Agent uses |
+| "… no server address was found for …, so nothing was sent" | The provider's address is not in **Settings → Model Providers**. Set it there (the message names the settings that were found), or put it in RobilityFlow's `.env` as `<PROVIDER>_BASE_URL`, such as `VLLM_BASE_URL` for vLLM, or set the component's **Model** to **Same as the Agent** and connect it to the Agent as a tool: it then uses the address the Agent uses |
 | "The FlowDesk component in this flow is an older one" | A flow keeps the code its component was added with. Press **Update** on the component; without that button, delete it and add it again from the sidebar, or open its **Code** and paste the new `flowdesk.py` |
 | "flowdesk_gateway.py is older than this component" | Copy `flowdesk_gateway.py` again, and restart RobilityFlow's backend |
 | "… refused the key set for it" | The gateway file is an older one: copy `flowdesk_gateway.py` again, and restart RobilityFlow's backend |

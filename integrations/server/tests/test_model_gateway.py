@@ -8,6 +8,7 @@ import pytest
 from flowdesk_server import desktop_task
 from flowdesk_server import protocol as p
 from flowdesk_server.gateway import gateway_url, take_token
+from flowdesk_server.this_computer import ITSELF
 
 from fakes import FakeFlowDesk
 from test_a2a import computer, http
@@ -18,7 +19,7 @@ pytest.importorskip("a2a")
 from a2a.types import a2a_pb2 as pb  # noqa: E402
 
 TOKEN = "-".join(["run", "token", "for", "the", "test"])
-GATEWAY = "http://127.0.0.1:9/flowdesk/gateway/v1"
+GATEWAY = f"http://{ITSELF}:9/flowdesk/gateway/v1"
 
 
 @pytest.fixture
@@ -102,7 +103,7 @@ async def test_a_token_without_a_gateway_set_is_refused_plainly_and_nothing_star
 
 @pytest.mark.parametrize("address, said", [
     ("http://gateway.example.com/v1", "must use https"),
-    ("ftp://127.0.0.1/v1", "is not a web address"),
+    (f"ftp://{ITSELF}/v1", "is not a web address"),
     ("https://user:pw@gateway.example.com/v1", "cannot carry a user name"),
 ])
 async def test_a_wrong_gateway_setting_is_named(store, broker, monkeypatch, address, said):
@@ -201,7 +202,7 @@ def test_the_token_and_model_are_taken_out_of_the_message_and_the_rest_is_kept()
 
 @pytest.mark.parametrize("address, expected", [
     ("", ""),
-    ("http://localhost:7860/api/v1/flowdesk/gateway/v1/", "http://localhost:7860/api/v1/flowdesk/gateway/v1"),
+    ("http://robilityflow:7860/api/v1/flowdesk/gateway/v1/", "http://robilityflow:7860/api/v1/flowdesk/gateway/v1"),
     ("http://10.0.0.5:7860/gw", "http://10.0.0.5:7860/gw"),
     ("https://flows.example.org/api/gw", "https://flows.example.org/api/gw"),
     ("http://flows.example.org/gw", ""),

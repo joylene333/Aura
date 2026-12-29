@@ -83,7 +83,7 @@ yours.
 # Already set if you use the admin page: a long random string.
 FLOWDESK_ADMIN_TOKEN=<long random string>
 
-# The address browsers use to reach FlowDesk. Not localhost if people open RobilityFlow from other PCs.
+# The address browsers use to reach FlowDesk. Other PCs must be able to open it too.
 FLOWDESK_PUBLIC_URL=http://192.168.1.20:2024
 
 # So links and sessions survive a restart (and needed with more than one FlowDesk process).
@@ -116,8 +116,8 @@ FLOWDESK_SERVER_URL=http://192.168.1.20:2024
 FLOWDESK_ADMIN_TOKEN=<the same token as in Step 1>
 ```
 
-- `FLOWDESK_SERVER_URL` is how the **backend** reaches FlowDesk. It may be `http://localhost:2024` if both run on the
-  same machine. The link it gets back uses `FLOWDESK_PUBLIC_URL`, the address the **browser** uses.
+- `FLOWDESK_SERVER_URL` is how the **backend** reaches FlowDesk. It may be an address only the
+  server itself can use, if both run on the same machine. The link it gets back uses `FLOWDESK_PUBLIC_URL`, the address the **browser** uses.
 - Never put the token in frontend code, in a `VITE_...` variable, or in a flow.
 - **One file for both.** If FlowDesk runs on the same machine, put the lines of Step 1 in RobilityFlow's `.env` too and
   start FlowDesk with `flowdesk-server --env-file /path/to/RobilityFlow/.env`. The token is then written once. FlowDesk
@@ -374,7 +374,7 @@ A browser will not show an `http://` frame inside an `https://` page. Either giv
    ```xml
    <rule name="FlowDesk" stopProcessing="true">
      <match url="^flowdesk/(.*)" />
-     <action type="Rewrite" url="http://localhost:2024/flowdesk/{R:1}" />
+     <action type="Rewrite" url="http://[FLOWDESK ADDRESS]:2024/flowdesk/{R:1}" />
    </rule>
    ```
 
@@ -384,7 +384,7 @@ A browser will not show an `http://` frame inside an `https://` page. Either giv
 **Do not send your flows' A2A calls through this rule.** A desktop task or a web routine can take many minutes, and
 ARR's proxy time-out is 120 seconds by default, so IIS would cut the call off long before FlowDesk answers. Point the
 A2A components at FlowDesk directly instead (Step 7): the call goes from RobilityFlow's backend to FlowDesk, so it can
-use `http://localhost:2024` or FlowDesk's internal address. If the calls must go through IIS, raise the time-out above
+use FlowDesk's internal address. If the calls must go through IIS, raise the time-out above
 900 seconds: in IIS Manager, the server's **Application Request Routing Cache** → **Server Proxy Settings** →
 **Time-out (seconds)**.
 

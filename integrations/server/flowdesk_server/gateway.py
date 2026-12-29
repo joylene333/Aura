@@ -83,7 +83,7 @@ def gateway_url() -> tuple[str, str | None]:
     # Every screenshot of the run goes to this address: plain http only on this computer or the local network.
     if parts.scheme == "http" and not is_local_host(parts.hostname):
         return "", "FLOWDESK_MODEL_GATEWAY_URL must use https for a gateway on the internet. Plain http is allowed " \
-                   "only for localhost or the local network."
+                   "only on this computer or the local network."
     netloc = parts.hostname if ":" not in parts.hostname else f"[{parts.hostname}]"
     if port:
         netloc += f":{port}"

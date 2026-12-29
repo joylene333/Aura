@@ -163,6 +163,7 @@ The component's extra settings are under its advanced settings.
 | --- | --- | --- | --- |
 | L1 | Send D1 again and watch the chat | A FlowDesk message with the latest steps, updated about once a second. It goes away when the answer comes | Not tested |
 | L2 | Turn on **Show Screenshots in Chat** and send D1 again | The same message also shows the PC's screen | Not tested |
+| L2b | Turn on **Keep Steps in Chat** and send D1 again | The FlowDesk message stays when the answer comes, with the number of steps. It is gone when you open the chat again | Not tested |
 | L3 | Turn off **Show Progress in Chat** and send D1 again | No live steps, only the answer. Turn it on again after the test | Not tested |
 | L4 | Under **Actions**, switch off the web search tool and send S1 | The Agent cannot use FlowDesk's search. Switch it on again after the test | Not tested |
 | L5 | In a new flow, use the component without an Agent: Tool Mode off, **Agent** set to Web Search, Chat Input into **Request**, **Result** into Chat Output. Send a question | The answer comes straight from FlowDesk | Not tested |
@@ -198,7 +199,7 @@ from langflow.api.v1.flowdesk_gateway import router as flowdesk_gateway_router
 router_v1.include_router(flowdesk_gateway_router)
 ```
 
-5. Add this line to **both** `.env` files, RobilityFlow's and the FlowDesk server's. Do not use `localhost`: your PC calls this address too.
+5. Add this line to **both** `.env` files, RobilityFlow's and the FlowDesk server's. Use an address your PC can open too, not one that only works on the server itself: your PC calls it.
 
 ```ini
 FLOWDESK_MODEL_GATEWAY_URL=http://<RobilityFlow address>/api/v1/flowdesk/gateway/v1
@@ -220,8 +221,8 @@ nohup flowdesk-server > flowdesk.log 2>&1 &
 
 | No. | Do this | You should see | Result |
 | --- | --- | --- | --- |
-| G1 | Leave the component's **Model** on **Same as the Agent**. Send S1, then open the flow's **Traces** | Lines such as "FlowDesk web search, answer", with your Agent's model, the time and the tokens | Not tested |
-| G2 | Send D1 and open **Traces** again | One line for each step of the desktop task. No screenshots, and "[text not recorded]" in place of the text | Not tested |
+| G1 | Leave the component's **Model** on **Same as the Agent**. Send S1, then open the flow's **Traces** | Under the Agent, a `flowdesk_web_search` line with the time and the tokens of the whole run. Open it: lines such as "FlowDesk web search, answer", with your Agent's model, their time and their tokens | Not tested |
+| G2 | Send D1 and open **Traces** again | One `flowdesk_desktop_task` line with the time and the tokens of the whole task, and under it a line for each step. No screenshots, and "[text not recorded]" in place of the text | Not tested |
 | G3 | Set **Model** to **Choose a model**, pick one in **FlowDesk's Model**, and send S1 | The trace shows the model you picked | Not tested |
 | G4 | In the flow of L5, leave **Model** on **Same as the Agent** and send a question | An error that starts with "Choose a model". This is right: there is no Agent to take the model from | Not tested |
 
@@ -269,7 +270,7 @@ python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 3. Add both lines to the FlowDesk server's `.env`:
 
 ```ini
-FLOWDESK_DATABASE_URL=postgresql://flowdesk:<password>@localhost:5432/flowdesk
+FLOWDESK_DATABASE_URL=postgresql://flowdesk:<password>@<database address>:5432/flowdesk
 FLOWDESK_DATA_KEY=<the data key>
 ```
 

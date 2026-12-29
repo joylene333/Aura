@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from flowdesk_server import service
+from flowdesk_server.this_computer import EVERYWHERE, ITSELF, ITSELF_V6
 
 posix = pytest.mark.skipif(os.name == "nt", reason="crontab, systemd and launchd")
 
@@ -21,7 +22,7 @@ posix = pytest.mark.skipif(os.name == "nt", reason="crontab, systemd and launchd
 @pytest.fixture
 def folder(tmp_path):
     with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
+        s.bind((ITSELF, 0))
         port = s.getsockname()[1]
     made = tmp_path / 'Flow Desk 100% $HOME'
     made.mkdir()
@@ -158,8 +159,8 @@ def test_a_server_started_by_hand_is_not_doubled(commands, folder, monkeypatch, 
 
 
 @pytest.mark.parametrize("lines, address", [
-    ("", "http://127.0.0.1:2024/flowdesk/"), ("FLOWDESK_HOST=0.0.0.0\nAURA_PORT=2033", "http://127.0.0.1:2033/flowdesk/"),
-    ("FLOWDESK_HOST=10.0.0.5\nFLOWDESK_PORT=80", "http://10.0.0.5:80/flowdesk/"), ("FLOWDESK_HOST=::", "http://[::1]:2024/flowdesk/")])
+    ("", f"http://{ITSELF}:2024/flowdesk/"), (f"FLOWDESK_HOST={EVERYWHERE[0]}\nAURA_PORT=2033", f"http://{ITSELF}:2033/flowdesk/"),
+    ("FLOWDESK_HOST=10.0.0.5\nFLOWDESK_PORT=80", "http://10.0.0.5:80/flowdesk/"), (f"FLOWDESK_HOST={EVERYWHERE[1]}", f"http://[{ITSELF_V6}]:2024/flowdesk/")])
 def test_where_the_server_answers_comes_from_its_env_file(tmp_path, lines, address):
     (tmp_path / ".env").write_text(lines)
     assert service.address(tmp_path) == address
