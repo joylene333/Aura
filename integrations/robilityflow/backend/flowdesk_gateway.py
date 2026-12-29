@@ -533,7 +533,7 @@ async def _started(request: Request, run: dict, messages: list) -> dict:
     async with session_scope() as session:
         await (await session.connection()).execute(sa.insert(_calls).values(
             id=call["id"], token_hash=run["token_hash"], agent=agent, step=step, model=run["model"], images=images,
-            started_at=time.time()))
+            started_at=time.time(), texts=_kept(call["prompt"])))  # now: the trace writes the prompt before the answer is there
     return call
 
 
@@ -544,7 +544,7 @@ async def _finished(call: dict, answer: AIMessage | None = None, error: str | No
         reply = _words(answer.content) if answer is not None else ""
         for c in answer.tool_calls if answer is not None else []:
             reply += f"\n{c['name']}({json.dumps(c['args'], ensure_ascii=False)})"
-        texts = encrypt_api_key(json.dumps({"prompt": call["prompt"], "reply": reply.strip()[:MAX_TRACE_TEXT]}))
+        texts = _kept(call["prompt"], reply.strip()[:MAX_TRACE_TEXT])
     async with session_scope() as session:
         await (await session.connection()).execute(sa.update(_calls).where(_calls.c.id == call["id"]).values(
             finished_at=time.time(), input_tokens=usage.get("input_tokens"), output_tokens=usage.get("output_tokens"),
@@ -556,6 +556,11 @@ async def _finished(call: dict, answer: AIMessage | None = None, error: str | No
 
 def _trace_text() -> bool:
     return os.getenv("FLOWDESK_TRACE_TEXT", "").strip().lower() == "true"
+
+
+def _kept(prompt: str | None, reply: str = "") -> str | None:
+    """A call's text as it is stored: encrypted, or not at all."""
+    return None if prompt is None else encrypt_api_key(json.dumps({"prompt": prompt, "reply": reply}))
 
 
 def _parts(content) -> list:
