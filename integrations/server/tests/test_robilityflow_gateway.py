@@ -26,6 +26,7 @@ from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 from langchain_core.callbacks import BaseCallbackHandler  # noqa: E402
 from langchain_openai import ChatOpenAI  # noqa: E402
+from lfx.base.agents.token_callback import TokenUsageCallbackHandler  # noqa: E402
 from lfx.base.models import unified_models  # noqa: E402
 from pydantic import SecretStr  # noqa: E402
 from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
@@ -276,20 +277,37 @@ async def test_an_agents_tool_call_holds_its_model_calls_with_their_time_and_tok
 
     monkeypatch.setattr(gateway, "take_calls", take_calls)
     c, *_ = await component(store, broker, server)
-    trace, answers = OwnTrace(), Seen()
+    trace, answers, counter = OwnTrace(), Seen(), TokenUsageCallbackHandler()
     c.get_langchain_callbacks = lambda: [trace]
     [desktop, *_] = await c._get_tools()
-    text = await asyncio.wait_for(desktop.ainvoke({"request": "Enter a customer"}, {"callbacks": [trace, answers]}), 30)
+    text = await asyncio.wait_for(desktop.ainvoke({"request": "Enter a customer"}, {"callbacks": [trace, answers, counter]}), 30)
     assert "Saved customer" in text
     [call] = trace.calls
     assert trace.parents[call] == trace.tool and trace.parents[trace.tool] is None
     assert 4.2 <= trace.took[0] < 5
+    used = counter.get_usage()  # what the Playground shows for the Agent
+    assert (used.input_tokens, used.output_tokens, used.total_tokens) == (120, 8, 128) and c._token_usage is None
     assert answers.calls == {}  # what shows an Agent's answer as it comes does not get FlowDesk's calls
     async with asyncio.timeout(5):
         while not trace.tracer.completed_spans[0]["attributes"]:
             await asyncio.sleep(0.02)
     assert trace.tracer.completed_spans == [{"id": str(trace.tool), "attributes": {
         "gen_ai.usage.input_tokens": 120, "gen_ai.usage.output_tokens": 8}}]
+
+
+@pytest.mark.parametrize("as_tool", [False, True])
+async def test_the_tokens_are_counted_without_a_trace_too(store, broker, server, gateway, provider, as_tool):
+    c, *_ = await component(store, broker, server)
+    c.get_langchain_callbacks = lambda: []
+    counter = TokenUsageCallbackHandler()
+    if as_tool:
+        [desktop, *_] = await c._get_tools()
+        await asyncio.wait_for(desktop.ainvoke({"request": "Enter a customer"}, {"callbacks": [counter]}), 30)
+        used = counter.get_usage()
+    else:
+        await asyncio.wait_for(c.flowdesk_result(), 30)
+        used = c._token_usage
+    assert (used.input_tokens, used.output_tokens, used.total_tokens) == (120, 8, 128)
 
 
 async def test_a_task_that_waits_for_an_answer_keeps_its_model(store, broker, server, gateway, provider):

@@ -76,7 +76,8 @@ Pick a model on the component when:
 **Try it:** ask an Agent for a web search, then open the flow's **Traces**. Under the Agent there is one line for the tool,
 `flowdesk_web_search` (or `flowdesk_desktop_task`), with the time and the tokens of the whole run. Open it for each model
 call, such as "FlowDesk web search, answer", with the model, its time and its tokens. The trace's total counts each token
-once.
+once. In the Playground, the time and the tokens shown with the answer are those of the whole run: the Agent's own and
+FlowDesk's.
 
 ## Step 5: Remove FlowDesk's own model
 
