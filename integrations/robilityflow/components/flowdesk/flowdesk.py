@@ -614,7 +614,7 @@ class FlowDeskComponent(Component):
         "Works on a paired Windows, Mac or Linux computer with FlowDesk: tasks in its applications, web searches, web "
         "work, and whatever agents your FlowDesk server has. As an Agent's tools, each FlowDesk agent is a tool."
     )
-    documentation = "https://github.com/joylene333/Aura/blob/main/docs/ROBILITYFLOW-COMPONENTS.md"
+    documentation = ""
     icon = "monitor-check"
     name = "FlowDesk"
 
