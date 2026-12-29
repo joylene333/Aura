@@ -223,6 +223,7 @@ nohup flowdesk-server > flowdesk.log 2>&1 &
 | --- | --- | --- | --- |
 | G1 | Leave the component's **Model** on **Same as the Agent**. Send S1, then open the flow's **Traces** | Under the Agent, a `flowdesk_web_search` line with the time and the tokens of the whole run. Open it: lines such as "FlowDesk web search, answer", with your Agent's model, their time and their tokens | Not tested |
 | G2 | Send D1 and open **Traces** again | One `flowdesk_desktop_task` line with the time and the tokens of the whole task, and under it a line for each step. No screenshots, and "[text not recorded]" in place of the text | Not tested |
+| G2b | Look at the tokens the Playground shows with that answer | The Agent's own and FlowDesk's together: the same total as in the trace | Not tested |
 | G3 | Set **Model** to **Choose a model**, pick one in **FlowDesk's Model**, and send S1 | The trace shows the model you picked | Not tested |
 | G4 | In the flow of L5, leave **Model** on **Same as the Agent** and send a question | An error that starts with "Choose a model". This is right: there is no Agent to take the model from | Not tested |
 

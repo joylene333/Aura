@@ -48,7 +48,7 @@ from lfx.io import (
 )
 from lfx.schema.dataframe import DataFrame
 from lfx.schema.message import Message
-from lfx.schema.properties import Properties, Source
+from lfx.schema.properties import Properties, Source, Usage
 
 # --- FlowDesk A2A client: the same in each FlowDesk component (a component's file must stand alone) ---------------
 
@@ -930,7 +930,7 @@ class FlowDeskComponent(Component):
 
     async def _trace(self, access: ModelAccess, over: asyncio.Event, tool=None) -> None:
         """Adds each model call of the run to the flow's trace, as it happens: under the tool call when an Agent made one,
-        with the run's tokens on that too. A trace never stops a run."""
+        with the run's tokens on that too. The Playground's count gets the tokens as well. This never stops a run."""
         with suppress(Exception):
             handlers, parent, tokens = self.get_langchain_callbacks(), None, [0, 0]
             # Of the Agent's own handlers only those that trace: the others would show these calls as the Agent's answer.
@@ -938,8 +938,10 @@ class FlowDeskComponent(Component):
             if tracing:
                 handlers, parent = tracing, tool.parent_run_id
                 add_tokens_later(handlers, parent, tokens, over)
+            # What the Agent counts its own tokens with, for the number the Playground shows. It works without a trace too.
+            counting = [h for h in getattr(tool, "handlers", None) or [] if callable(getattr(h, "get_usage", None))]
             manager, running = AsyncCallbackManager(handlers=handlers, parent_run_id=parent), {}
-            while handlers:
+            while True:
                 last = over.is_set()
                 for call in await access.gateway.take_calls(access.token, access.task_id):
                     if call["id"] not in running:
@@ -962,7 +964,13 @@ class FlowDeskComponent(Component):
                     words = f"{call.get('reply') or '[text not recorded]'}\n[took {call['seconds']} s]"
                     reply = AIMessage(words, usage_metadata={
                         "input_tokens": sent, "output_tokens": got, "total_tokens": sent + got})
-                    await span.on_llm_end(LLMResult(generations=[[ChatGeneration(message=reply)]]))
+                    ended = LLMResult(generations=[[ChatGeneration(message=reply)]])
+                    await span.on_llm_end(ended)
+                    for counter in counting:
+                        with suppress(Exception):
+                            counter.on_llm_end(ended)
+                    if tool is None:  # a step of the flow: Langflow adds up what its steps used
+                        self._token_usage = Usage(input_tokens=tokens[0], output_tokens=tokens[1], total_tokens=sum(tokens))
                 if last:
                     break
                 with suppress(asyncio.TimeoutError):
