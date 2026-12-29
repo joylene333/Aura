@@ -43,6 +43,7 @@ async function signIn() {
   sessionStorage.removeItem('flowdeskAdminToken');
   show(false);
   if (r.status === 404 && r.data && r.data.error) { $('signinHint').textContent = r.data.error; $('signinBtn').disabled = true; }
+  else if (r.status === 429) message('signinMsg', r.data.error, false);
   else if (token) message('signinMsg', 'That token is not right.', false);
   return false;
 }

@@ -380,7 +380,7 @@ See `.env.example`.
 
 | Variable | What it is |
 |---|---|
-| `FLOWDESK_ADMIN_TOKEN` | Your password for the admin page and its APIs. Empty turns them off. |
+| `FLOWDESK_ADMIN_TOKEN` | Your password for the admin page and its APIs: a random one of at least 20 characters. Empty turns them off. After 20 wrong tries in a minute, an address has to wait. |
 | `FLOWDESK_ADMIN_ADVANCED` | `true` also shows tips about applications and application names on the admin page (and in the RobilityFlow menu: names). Default `false`: computers only. |
 | `FLOWDESK_HOST`, `FLOWDESK_PORT` | Where `flowdesk-server` listens. Default: this computer only, port `2024`. |
 | `FLOWDESK_PUBLIC_URL` | The server's address **as people and FlowDesk reach it**. Screenshot links and pairing keys use it, so set it to an address the person using Langflow can open, e.g. `http://192.168.1.20:2024`. |

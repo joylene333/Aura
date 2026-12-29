@@ -90,6 +90,7 @@ from .config import env, get_config
 from .database import DatabaseError, Table
 from .desktop_task import model_problem
 from .gateway import WEB_ROUTINE, GatewayRefused, hide_tokens_in_logs, model_for, take_token
+from .limits import read_body
 from .settings import current_llm_settings
 
 logger = logging.getLogger("flowdesk_server")
@@ -1356,7 +1357,7 @@ async def routines_route(request: Request) -> Response:
                                        "(or as a bearer token)."}}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
     request.scope["flowdesk.device_id"] = device.id
     # Read first: watching for the caller hanging up reads the same stream, and the dispatcher reuses the body.
-    body = await request.body()
+    body = await read_body(request)
     if not stop_when_caller_leaves() or not _is_blocking_send(body):
         return await _get_dispatcher().handle_requests(request)
     handling = asyncio.ensure_future(_get_dispatcher().handle_requests(request))

@@ -73,6 +73,7 @@ from .agents import A2A_PATH
 from .broker import Broker, get_broker
 from .config import env, get_config
 from .gateway import DESKTOP_TASK, GatewayRefused, hide_tokens_in_logs, model_for
+from .limits import parse_json, read_body
 from .desktop_task import (
     VIA_A2A,
     app_names,
@@ -907,7 +908,7 @@ async def rpc_route(request: Request) -> Response:
                                        "(or as a bearer token)."}}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
     request.scope["flowdesk.device_id"] = device.id
     # Read first: watching for the caller hanging up reads the same stream, and the dispatcher reuses the body.
-    body = await request.body()
+    body = await read_body(request)
     if not stop_when_caller_leaves() or not _is_blocking_send(body):
         return await _get_dispatcher().handle_requests(request)
     handling = asyncio.ensure_future(_get_dispatcher().handle_requests(request))
@@ -926,10 +927,7 @@ _SEND_METHODS = {"message/send", "SendMessage"}
 
 def _is_blocking_send(body: bytes) -> bool:
     """A JSON-RPC message/send (not a stream, a read or a cancel): the call that follows the task until it ends or asks."""
-    try:
-        call = json.loads(body)
-    except ValueError:
-        return False
+    call = parse_json(body)
     return isinstance(call, dict) and call.get("method") in _SEND_METHODS
 
 

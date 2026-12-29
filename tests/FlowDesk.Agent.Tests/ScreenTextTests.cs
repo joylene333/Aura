@@ -38,9 +38,11 @@ public class ScreenTextTests
         public string? Problem => null;
         public int MaxSide => 4000;
         public (int Width, int Height) Seen { get; private set; }
+        public UnixFileMode? Mode { get; private set; }
 
         public Task<IReadOnlyList<TextLine>> RecognizeAsync(string pngPath, CancellationToken cancellationToken)
         {
+            if (!OperatingSystem.IsWindows()) Mode = File.GetUnixFileMode(pngPath);
             using var codec = SKCodec.Create(pngPath);
             Seen = (codec.Info.Width, codec.Info.Height);
             return Task.FromResult<IReadOnlyList<TextLine>>(lines);
@@ -114,6 +116,26 @@ public class ScreenTextTests
         var engine = new FixedEngine();
         await new ScreenTextReader(engine).ReadAsync(Screen(5000, 1000), null, CancellationToken.None);
         Assert.Equal((4000, 800), engine.Seen);
+    }
+
+    [Fact]
+    public async Task Other_people_on_the_computer_cannot_read_the_picture_of_the_screen()
+    {
+        var engine = new FixedEngine();
+        await new ScreenTextReader(engine).ReadAsync(Screen(800, 600), null, CancellationToken.None);
+        Assert.Equal(OperatingSystem.IsWindows() ? null : UnixFileMode.UserRead | UnixFileMode.UserWrite, engine.Mode);
+
+        var folder = Path.Combine(Path.GetTempPath(), $"flowdesk-test-{Guid.NewGuid():N}");
+        PrivateFiles.CreateFolder(folder);
+        try
+        {
+            if (!OperatingSystem.IsWindows())
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(folder));
+        }
+        finally
+        {
+            Directory.Delete(folder);
+        }
     }
 
     [Fact]
