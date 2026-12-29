@@ -9,7 +9,7 @@ from starlette.testclient import TestClient
 
 from flowdesk_server import protocol as p
 from flowdesk_server.config import get_config
-from flowdesk_server.screenshots import task_page_url, watch_page_url
+from flowdesk_server.screenshots import preview_page_url, task_page_url, watch_page_url
 from flowdesk_server.server import app
 
 from test_a2a import APPROVAL, SilentFlowDesk, computer, get_data_parts, send, texts
@@ -179,12 +179,21 @@ async def test_langflow_and_preview_open_side_by_side_from_the_admin_page(store,
     assert http.get(f"/flowdesk/computers/{other.id}/preview?{query}").status_code == 403
 
 
+def test_without_a_langflow_address_the_preview_uses_the_name_it_was_opened_with(store, monkeypatch):
+    monkeypatch.delenv("FLOWDESK_LANGFLOW_URL", raising=False)
+    device, _ = store.pair("Front desk")
+    preview = local(preview_page_url(get_config(), device.id))
+    page = TestClient(app, base_url="http://flowdesk.example.org:2024").get(preview)
+    assert 'src="http://flowdesk.example.org:7860"' in page.text
+    assert "frame-src 'self' http://flowdesk.example.org:7860;" in page.headers["content-security-policy"]
+
+
 def test_the_langflow_address_must_be_a_plain_web_address(monkeypatch):
     from flowdesk_server.config import FlowDeskConfig
 
-    assert FlowDeskConfig.from_env().langflow_url == "http://localhost:7860"
+    assert FlowDeskConfig.from_env().langflow_url == ""
     for bad in ("javascript:alert(1)", "ftp://lf", "http://lf/\"><script>", "http://user:pw@lf"):
         monkeypatch.setenv("FLOWDESK_LANGFLOW_URL", bad)
-        assert FlowDeskConfig.from_env().langflow_url == "http://localhost:7860"
+        assert FlowDeskConfig.from_env().langflow_url == ""
     monkeypatch.setenv("FLOWDESK_LANGFLOW_URL", "https://langflow.example.com")
     assert FlowDeskConfig.from_env().langflow_url == "https://langflow.example.com"

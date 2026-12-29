@@ -16,7 +16,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from .config import default_device_store, env, load_env_file
+from .config import DEFAULT_URL, default_device_store, env, load_env_file
 from .database import AUDIT_DAYS, Database, DatabaseError
 from .devices import DeviceStore, pairing_key
 
@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
 
     pair = sub.add_parser("pair", help="Pair a computer and print the key to paste into FlowDesk.")
     pair.add_argument("name")
-    pair.add_argument("--server", default=env("DEVICE_URL") or env("PUBLIC_URL") or "http://localhost:2024",
+    pair.add_argument("--server", default=env("DEVICE_URL") or env("PUBLIC_URL") or DEFAULT_URL,
                       help="Address FlowDesk connects to; http(s) is turned into ws(s).")
 
     sub.add_parser("list", help="List paired computers.")

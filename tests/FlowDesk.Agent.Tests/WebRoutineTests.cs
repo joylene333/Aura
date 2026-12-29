@@ -135,7 +135,7 @@ public sealed class FakeDocumentSite : IAsyncDisposable
     public async Task StartAsync()
     {
         var builder = WebApplication.CreateSlimBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.WebHost.UseUrls($"http://{System.Net.IPAddress.Loopback}:0");
         builder.Logging.ClearProviders();
         _app = builder.Build();
         var app = _app;

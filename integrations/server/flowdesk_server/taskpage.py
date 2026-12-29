@@ -129,7 +129,9 @@ async def preview_page(request: Request) -> Response:
     device_id = request.path_params["device_id"]
     if not _allowed(request, "watch:" + device_id):
         return _denied()
-    langflow = get_config().langflow_url
+    # Langflow keeps people signed in inside the frame only under the host name this page was opened with.
+    host = request.url.hostname or ""
+    langflow = get_config().langflow_url or f"{request.url.scheme}://{f'[{host}]' if ':' in host else host}:7860"
     origin = langflow_origin(langflow)
     page = ((_STATIC / "preview.html").read_text(encoding="utf-8")
             .replace("{{langflow}}", html.escape(langflow, quote=True)))

@@ -7,7 +7,7 @@ public class PairingKeyTests
     [Theory]
     [InlineData("https://app.example.com")]
     [InlineData("https://app.example.com/")]
-    [InlineData("http://localhost:2024")]
+    [InlineData("http://flowdesk-server:2024")]
     [InlineData("https://example.com/tenant/äöü")]
     public void Round_trips_the_address_and_token(string url)
     {

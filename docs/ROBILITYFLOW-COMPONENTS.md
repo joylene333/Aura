@@ -19,6 +19,7 @@ stopping the flow stops the work on the computer. Checked against Langflow 1.12.
 | Model | The model FlowDesk works with: **Same as the Agent**, or **Choose a model** to pick one here. It takes effect with RobilityFlow's [model gateway](ROBILITYFLOW-GATEWAY.md). Until that is set up, FlowDesk uses the model of its own server |
 | Time Limit (advanced) | Minutes to wait. 0 uses the agent's own limit. When it runs out, the work is stopped on the computer |
 | Show Progress in Chat (advanced) | While FlowDesk works, the Playground shows its latest steps. On by default |
+| Keep Steps in Chat (advanced) | The latest steps stay in the Playground when the run ends. Off by default: they go away |
 | Show Screenshots in Chat (advanced) | Also shows the computer's latest screen while a desktop task runs. Off by default: everyone who follows the chat sees what is on that screen |
 | FlowDesk Server (advanced) | Leave it empty: the address comes from `FLOWDESK_SERVER_URL` in RobilityFlow's `.env` |
 
@@ -33,7 +34,8 @@ tool of its own: `flowdesk_desktop_task`, `flowdesk_web_search`, `flowdesk_web_r
 and, when the person asks for them, the agent's own settings.
 
 **Live progress in the Playground.** While a run works, one FlowDesk message in the chat shows its latest steps and is
-updated about once a second. It goes away when the run ends, and the answer stays.
+updated about once a second. It goes away when the run ends, and the answer stays. With **Keep Steps in Chat** on it stays
+too, as "FlowDesk Desktop Task, 9 steps" with the latest ones, until the chat is opened again.
 
 - It is not saved with the chat, so the Agent does not read it later as part of the conversation.
 - After **Stop** the work ends on the computer, but the Playground no longer listens, so the message stays until you open the
@@ -90,7 +92,7 @@ In RobilityFlow, **Settings → Global Variables**:
 
 | Name | Type | Value |
 |---|---|---|
-| `FLOWDESK_SERVER_URL` | Generic | How RobilityFlow's backend reaches the FlowDesk server, for example `http://localhost:2033` |
+| `FLOWDESK_SERVER_URL` | Generic | How RobilityFlow's backend reaches the FlowDesk server, for example `http://<server address>:2033` |
 | `FLOWDESK_A2A_KEY` | Credential | The computer's A2A key, from the FlowDesk admin page or the FlowDesk menu |
 
 - If RobilityFlow's backend `.env` already has `FLOWDESK_SERVER_URL` (from Step 2 of the
@@ -134,7 +136,7 @@ questions; copy them into your own agents.
 |---|---|
 | "The FlowDesk server did not accept the A2A key" | Copy the computer's A2A key again from the FlowDesk admin page or menu. A new key replaces the old one |
 | "The FlowDesk server at … cannot be reached" | Check FlowDesk Server, and that `flowdesk-server` is running. Test from RobilityFlow's server: `curl <address>/flowdesk/a2a/.well-known/agent-card.json` |
-| "There is no FlowDesk agent at …" | FlowDesk Server points at another program. Use the FlowDesk server's own address, for example `http://localhost:2033` |
+| "There is no FlowDesk agent at …" | FlowDesk Server points at another program. Use the FlowDesk server's own address, for example `http://<server address>:2033` |
 | "There is no list of agents at …" | The FlowDesk server is older than the FlowDesk component: update it and restart it |
 | The FlowDesk server "no longer lists" an agent | Open **Agent**, press **Refresh list**, and choose an agent |
 | "FLOWDESK_SERVER_URL variable not found." (or the key's) | Add the global variable (Step 2), or choose another one in the component |

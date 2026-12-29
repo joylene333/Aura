@@ -5,7 +5,7 @@ namespace FlowDesk.Agent.Tests;
 public class OpenAICompatibleProviderTests
 {
     [Theory]
-    [InlineData("http://localhost:11434/v1", "http://localhost:11434/v1/")]
+    [InlineData("http://model-server:11434/v1", "http://model-server:11434/v1/")]
     [InlineData("https://openrouter.ai/api/v1/", "https://openrouter.ai/api/v1/")]
     [InlineData("https://api.example.com/v1/chat/completions", "https://api.example.com/v1/")]
     [InlineData(" https://api.example.com/v1?x=1 ", "https://api.example.com/v1/")]
@@ -15,7 +15,7 @@ public class OpenAICompatibleProviderTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [InlineData("localhost:11434")]
+    [InlineData("model-server:11434")]
     [InlineData("ftp://example.com/v1")]
     public void Requires_an_http_base_url(string? endpoint) =>
         Assert.Throws<ArgumentException>(() => new AgentFactory().Create(
@@ -25,7 +25,7 @@ public class OpenAICompatibleProviderTests
     public void Works_without_a_key()
     {
         var agent = new AgentFactory().Create(
-            new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "qwen2.5-vl", ApiKey = "", Endpoint = "http://localhost:11434/v1" },
+            new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "qwen2.5-vl", ApiKey = "", Endpoint = "http://model-server:11434/v1" },
             new Microsoft.Agents.AI.ChatClientAgentOptions { Name = "FlowDesk" });
         Assert.NotNull(agent);
     }
@@ -47,7 +47,7 @@ public class OpenAICompatibleProviderTests
         {
             TaskId = "t1",
             Instructions = "x",
-            Llm = new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "m", ApiKey = "", Endpoint = "http://localhost:1234/v1" },
+            Llm = new LlmSettings { Provider = LlmProviders.OpenAICompatible, Model = "m", ApiKey = "", Endpoint = "http://model-server:1234/v1" },
         });
 
         Assert.Null(factory.Options!.ChatOptions!.MaxOutputTokens);

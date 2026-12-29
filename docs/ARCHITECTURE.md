@@ -841,7 +841,7 @@ model and the server keeps the steps; after that, the same request runs them.
 * **Keeping.** The server keeps learned steps at once, with nothing to approve: whoever holds the computer's A2A key
   can already give it any desktop task, and only runs that did the job are kept. The admin page lists them (steps in
   words) with **Forget**. At most 300 are kept; the least recently used make room. Routines never type into password
-  fields, and local or private addresses (localhost, 10.x, 192.168.x) are refused on the computer.
+  fields, and local or private addresses (this computer's own, 10.x, 192.168.x) are refused on the computer.
 * **Progress and Stop.** FlowDesk sends a `routine.progress` line for each step (`webRoutinePrompts` in its
   `features`), and stops a run on `routine.cancel`. A streaming A2A client gets them as `working` updates of a task
   whose id is the run's; CancelTask, the word `stop`, or the caller hanging up stops the run. A blocking caller
@@ -1003,7 +1003,7 @@ guard rails above narrow that; the way the PC is set up decides what is left. Fo
   rather than guesses.
 * **Turn on recordings** where an audit trail is needed, and keep the step and time limits low.
 * **Web search** opens public web pages in a hidden browser with FlowDesk's own empty profile, never the person's
-  sign-ins. Result links to this computer or its network (localhost, private addresses, intranet names) are not
+  sign-ins. Result links to this computer or its network (its own, private addresses, intranet names) are not
   opened, the pages' text is only material for the answer (the model that reads it has no tools), and the browser
   takes no downloads. "Limit network egress" above also limits web search: allow the search engines and the sites
   people need, or leave web search unused.

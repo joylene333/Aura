@@ -67,7 +67,7 @@ public sealed class WebSearchOptions
     public int MaxParallelSearches { get; init; } = 2;
 
     /// <summary>
-    /// Whether results on this computer or its network (localhost, private addresses, intranet names) may be opened.
+    /// Whether results on this computer or its network (its own, private addresses, intranet names) may be opened.
     /// Off: a result planted in a search engine cannot make the PC's browser open pages of its own network.
     /// </summary>
     public bool AllowLocalPages { get; init; }
@@ -377,12 +377,11 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
         a.Equals(b, StringComparison.OrdinalIgnoreCase) ||
         a.EndsWith("." + b, StringComparison.OrdinalIgnoreCase) || b.EndsWith("." + a, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>A page on this computer or its own network: localhost, a private or link-local address, an intranet name.</summary>
+    /// <summary>A page on this computer or its own network: a loopback, private or link-local address, an intranet name.</summary>
     internal static bool IsLocal(Uri uri)
     {
         var host = uri.IdnHost.TrimEnd('.');
-        if (uri.IsLoopback || host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
-            host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) ||
+        if (uri.IsLoopback || IsNamedAfterThisComputer(host) || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) ||
             host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".lan", StringComparison.OrdinalIgnoreCase))
             return true;
         if (!System.Net.IPAddress.TryParse(host.Trim('[', ']'), out var ip))
@@ -394,6 +393,11 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
                (b[0] is 10 or 127 or 0 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168) ||
                 (b[0] == 169 && b[1] == 254) || (b[0] == 100 && b[1] is >= 64 and <= 127));
     }
+
+    /// <summary>Whether a name's last label is one .NET knows as this computer itself: every name under it is too.</summary>
+    private static bool IsNamedAfterThisComputer(string host) =>
+        Uri.TryCreate("http://" + host[(host.LastIndexOf('.') + 1)..], UriKind.Absolute, out var last) &&
+        last.HostNameType == UriHostNameType.Dns && last.IsLoopback;
 
     /// <summary>The real address behind an engine's tracking link (Bing's /ck/a?u=a1…, DuckDuckGo's /l/?uddg=…).</summary>
     internal static string Unwrap(string url)

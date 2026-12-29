@@ -10,6 +10,7 @@ import pytest
 
 from flowdesk_server import protocol as p
 from flowdesk_server.server import app
+from flowdesk_server.this_computer import ITSELF
 
 from fakes import FakeFlowDesk
 from test_langflow_flow import FLOW
@@ -23,14 +24,14 @@ uvicorn = pytest.importorskip("uvicorn")
 @pytest.fixture
 async def server_url():
     with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
+        s.bind((ITSELF, 0))
         port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(app, host=ITSELF, port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     while not server.started:
         await asyncio.sleep(0.05)
-    yield f"http://127.0.0.1:{port}/flowdesk/a2a"
+    yield f"http://{ITSELF}:{port}/flowdesk/a2a"
     server.should_exit = True
     await asyncio.to_thread(thread.join, 5)
 

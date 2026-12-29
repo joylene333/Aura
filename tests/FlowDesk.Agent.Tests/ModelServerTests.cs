@@ -21,8 +21,8 @@ internal sealed class TroubledModelServer : IDisposable
         probe.Start();
         var port = ((IPEndPoint)probe.LocalEndpoint).Port;
         probe.Stop();
-        Endpoint = $"http://127.0.0.1:{port}/v1";
-        _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        Endpoint = $"http://{IPAddress.Loopback}:{port}/v1";
+        _listener.Prefixes.Add($"http://{IPAddress.Loopback}:{port}/");
         _listener.Start();
         _ = Task.Run(ServeAsync);
     }

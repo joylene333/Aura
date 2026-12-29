@@ -63,6 +63,7 @@ _KEY_PART = re.compile(r"\S*(?:\*{2,}|\.{3})\S*|[A-Za-z0-9_-]{20,}")
 _CONNECTION = re.compile(r"key|url|base|endpoint|host|header|query|organi[sz]ation|project|region|version|auth|deployment|"
                          r"model_kwargs|extra_body", re.IGNORECASE)
 """The settings of a chat model that say where its calls go, and as whom."""
+_WEB_ADDRESS = re.compile(r"https?://[^\s/?#@]+(?:/[^\s?#@]*)?")
 _NOT_SETTINGS = {"name", "metadata", "tags", "profile", "callbacks", "cache", "verbose", "custom_get_token_ids"}
 _AGENTS = {"desktopTask": "desktop task", "webSearch": "web search", "webRoutine": "web routine"}
 
@@ -311,6 +312,12 @@ async def _open_model(user_id, selection: dict, max_tokens=None, temperature=Non
         lost = "openai" not in provider.lower() and _goes_to_openai(llm)
         if agent and (lost or not agent["spare"]):
             llm, lost = await asyncio.to_thread(_as_the_agent, llm, agent, asked), False
+        if lost:
+            settings = await asyncio.to_thread(_provider_settings, user_id, provider)
+            address = next((value for value in settings.values() if _WEB_ADDRESS.fullmatch(value)), None)
+            if address:
+                known = {"class": _class_of(llm), "settings": {**_settings(llm), "base_url": address}, "spare": False}
+                llm, lost = await asyncio.to_thread(_as_the_agent, llm, known, asked), False
     except (ValueError, ImportError) as error:  # Langflow's own words: a missing key, a provider that is not allowed
         raise GatewayError(str(error)) from error
     if lost:
@@ -318,9 +325,25 @@ async def _open_model(user_id, selection: dict, max_tokens=None, temperature=Non
             "The FlowDesk component in this flow is an older one, which does not pass on the address the Agent uses: press "
             "Update on it, or delete it and add it again." if selection.get("older") else
             "Set the address in Settings, Model Providers, or connect the component to the Tools of an Agent that uses "
-            f"{provider}."))
+            f"{provider}. " + (f"Its settings here are {', '.join(settings)}: none is a web address." if settings else
+                               "It has no settings here.")))
     llm.cache = False  # a screen that looks the same is a new question, and screenshots stay out of the cache
     return llm
+
+
+def _provider_settings(user_id, provider: str) -> dict[str, str]:
+    """The provider's settings by name: those of Settings, Model Providers, then this server's own, by the usual names."""
+    try:
+        from lfx.base.models.unified_models import get_all_variables_for_provider
+
+        settings = dict(get_all_variables_for_provider(user_id or None, provider))
+    except (ImportError, ValueError, KeyError, TypeError):
+        settings = {}
+    name = re.sub(r"\W+", "_", provider).strip("_").upper()
+    for each in ("BASE_URL", "API_BASE", "API_BASE_URL", "ENDPOINT", "API_URL", "URL", "HOST"):
+        if os.getenv(f"{name}_{each}", "").strip():
+            settings.setdefault(f"{name}_{each}", os.environ[f"{name}_{each}"])
+    return {key: str(value).strip() for key, value in settings.items()}
 
 
 def _class_of(llm) -> str:

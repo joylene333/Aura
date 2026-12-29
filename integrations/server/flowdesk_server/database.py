@@ -18,7 +18,6 @@ from __future__ import annotations
 import base64
 import copy
 import hashlib
-import ipaddress
 import json
 import logging
 import os
@@ -39,6 +38,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from sqlalchemy.engine import URL, make_url
 
 from .config import env
+from .this_computer import is_itself
 
 logger = logging.getLogger("flowdesk_server")
 
@@ -165,12 +165,7 @@ def _key_file(folder: Path, create: bool) -> list[str]:
 
 
 def _is_local(host: str) -> bool:
-    if not host or host.startswith("/") or host.lower() == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
+    return not host or host.startswith("/") or is_itself(host)
 
 
 def checked_url(text: str) -> URL:

@@ -639,7 +639,7 @@ public class WebSearchTests
         // As flowdesk_server/search.py sends it.
         var start = JsonSerializer.Deserialize<SocketMessage>("""
             {"type":"search.start","search":{"searchId":"s9","query":"Eiffel","maxPages":2,
-             "llm":{"provider":"openai-compatible","model":"test-model","apiKey":"","endpoint":"http://localhost:8000/v1"}}}
+             "llm":{"provider":"openai-compatible","model":"test-model","apiKey":"","endpoint":"http://model-server:8000/v1"}}}
             """, AgentSocketProtocol.JsonOptions)!;
         Assert.Equal(AgentSocketProtocol.MessageTypes.SearchStart, start.Type);
         Assert.Equal(("s9", "Eiffel", 2), (start.Search!.SearchId, start.Search.Query, start.Search.MaxPages));
@@ -670,18 +670,19 @@ public class WebSearchTests
     public void Results_on_the_computers_own_network_are_not_opened()
     {
         WebSearcher.Found F(string url) => new("Page", url, null);
+        var itself = new Uri("http://loopback").Host; // the name .NET has for this computer
         var usable = WebSearcher.Usable(SearchEngines.DuckDuckGo,
         [
-            F("http://localhost:8080/admin"), F("http://127.0.0.1/"), F("http://192.168.1.10/erp"), F("http://10.1.2.3/"),
-            F("http://172.20.0.5/"), F("http://169.254.169.254/latest/meta-data/"), F("http://[::1]/"), F("http://[fd00::1]/"),
+            F($"http://{itself}:8080/admin"), F($"http://app.{itself}/"), F($"http://{System.Net.IPAddress.Loopback}/"), F("http://192.168.1.10/erp"), F("http://10.1.2.3/"),
+            F("http://172.20.0.5/"), F("http://169.254.169.254/latest/meta-data/"), F($"http://[{System.Net.IPAddress.IPv6Loopback}]/"), F("http://[fd00::1]/"),
             F("http://erp/login"), F("http://printer.local/"), F("http://app.internal/"),
             F("https://www.python.org/downloads/"), F("https://g.com/page"), F("https://www.bing.com/news"),
         ]);
         // Whole host names: g.com is not part of bing.com.
         Assert.Equal(["https://www.python.org/downloads/", "https://g.com/page"], usable.Select(f => f.Url));
-        Assert.Equal(12, WebSearcher.Usable(SearchEngines.DuckDuckGo,
-            [F("http://localhost:8080/admin"), F("http://127.0.0.1/"), F("http://192.168.1.10/erp"), F("http://10.1.2.3/"),
-             F("http://172.20.0.5/"), F("http://169.254.169.254/x"), F("http://[::1]/"), F("http://[fd00::1]/"),
+        Assert.Equal(13, WebSearcher.Usable(SearchEngines.DuckDuckGo,
+            [F($"http://{itself}:8080/admin"), F($"http://app.{itself}/"), F($"http://{System.Net.IPAddress.Loopback}/"), F("http://192.168.1.10/erp"), F("http://10.1.2.3/"),
+             F("http://172.20.0.5/"), F("http://169.254.169.254/x"), F($"http://[{System.Net.IPAddress.IPv6Loopback}]/"), F("http://[fd00::1]/"),
              F("http://erp/login"), F("http://printer.local/"), F("http://app.internal/"), F("https://www.python.org/")],
             allowLocal: true).Count);
     }

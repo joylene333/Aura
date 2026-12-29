@@ -4,6 +4,7 @@ from starlette.testclient import TestClient
 from flowdesk_server import settings
 from flowdesk_server.config import get_config
 from flowdesk_server.server import app
+from flowdesk_server.this_computer import ITSELF, ITSELF_V6
 
 ADMIN = {"Authorization": "Bearer admin-secret"}
 
@@ -74,9 +75,9 @@ def test_the_key_is_not_logged(caplog):
 
 
 @pytest.mark.parametrize("endpoint", [
-    "https://openrouter.ai/api/v1", "http://localhost:11434/v1", "http://127.0.0.1:1234/v1",
+    "https://openrouter.ai/api/v1", "http://model-server:11434/v1", f"http://{ITSELF}:1234/v1",
     "http://192.168.1.20:8000/v1", "http://10.0.0.5/v1", "http://gpu-box:8000/v1", "http://llm.local/v1",
-    "http://[::1]:8000/v1",
+    f"http://[{ITSELF_V6}]:8000/v1",
 ])
 def test_accepts_https_anywhere_and_http_on_the_local_network(endpoint):
     saved, error = settings.validate(body(endpoint=endpoint), None)

@@ -123,7 +123,7 @@
         "data": {
           "id": "note-5r6R8",
           "node": {
-            "description": "# 🖥️ FlowDesk agent\n\nHands desktop work to **FlowDesk** on a paired Windows, Mac or Linux computer, over **A2A**.\n\n## Setup\n1. Start the FlowDesk server (**flowdesk-server**) and pair the computer on its admin page, http://localhost:2024/flowdesk/.\n2. On the admin page, press **A2A key** for that computer. In Langflow, **Settings → Global Variables**, add a *Credential* named **FLOWDESK_A2A_KEY** with that key.\n3. **Agent**: pick any model provider and model, and add its key.\n4. **A2A Agent**: the Agent URL is the FlowDesk server's **/flowdesk/a2a**. Change it if the server runs elsewhere.\n5. **A2A Agent (FlowDesk web search)**: the same server's **/flowdesk/a2a/search**, with the same key. It searches the web from the paired computer: no search API or key needed.\n\n## Run\nOpen **Playground** and ask, for example: *\"In the ERP, create customer Ada Lovelace, ada@example.com.\"* or *\"What is the latest version of Python?\"*\nFlowDesk's questions appear in the chat. Reply **yes**, a correction, or **stop**.",
+            "description": "# 🖥️ FlowDesk agent\n\nHands desktop work to **FlowDesk** on a paired Windows, Mac or Linux computer, over **A2A**.\n\n## Setup\n1. Start the FlowDesk server (**flowdesk-server**) and pair the computer on its admin page (its address, with **/flowdesk/**).\n2. On the admin page, press **A2A key** for that computer. In Langflow, **Settings → Global Variables**, add a *Credential* named **FLOWDESK_A2A_KEY** with that key.\n3. **Agent**: pick any model provider and model, and add its key.\n4. **A2A Agent**: the Agent URL is the FlowDesk server's **/flowdesk/a2a**. Set it to your server's address.\n5. **A2A Agent (FlowDesk web search)**: the same server's **/flowdesk/a2a/search**, with the same key. It searches the web from the paired computer: no search API or key needed.\n\n## Run\nOpen **Playground** and ask, for example: *\"In the ERP, create customer Ada Lovelace, ada@example.com.\"* or *\"What is the latest version of Python?\"*\nFlowDesk's questions appear in the chat. Reply **yes**, a correction, or **stop**.",
             "display_name": "",
             "documentation": "",
             "template": {
@@ -1140,7 +1140,7 @@
                 "trace_as_metadata": true,
                 "track_in_telemetry": false,
                 "type": "str",
-                "value": "http://localhost:2024/flowdesk/a2a"
+                "value": "http://flowdesk.example.org:2024/flowdesk/a2a"
               },
               "api_key": {
                 "_input_type": "SecretStrInput",
@@ -1462,7 +1462,7 @@
                 "trace_as_metadata": true,
                 "track_in_telemetry": false,
                 "type": "str",
-                "value": "http://localhost:2024/flowdesk/a2a/search"
+                "value": "http://flowdesk.example.org:2024/flowdesk/a2a/search"
               },
               "api_key": {
                 "_input_type": "SecretStrInput",

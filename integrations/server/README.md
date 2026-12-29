@@ -44,9 +44,8 @@ Set `FLOWDESK_ADMIN_TOKEN` in `.env` to any long random string (your password fo
 flowdesk-server
 ```
 
-It prints the admin page (<http://localhost:2024/flowdesk/>) and the A2A agent URL
-(`http://localhost:2024/flowdesk/a2a`). Options: `--host` (default `127.0.0.1`, this computer only; `0.0.0.0` lets
-other computers connect), `--port` (default `2024`), `--env-file` (default `.env`) and `--log-level`. `FLOWDESK_HOST`
+It prints the addresses of the admin page (`/flowdesk/`) and the A2A agent (`/flowdesk/a2a`). Options: `--host`
+(default: this computer only; `--help` names the address that lets other computers connect), `--port` (default `2024`), `--env-file` (default `.env`) and `--log-level`. `FLOWDESK_HOST`
 and `FLOWDESK_PORT` do the same. Settings already in the environment win over the `.env` file.
 
 ### One `.env` file with RobilityFlow
@@ -372,7 +371,7 @@ exactly as Langflow does, so what it shows is what an agent gets. The A2A key st
 to this server; the page needs no admin token. `FLOWDESK_DEMO_PAGE=false` turns it off.
 
 For a demo away from your usual servers, run everything on one laptop: `flowdesk-server` there, FlowDesk paired with
-`ws://localhost:2024`, and the demo page at `http://localhost:2024/flowdesk/demo/`. FlowDesk still needs its model
+it, and the demo page at the address it prints, under `/flowdesk/demo/`. FlowDesk still needs its model
 (`FLOWDESK_LLM_ENDPOINT` in `.env`), so the laptop must reach it.
 
 ## Settings
@@ -383,7 +382,7 @@ See `.env.example`.
 |---|---|
 | `FLOWDESK_ADMIN_TOKEN` | Your password for the admin page and its APIs. Empty turns them off. |
 | `FLOWDESK_ADMIN_ADVANCED` | `true` also shows tips about applications and application names on the admin page (and in the RobilityFlow menu: names). Default `false`: computers only. |
-| `FLOWDESK_HOST`, `FLOWDESK_PORT` | Where `flowdesk-server` listens. Default `127.0.0.1` and `2024`. |
+| `FLOWDESK_HOST`, `FLOWDESK_PORT` | Where `flowdesk-server` listens. Default: this computer only, port `2024`. |
 | `FLOWDESK_PUBLIC_URL` | The server's address **as people and FlowDesk reach it**. Screenshot links and pairing keys use it, so set it to an address the person using Langflow can open, e.g. `http://192.168.1.20:2024`. |
 | `FLOWDESK_DEVICE_URL` | Where FlowDesk connects, if different from `FLOWDESK_PUBLIC_URL`. |
 | `FLOWDESK_A2A_URL` | The public A2A endpoint URL for the agent card, behind a proxy. By default it comes from the request. |
@@ -401,7 +400,7 @@ See `.env.example`.
 | `FLOWDESK_SIGNING_KEY` | A long random string that signs screenshot links and live-page links. Required with more than one server process. |
 | `FLOWDESK_EMBED_ORIGINS` | Addresses of applications that show the FlowDesk menu in a frame, such as RobilityFlow (`http://192.168.1.20:8080`), spaces between them. See [the FlowDesk menu guide](../../docs/ROBILITYFLOW-MENU.md). |
 | `FLOWDESK_EMBED_SHARED` | `true` lets every user of the menu see and manage every computer. Default: each user sees only the computers they paired there. |
-| `FLOWDESK_LANGFLOW_URL` | Where people open Langflow, for **Langflow + preview**. Default `http://localhost:7860`; it may include a path, such as the flow's own page. |
+| `FLOWDESK_LANGFLOW_URL` | Where people open Langflow, for **Langflow + preview**. Default: port 7860 on the host name the admin page was opened with; it may include a path, such as the flow's own page. |
 | `FLOWDESK_DATABASE_URL` | The PostgreSQL database: `postgresql://<user>:<password>@host:5432/flowdesk` (`pip install -e ".[postgres]"`). Without it, a SQLite file, `.flowdesk/flowdesk.db`. See [docs/DATABASE.md](../../docs/DATABASE.md). |
 | `FLOWDESK_DATA_KEY` | Encrypts stored settings and learned web tasks: a random string of 32 characters or more. Needed with `FLOWDESK_DATABASE_URL`. |
 | `FLOWDESK_DEVICE_STORE` | Where earlier versions kept paired computers (default `.flowdesk/devices.json`): their data is moved from that folder, and the SQLite file is there. |

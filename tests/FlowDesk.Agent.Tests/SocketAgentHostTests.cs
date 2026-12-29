@@ -31,7 +31,7 @@ internal sealed class FakeSocketServer : IAsyncDisposable
     private FakeSocketServer()
     {
         var builder = WebApplication.CreateSlimBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.WebHost.UseUrls($"http://{System.Net.IPAddress.Loopback}:0");
         builder.Logging.ClearProviders();
         _app = builder.Build();
         _app.UseWebSockets();
@@ -287,7 +287,7 @@ public class SocketAgentHostTests
 
     [Theory]
     [InlineData("wss://agents.example.com", "wss://agents.example.com/flowdesk/ws?machine=pc%201")]
-    [InlineData("ws://localhost:2024/", "ws://localhost:2024/flowdesk/ws?machine=pc%201")]
+    [InlineData("ws://flowdesk-server:2024/", "ws://flowdesk-server:2024/flowdesk/ws?machine=pc%201")]
     [InlineData("wss://h/custom/path?x=1", "wss://h/custom/path?x=1&machine=pc%201")]
     public void Builds_the_socket_address(string server, string expected) =>
         Assert.Equal(expected, SocketAgentHost.BuildUri(server, "pc 1").AbsoluteUri);
@@ -303,7 +303,7 @@ public class SocketAgentHostTests
 
     [Theory]
     [InlineData("https://agents.example.com", "wss://agents.example.com")]
-    [InlineData("http://localhost:2024/", "ws://localhost:2024")]
+    [InlineData("http://flowdesk-server:2024/", "ws://flowdesk-server:2024")]
     [InlineData("https://chat.example.com:8443/api", "wss://chat.example.com:8443/api")]
     [InlineData("wss://agents.example.com", "wss://agents.example.com")]
     public void Typed_http_addresses_are_connected_to_as_websockets(string server, string expected) =>

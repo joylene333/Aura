@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from flowdesk_server.server import app
+from flowdesk_server.this_computer import ITSELF
 
 from fakes import FakeFlowDesk
 
@@ -25,14 +26,14 @@ SINGLE = "flowdesk.py"
 @pytest.fixture
 async def server():
     with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
+        s.bind((ITSELF, 0))
         port = s.getsockname()[1]
-    running = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    running = uvicorn.Server(uvicorn.Config(app, host=ITSELF, port=port, log_level="warning"))
     thread = threading.Thread(target=running.run, daemon=True)
     thread.start()
     while not running.started:
         await asyncio.sleep(0.05)
-    yield f"http://127.0.0.1:{port}"
+    yield f"http://{ITSELF}:{port}"
     running.should_exit = True
     await asyncio.to_thread(thread.join, 5)
 

@@ -101,7 +101,7 @@ public sealed class AgentFactory : IAgentFactory
     {
         if (string.IsNullOrWhiteSpace(endpoint) ||
             !Uri.TryCreate(endpoint.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
-            throw new ArgumentException("An OpenAI-compatible server needs its base URL, such as https://openrouter.ai/api/v1 or http://localhost:11434/v1.");
+            throw new ArgumentException("An OpenAI-compatible server needs its base URL, such as https://openrouter.ai/api/v1 or http://model-server:11434/v1.");
 
         var trimmed = uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
         if (trimmed.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))

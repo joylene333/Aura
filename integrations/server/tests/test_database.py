@@ -18,6 +18,7 @@ from flowdesk_server.database import Database, DatabaseError, DatabaseUnavailabl
 from flowdesk_server.devices import DeviceStore, hash_token
 from flowdesk_server.notes import AppNoteStore
 from flowdesk_server.routines import RoutineStore, validate_routine
+from flowdesk_server.this_computer import ITSELF, ITSELF_V6
 
 from conftest import TEST_KEY, everything_stored
 from test_routines import LEARNED
@@ -231,7 +232,7 @@ def address(host: str, more: str = "") -> str:
 
 def test_another_machine_must_have_a_checked_certificate(monkeypatch):
     monkeypatch.delenv("FLOWDESK_DATABASE_ALLOW_UNVERIFIED", raising=False)
-    for host in ("localhost:5432", "127.0.0.1", "[::1]:5432", ""):
+    for host in (f"{ITSELF}:5432", ITSELF, f"[{ITSELF_V6}]:5432", ""):
         assert "sslmode" not in checked_url(address(host)).query
     url = checked_url(address("db.example.org:5433"))
     assert dict(url.query) == {"sslmode": "verify-full", "sslrootcert": "system"} and url.drivername == "postgresql+psycopg"
@@ -248,8 +249,8 @@ def test_another_machine_must_have_a_checked_certificate(monkeypatch):
 
 def test_wrong_addresses_are_explained_without_the_password():
     assert shown(checked_url(address("db.example.org:5433"))) == "PostgreSQL database flowdesk on db.example.org:5433"
-    for bad in ("nonsense pw%40x", address("localhost").replace("postgresql", "mysql"), address("localhost").replace("/flowdesk", ""),
-                address("localhost:pw%40x")):
+    for bad in ("nonsense pw%40x", address(ITSELF).replace("postgresql", "mysql"), address(ITSELF).replace("/flowdesk", ""),
+                address(ITSELF + ":pw%40x")):
         with pytest.raises(DatabaseError) as problem:
             checked_url(bad)
         assert "pw%40x" not in str(problem.value) and "pw@x" not in str(problem.value)
@@ -436,8 +437,8 @@ def test_the_server_does_not_start_without_its_database(monkeypatch, capsys):
     server.set_device_store(None)
     monkeypatch.setattr(uvicorn, "run", lambda *a, **k: pytest.fail("started"))
     monkeypatch.setenv("FLOWDESK_DATA_KEY", TEST_KEY)
-    monkeypatch.setenv("FLOWDESK_DATABASE_URL", "postgresql://flowdesk:" + "pw%40x" + "@127.0.0.1:9/flowdesk")
+    monkeypatch.setenv("FLOWDESK_DATABASE_URL", "postgresql://flowdesk:" + "pw%40x" + f"@{ITSELF}:9/flowdesk")
     pytest.importorskip("psycopg")
     assert serve.main(["--env-file", ""]) == 1
     said = capsys.readouterr().err
-    assert "did not start" in said and "PostgreSQL database flowdesk on 127.0.0.1:9" in said and "pw@x" not in said
+    assert "did not start" in said and f"PostgreSQL database flowdesk on {ITSELF}:9" in said and "pw@x" not in said

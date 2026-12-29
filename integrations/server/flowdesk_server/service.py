@@ -372,10 +372,12 @@ def address(folder: Path) -> str:
     """Where the server of this folder answers on this computer."""
     from dotenv import dotenv_values
 
+    from .this_computer import EVERYWHERE, ITSELF, ITSELF_V6
+
     values = dotenv_values(folder / ".env", interpolate=False)
     value = lambda name, default: values.get(f"FLOWDESK_{name}") or values.get(f"AURA_{name}") or default  # noqa: E731
-    host = value("HOST", "127.0.0.1")
-    host = {"0.0.0.0": "127.0.0.1", "::": "[::1]"}.get(host, f"[{host}]" if ":" in host else host)
+    host = value("HOST", ITSELF)
+    host = {EVERYWHERE[0]: ITSELF, EVERYWHERE[1]: f"[{ITSELF_V6}]"}.get(host, f"[{host}]" if ":" in host else host)
     return f"http://{host}:{value('PORT', '2024')}/flowdesk/"
 
 

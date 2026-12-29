@@ -16,6 +16,7 @@ from starlette.routing import Route
 from flowdesk_server import agents
 from flowdesk_server import protocol as p
 from flowdesk_server.server import app
+from flowdesk_server.this_computer import ITSELF
 
 pytest.importorskip("lfx")
 pytest.importorskip("uvicorn")
@@ -149,7 +150,7 @@ async def test_problems_are_said_on_the_component_and_the_last_list_stays(store,
     assert "Set FlowDesk Server" in (await refresh(new_template(), "", key))["agent"]["helper_text"]
 
     template = await refresh(new_template(), server, key, "a2a_key", key)
-    away = await refresh(template, "http://127.0.0.1:9", key)
+    away = await refresh(template, f"http://{ITSELF}:9", key)
     assert "cannot be reached" in away["agent"]["helper_text"]
     assert away["agent"]["options"] == template["agent"]["options"] and away["agent_list"] == template["agent_list"]
 
@@ -256,8 +257,8 @@ async def test_set_up_mistakes_are_explained(store, broker, server):
     with pytest.raises(ValueError, match="did not accept the A2A key"):
         await of(template, request="x", a2a_key="wrong").flowdesk_result()
     with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        closed = f"http://127.0.0.1:{s.getsockname()[1]}"
+        s.bind((ITSELF, 0))
+        closed = f"http://{ITSELF}:{s.getsockname()[1]}"
     with pytest.raises(ValueError, match="cannot be reached"):
         await of(template, request="x", server_url=closed).flowdesk_result()
     with pytest.raises(ValueError, match="no FlowDesk agent"):
@@ -396,6 +397,44 @@ async def test_stopping_the_flow_takes_the_steps_away(store, broker, server):
     with pytest.raises(asyncio.CancelledError):
         await running
     assert sent()[-1][0] == "remove_message"
+
+
+async def test_the_steps_stay_in_the_chat_when_asked(store, broker, server):
+    key, flowdesk = await paired(store, broker, cls=WatchedFlowDesk)
+    template = await refresh(new_template(), server, key)
+    assert template["keep_progress"]["value"] is False and template["keep_progress"]["advanced"]
+    c = of(template, request="Read the list", keep_progress=True)
+    sent = in_chat(c)
+    running = asyncio.ensure_future(c.flowdesk_result())
+    async with asyncio.timeout(15):
+        while len(c._logs) < 11:
+            await asyncio.sleep(0.05)
+    flowdesk.go.set()
+    await running
+    seen = sent()
+    assert {kind for kind, _ in seen} == {"add_message"} and len({m["id"] for _, m in seen}) == 1
+    assert "**FlowDesk Desktop Task**, 11 steps:" in seen[-1][1]["text"] and "Read row 11" in seen[-1][1]["text"]
+
+    # Not shown at all: nothing to keep.
+    hidden = of(template, request="Read the list", keep_progress=True, show_progress=False)
+    sent = in_chat(hidden)
+    running = asyncio.ensure_future(hidden.flowdesk_result())
+    async with asyncio.timeout(15):
+        while len(hidden._logs) < 11:
+            await asyncio.sleep(0.05)
+    flowdesk.go.set()
+    await running
+    assert sent() == []
+
+
+async def test_a_step_with_several_lines_counts_once():
+    c = component(keep_progress=True)
+    sent = in_chat(c)
+    chat = module().ChatProgress(c, "FlowDesk Desktop Task")
+    for words in ("Step 1: Opened the list", "Step 1: Waited 2s", "Step 2: Read it"):
+        chat.step(words)
+    chat.close()
+    assert "**FlowDesk Desktop Task**, 2 steps:" in sent()[-1][1]["text"]
 
 
 async def test_nobody_gets_the_steps_who_should_not(store, broker, server):

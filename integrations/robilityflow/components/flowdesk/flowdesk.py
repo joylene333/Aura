@@ -7,7 +7,8 @@ time limits from the server (GET /flowdesk/agents), so an agent FlowDesk gains l
 - As a tool of an Agent (Tool Mode): each FlowDesk agent is a tool of its own. One that FlowDesk gains later arrives
   switched off, so that an Agent never gains an ability nobody chose.
 
-While a run works, its steps show live in the Playground, with the screen if the flow's owner turns that on.
+While a run works, its steps show live in the Playground, with the screen if the flow's owner turns that on. They go
+away at the end, or stay in the chat with Keep Steps in Chat.
 
 The last list is kept in the flow, so a flow opens and runs while the list cannot be read. The computer's A2A key
 chooses the computer; stopping the flow stops the work there.
@@ -23,6 +24,7 @@ import re
 import sys
 import uuid
 from contextlib import suppress
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from langchain_core.callbacks import AsyncCallbackManager
@@ -64,14 +66,14 @@ def flowdesk_address(server: str, agent: str) -> str:
     card address (…/flowdesk/a2a/…) works too."""
     server = (server or "").strip()
     if not server:
-        raise FlowDeskError("Set FlowDesk Server to the FlowDesk server's address, for example http://localhost:2033.")
+        raise FlowDeskError("Set FlowDesk Server to the FlowDesk server's address, for example http://flowdesk.example.org:2033.")
     try:
         url = httpx.URL(server)
     except (httpx.InvalidURL, TypeError, ValueError):
         url = None
     if url is None or url.scheme not in ("http", "https") or not url.host:
         raise FlowDeskError("FlowDesk Server must be a web address starting with http:// or https://, for example "
-                            "http://localhost:2033.")
+                            "http://flowdesk.example.org:2033.")
     if url.userinfo:
         raise FlowDeskError("Put the computer's A2A key in the A2A Key box, not in the FlowDesk Server address.")
     path = url.path
@@ -115,7 +117,7 @@ def _refused(response: httpx.Response, url: str) -> FlowDeskError:
                              "FlowDesk admin page into the A2A Key box (each computer has its own).")
     if response.status_code == 404:
         return FlowDeskError(f"There is no FlowDesk agent at {url}. Check FlowDesk Server: it is the FlowDesk server's "
-                             "address, for example http://localhost:2033.")
+                             "address, for example http://flowdesk.example.org:2033.")
     return FlowDeskError(f"The FlowDesk server answered HTTP {response.status_code}.")
 
 
@@ -400,15 +402,17 @@ def plain(words: str, most: int = 240) -> str:
 
 
 class ChatProgress:
-    """One message in the Playground with a run's latest steps, updated as they come and taken away at the end. It is
-    only shown, never saved: the chat's history, and so an Agent's memory, does not get it."""
+    """One message in the Playground with a run's latest steps, updated as they come. At the end it is taken away,
+    or stays with Keep Steps in Chat. It is only shown, never saved: the chat's history, and so an Agent's memory, does
+    not get it."""
 
     def __init__(self, component: Component, about: str):
         graph, self._events = getattr(component, "graph", None), {}
         self._message = self._timer = None
         self._next, self._shown, self._about = 0.0, False, about
-        self._steps, self._count, self._screen = [], 0, ""
+        self._steps, self._count, self._step, self._screen = [], 0, 0, ""
         self._screens = getattr(component, "show_screens", False) is True
+        self._keep = getattr(component, "keep_progress", False) is True
         if getattr(component, "show_progress", True) is not True:
             return
         events = getattr(getattr(component, "_event_manager", None), "events", None)
@@ -427,6 +431,8 @@ class ChatProgress:
 
     def step(self, words: str) -> None:
         self._count += 1
+        number = re.match(r"Step (\d+)\b", words)  # a step may have several lines
+        self._step = max(self._step, int(number[1]) if number else 0)
         self._steps = [*self._steps, plain(words)][-SHOWN_STEPS:]
         self._changed()
 
@@ -441,10 +447,12 @@ class ChatProgress:
             loop = asyncio.get_running_loop()
             self._timer = loop.call_later(max(0.0, self._next - loop.time()), self._show)
 
-    def _show(self) -> None:
+    def _show(self, over: bool = False) -> None:
         self._timer, self._next = None, asyncio.get_running_loop().time() + SHOW_SECONDS
+        count = self._step or self._count
+        count = f"{count} step{'' if count == 1 else 's'}"
         # True also when it stays: after Stop the Playground no longer listens, and shows it until the chat is opened again.
-        lines = [f"**{plain(self._about)}**, latest steps:", ""]
+        lines = [f"**{plain(self._about)}**, {count if over else 'latest steps'}:", ""]
         if self._count > len(self._steps):
             lines.append(f"- *{self._count - len(self._steps)} earlier*")
         lines += [f"- {step}" for step in self._steps] or ["- Starting on the computer"]
@@ -458,10 +466,42 @@ class ChatProgress:
     def close(self) -> None:
         if self._timer is not None:
             self._timer.cancel()
-        if self._shown:
+        if self._message is not None and self._keep and self._count:
+            self._show(over=True)
+        elif self._shown:
             with suppress(Exception):
                 self._events["on_remove_message"](data=self._ids)
         self._message = None
+
+
+def took(handlers: list, run_id, seconds: float) -> None:
+    """Gives Langflow's own trace the time a model call really took: it measures from when it hears of the call."""
+    for handler in handlers:
+        with suppress(Exception):
+            handler._spans[run_id]["start_time"] = datetime.now(timezone.utc) - timedelta(seconds=seconds)
+
+
+def add_tokens_later(handlers: list, run_id, tokens: list[int], over: asyncio.Event) -> None:
+    """Puts a run's tokens on its tool call in Langflow's own trace, which has none for tools. That call is written down
+    just after the run is over. The trace's total counts only the model calls, so nothing is counted twice."""
+    async def add(tracer, span_id: str) -> None:
+        await over.wait()
+        for _ in range(100):
+            for span in tracer.completed_spans:
+                if span["id"] == span_id:
+                    span["attributes"].update({"gen_ai.usage.input_tokens": tokens[0], "gen_ai.usage.output_tokens": tokens[1]})
+                    return
+            await asyncio.sleep(0.05)
+
+    for handler in handlers:
+        with suppress(Exception):
+            task = asyncio.create_task(add(handler.tracer, str(handler._spans[run_id]["span_id"])))
+            _adding.add(task)
+            task.add_done_callback(_adding.discard)
+
+
+_adding: set[asyncio.Task] = set()
+"""Kept here while they run: the event loop itself holds no strong reference to a task."""
 
 
 class ModelAccess:
@@ -630,7 +670,7 @@ class FlowDeskComponent(Component):
         MessageTextInput(
             name="server_url",
             display_name="FlowDesk Server",
-            info="The FlowDesk server's address, for example http://localhost:2033. Empty: FLOWDESK_SERVER_URL from this "
+            info="The FlowDesk server's address, for example http://flowdesk.example.org:2033. Empty: FLOWDESK_SERVER_URL from this "
                + "server's environment.",
             value="",
             advanced=True,
@@ -639,9 +679,17 @@ class FlowDeskComponent(Component):
         BoolInput(
             name="show_progress",
             display_name="Show Progress in Chat",
-            info="While FlowDesk works, the Playground shows its latest steps. They go away when the run ends and are not "
-               + "saved in the chat.",
+            info="While FlowDesk works, the Playground shows its latest steps. They go away when the run ends, unless Keep "
+               + "Steps in Chat is on.",
             value=True,
+            advanced=True,
+        ),
+        BoolInput(
+            name="keep_progress",
+            display_name="Keep Steps in Chat",
+            info="The latest steps stay in the Playground when the run ends. They are not saved with the chat, so an Agent "
+               + "never reads them, and they are gone when the chat is opened again.",
+            value=False,
             advanced=True,
         ),
         BoolInput(
@@ -779,9 +827,9 @@ class FlowDeskComponent(Component):
         return [self._tool(agent) for agent in await self._agents()]
 
     def _tool(self, agent: dict) -> StructuredTool:
-        async def run(request: str, **settings) -> str:
+        async def run(request: str, callbacks=None, **settings) -> str:  # LangChain passes the callbacks of this tool call
             try:
-                outcome = await self._run(agent, request, settings)
+                outcome = await self._run(agent, request, settings, callbacks)
             except FlowDeskError as error:
                 return f"FlowDesk could not do this: {error} {DO_NOT_REPEAT}"
             return outcome["text"] + (f"\n\n{DO_NOT_REPEAT}" if outcome["status"] in ("failed", "cancelled") else "")
@@ -880,11 +928,17 @@ class FlowDeskComponent(Component):
             raise FlowDeskError(f"{model.get('provider')} / {model.get('name')} cannot be used: {error}{unread}") from error
         return ModelAccess(gateway, token, name)
 
-    async def _trace(self, access: ModelAccess, over: asyncio.Event) -> None:
-        """Adds each model call of the run to the flow's trace, as it happens. A trace never stops a run."""
+    async def _trace(self, access: ModelAccess, over: asyncio.Event, tool=None) -> None:
+        """Adds each model call of the run to the flow's trace, as it happens: under the tool call when an Agent made one,
+        with the run's tokens on that too. A trace never stops a run."""
         with suppress(Exception):
-            handlers = self.get_langchain_callbacks()
-            manager, running = AsyncCallbackManager(handlers=handlers), {}
+            handlers, parent, tokens = self.get_langchain_callbacks(), None, [0, 0]
+            # Of the Agent's own handlers only those that trace: the others would show these calls as the Agent's answer.
+            tracing = [h for h in getattr(tool, "handlers", None) or [] if type(h) in {type(own) for own in handlers}]
+            if tracing:
+                handlers, parent = tracing, tool.parent_run_id
+                add_tokens_later(handlers, parent, tokens, over)
+            manager, running = AsyncCallbackManager(handlers=handlers, parent_run_id=parent), {}
             while handlers:
                 last = over.is_set()
                 for call in await access.gateway.take_calls(access.token, access.task_id):
@@ -899,10 +953,12 @@ class FlowDeskComponent(Component):
                     if call["finished_at"] is None:
                         continue
                     span = running.pop(call["id"])
+                    took(handlers, span.run_id, call["seconds"])
                     if call["error"]:
                         await span.on_llm_error(RuntimeError(call["error"]))
                         continue
                     sent, got = call["input_tokens"] or 0, call["output_tokens"] or 0
+                    tokens[0], tokens[1] = tokens[0] + sent, tokens[1] + got
                     words = f"{call.get('reply') or '[text not recorded]'}\n[took {call['seconds']} s]"
                     reply = AIMessage(words, usage_metadata={
                         "input_tokens": sent, "output_tokens": got, "total_tokens": sent + got})
@@ -916,7 +972,7 @@ class FlowDeskComponent(Component):
 
     # ---- a run ----
 
-    async def _run(self, agent: dict, request: str, given: dict) -> dict:
+    async def _run(self, agent: dict, request: str, given: dict, tool=None) -> dict:
         """Sends the request to the agent and follows it to its end: {"status", "text", "files", "links", "steps"}."""
         request = (request or "").strip()
         if not request:
@@ -928,7 +984,7 @@ class FlowDeskComponent(Component):
         if access is None:
             return (await self._follow(url, minutes, a2a_request("message/stream", request, data), None, agent["name"]))[1]
         over, state = asyncio.Event(), "stopped"
-        trace = asyncio.create_task(self._trace(access, over))
+        trace = asyncio.create_task(self._trace(access, over, tool))
         try:
             state, outcome = await self._follow(
                 url, minutes, a2a_request("message/stream", request, data, access.metadata), access, agent["name"])

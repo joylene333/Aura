@@ -11,6 +11,7 @@ from flowdesk_server import config as config_module
 from flowdesk_server import server
 from flowdesk_server.broker import MemoryBroker, set_broker
 from flowdesk_server.devices import DeviceStore
+from flowdesk_server.this_computer import ITSELF
 
 
 TEST_KEY = "test-data-key-" * 3
@@ -102,18 +103,18 @@ def redis_url():
     if not binary:
         pytest.skip("redis-server is not installed")
     with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
+        s.bind((ITSELF, 0))
         port = s.getsockname()[1]
     proc = subprocess.Popen([binary, "--port", str(port), "--save", "", "--appendonly", "no"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     deadline = time.time() + 5
     while time.time() < deadline:
         try:
-            socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+            socket.create_connection((ITSELF, port), timeout=0.2).close()
             break
         except OSError:
             time.sleep(0.05)
-    yield f"redis://127.0.0.1:{port}/0"
+    yield f"redis://{ITSELF}:{port}/0"
     proc.terminate()
     proc.wait()
 
