@@ -67,7 +67,7 @@ public sealed class FileSessionRecorder(string directory, ILogger<FileSessionRec
             var safeId = new string(request.TaskId.Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_').Take(16).ToArray());
             var folder = Path.Combine(Directory, $"{now:yyyyMMdd-HHmmss}-{(safeId.Length > 0 ? safeId : "task")}");
             for (var n = 2; System.IO.Directory.Exists(folder); n++) folder = Path.Combine(Directory, $"{now:yyyyMMdd-HHmmss}-{safeId}-{n}");
-            System.IO.Directory.CreateDirectory(folder);
+            PrivateFiles.CreateFolder(folder);
 
             var task = new
             {

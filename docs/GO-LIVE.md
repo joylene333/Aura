@@ -72,6 +72,7 @@ So far its code is pasted in your own flow. With a components folder everyone fi
 
    A fork may have renamed Langflow's settings. Then look for `components_path` in its settings file, and use the name it reads.
 3. Restart the backend. The sidebar has a **flowdesk** category with **FlowDesk** in it.
+4. Optional: [one line in the frontend](ROBILITYFLOW-COMPONENTS.md#the-categorys-name-and-icon) gives the category FlowDesk's own icon.
 
 Details, and what to do if it does not show: [ROBILITYFLOW-COMPONENTS.md](ROBILITYFLOW-COMPONENTS.md).
 

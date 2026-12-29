@@ -92,7 +92,7 @@ public sealed class FileWebRunRecorder(string directory, ILogger<FileWebRunRecor
             var name = $"{now:yyyyMMdd-HHmmss}-web-{WebRunText.Name(kind)}-{WebRunText.ShortId(runId)}";
             var folder = Path.Combine(Directory, name);
             for (var n = 2; System.IO.Directory.Exists(folder); n++) folder = Path.Combine(Directory, $"{name}-{n}");
-            System.IO.Directory.CreateDirectory(folder);
+            PrivateFiles.CreateFolder(folder);
             File.WriteAllText(Path.Combine(folder, "request.json"), LogRedactor.RedactSecrets(JsonSerializer.Serialize(request, Json)));
             _logger.LogInformation("Recording this web {Kind} to {Folder}", WebRunText.Name(kind), folder);
             return new Recording(this, folder);

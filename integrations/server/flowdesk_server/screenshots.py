@@ -9,6 +9,7 @@ import hmac
 import time
 
 from .config import FlowDeskConfig
+from .limits import same
 
 
 def _signature(config: FlowDeskConfig, scope: str, expires: int) -> str:
@@ -54,4 +55,4 @@ def verify(config: FlowDeskConfig, blob_id: str, expires: str | None, signature:
         return False
     if exp < time.time() or not signature:
         return False
-    return hmac.compare_digest(_signature(config, blob_id, exp), signature)
+    return same(signature, _signature(config, blob_id, exp))

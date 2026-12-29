@@ -154,7 +154,7 @@ public sealed class ScreenTextReader(ITextEngine engine, ILogger? logger = null)
         var timer = Stopwatch.StartNew();
         try
         {
-            await File.WriteAllBytesAsync(file, ImageEncoder.ToPng(part, size), cancellationToken);
+            await PrivateFiles.WriteAsync(file, ImageEncoder.ToPng(part, size), cancellationToken);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(Timeout);
             IReadOnlyList<TextLine> lines;

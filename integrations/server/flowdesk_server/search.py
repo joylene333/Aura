@@ -50,6 +50,7 @@ from .broker import get_broker
 from .config import env, get_config
 from .desktop_task import model_problem
 from .gateway import WEB_SEARCH, GatewayRefused, hide_tokens_in_logs, model_for
+from .limits import read_body
 from .settings import current_llm_settings
 
 logger = logging.getLogger("flowdesk_server")
@@ -278,6 +279,7 @@ async def search_route(request: Request) -> Response:
             "code": -32600, "message": "Send this computer's A2A key from the FlowDesk admin page in the x-api-key header "
                                        "(or as a bearer token)."}}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
     request.scope["flowdesk.device_id"] = device.id
+    await read_body(request)  # refuses one that is too large; the dispatcher reuses it
     return await _get_dispatcher().handle_requests(request)
 
 

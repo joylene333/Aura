@@ -35,6 +35,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from .broker import get_broker
 from .config import env, get_config
+from .limits import SMALL_BODY, read_json
 
 logger = logging.getLogger("flowdesk_server.embed")
 
@@ -147,10 +148,7 @@ async def create_link(request: Request) -> Response:
 
     if (denied := _admin(request)) is not None:
         return denied
-    try:
-        body = await request.json()
-    except ValueError:
-        body = None
+    body = await read_json(request, SMALL_BODY)
     if not isinstance(body, dict):
         return JSONResponse({"error": "Send a JSON object with the user's id."}, 400)
     user = str(body.get("user") or "").strip()
@@ -168,10 +166,7 @@ async def create_link(request: Request) -> Response:
 
 async def open_session(request: Request) -> Response:
     """From the menu page: swaps a link's code, once, for a session."""
-    try:
-        body = await request.json()
-    except ValueError:
-        body = None
+    body = await read_json(request, SMALL_BODY)
     code = body.get("code") if isinstance(body, dict) else None
     payload = _read(CODE_KIND, code) if isinstance(code, str) else None
     if payload is None:

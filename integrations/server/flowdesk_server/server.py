@@ -46,7 +46,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-import hmac
 import json
 import logging
 import threading
@@ -73,6 +72,7 @@ from .database import Database, DatabaseError
 from .devices import Device, DeviceStore, pairing_key, validate_app_names
 from . import computer_settings
 from . import embed
+from .limits import MAX_COMPUTER_NAME, admin_token_problem, one_line, parse_json, read_json
 from .notes import AppNoteStore, validate_note
 from . import settings as llm_settings
 from .screenshots import preview_page_url, watch_page_url
@@ -167,7 +167,7 @@ async def device_socket(websocket: WebSocket) -> None:
 
     await websocket.accept()
     broker = get_broker()
-    machine = websocket.query_params.get("machine", "")
+    machine = one_line(websocket.query_params.get("machine", ""), 200)
 
     async def deliver(message: dict) -> None:
         if message.get("type") == p.SERVER_CLOSE:
@@ -182,9 +182,8 @@ async def device_socket(websocket: WebSocket) -> None:
     try:
         while True:
             text = await websocket.receive_text()
-            try:
-                message = json.loads(text)
-            except json.JSONDecodeError:
+            message = parse_json(text)
+            if not isinstance(message, dict):
                 continue
             await handle_device_message(device, machine, message)
     except WebSocketDisconnect:
@@ -231,7 +230,7 @@ async def handle_device_message(device: Device, machine: str, message: dict) -> 
 
     # A computer may only report on tasks that were sent to it.
     if not task_id or await broker.get_task_device(task_id) != device.id:
-        logger.warning("Ignoring %s for task %s from %s", kind, task_id, device.name)
+        logger.warning("Ignoring %s for task %r from %s", kind, task_id, device.name)
         return
 
     if kind == p.INPUT_REQUEST and not await broker.mark_once(f"request:{task_id}:{payload.get('requestId')}"):
@@ -310,8 +309,11 @@ def _admin(request: Request) -> Response | None:
     token = get_config().admin_token
     if not token:
         return JSONResponse({"error": "Set FLOWDESK_ADMIN_TOKEN to use the pairing API, or pair with the flowdesk-devices CLI."}, 404)
-    if not hmac.compare_digest(_bearer(request.headers) or "", token):
-        return JSONResponse({"error": "unauthorized"}, 401)
+    status = admin_token_problem(_bearer(request.headers) or "", token, request.client.host if request.client else "")
+    if status == 429:
+        return JSONResponse({"error": "Too many wrong admin tokens from this address. Wait a minute and try again."}, 429)
+    if status:
+        return JSONResponse({"error": "unauthorized"}, status)
     return None
 
 
@@ -361,13 +363,12 @@ async def pair_device(request: Request) -> Response:
     principal, denied = _principal(request)
     if denied is not None:
         return denied
-    try:
-        body = await request.json()
-    except json.JSONDecodeError:
-        body = {}
-    name = str(body.get("name") or "").strip()
+    body = await _json_object(request) or {}
+    name = one_line(str(body.get("name") or ""), MAX_COMPUTER_NAME + 1)
     if not name:
         return JSONResponse({"error": "name is required"}, 400)
+    if len(name) > MAX_COMPUTER_NAME:
+        return JSONResponse({"error": f"The name can have at most {MAX_COMPUTER_NAME} characters."}, 400)
     folder, error = computer_settings.validate_download_folder(body.get("downloadFolder"))
     if error:
         return JSONResponse({"error": error}, 400)
@@ -387,10 +388,7 @@ async def put_app_names(request: Request) -> Response:
         return denied
     if not principal.is_admin and not _owned(principal, request.path_params["device_id"]):
         return JSONResponse({"error": "not found"}, 404)
-    try:
-        body = await request.json()
-    except json.JSONDecodeError:
-        body = None
+    body = await read_json(request)
     names, error = validate_app_names((body or {}).get("names") if isinstance(body, dict) else None)
     if error:
         return JSONResponse({"error": error}, 400)
@@ -415,13 +413,6 @@ def _section_view(defaults: dict, device: Device | None = None) -> dict:
     }
 
 
-async def _json_body(request: Request):
-    try:
-        return await request.json()
-    except json.JSONDecodeError:
-        return None
-
-
 async def get_defaults(request: Request) -> Response:
     """The settings for all computers. A menu session may read them (its computers follow them) but not change them."""
     principal, denied = _principal(request)
@@ -433,7 +424,7 @@ async def get_defaults(request: Request) -> Response:
 async def put_defaults(request: Request) -> Response:
     if (denied := _admin(request)) is not None:
         return denied
-    body = await _json_body(request)
+    body = await read_json(request)
     values, error = computer_settings.validate((body or {}).get("settings") if isinstance(body, dict) else None, partial=False)
     if error:
         return JSONResponse({"error": error}, 400)
@@ -469,7 +460,7 @@ async def put_device_settings(request: Request) -> Response:
     device, denied = _device_for(request)
     if denied is not None:
         return denied
-    body = await _json_body(request)
+    body = await read_json(request)
     own, error = computer_settings.validate((body or {}).get("own") if isinstance(body, dict) else None, partial=True)
     if error:
         return JSONResponse({"error": error}, 400)
@@ -485,7 +476,7 @@ async def put_download_folder(request: Request) -> Response:
     device, denied = _device_for(request)
     if denied is not None:
         return denied
-    body = await _json_body(request)
+    body = await read_json(request)
     folder, error = computer_settings.validate_download_folder((body or {}).get("folder") if isinstance(body, dict) else None)
     if error:
         return JSONResponse({"error": error}, 400)
@@ -559,11 +550,8 @@ async def get_llm(request: Request) -> Response:
 async def put_llm(request: Request) -> Response:
     if (denied := _admin(request)) is not None:
         return denied
-    try:
-        body = await request.json()
-    except json.JSONDecodeError:
-        body = None
-    if not isinstance(body, dict):
+    body = await _json_object(request)
+    if body is None:
         return JSONResponse({"error": "Send a JSON object."}, 400)
     saved, error = llm_settings.validate(body, llm_settings.get_llm_settings())
     if saved is None:
@@ -595,11 +583,8 @@ async def get_vision(request: Request) -> Response:
 async def put_vision(request: Request) -> Response:
     if (denied := _admin(request)) is not None:
         return denied
-    try:
-        body = await request.json()
-    except json.JSONDecodeError:
-        body = None
-    if not isinstance(body, dict):
+    body = await _json_object(request)
+    if body is None:
         return JSONResponse({"error": "Send a JSON object."}, 400)
     saved, error = llm_settings.validate(body, llm_settings.get_vision_settings())
     if saved is None:
@@ -621,10 +606,7 @@ async def delete_vision(request: Request) -> Response:
 
 
 async def _json_object(request: Request) -> dict | None:
-    try:
-        body = await request.json()
-    except json.JSONDecodeError:
-        return None
+    body = await read_json(request)
     return body if isinstance(body, dict) else None
 
 

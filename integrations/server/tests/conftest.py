@@ -8,7 +8,7 @@ import time
 import pytest
 
 from flowdesk_server import config as config_module
-from flowdesk_server import server
+from flowdesk_server import limits, server
 from flowdesk_server.broker import MemoryBroker, set_broker
 from flowdesk_server.devices import DeviceStore
 from flowdesk_server.this_computer import ITSELF
@@ -69,6 +69,7 @@ def open_database(tmp_path, postgres):
 
 @pytest.fixture(autouse=True)
 def flowdesk_env(tmp_path, monkeypatch, open_database):
+    limits.reset()
     monkeypatch.setenv("FLOWDESK_SIGNING_KEY", "test-signing-key")
     monkeypatch.setenv("FLOWDESK_PUBLIC_URL", "http://lg.test")
     monkeypatch.setenv("FLOWDESK_LLM_API_KEY", "test-api-key")

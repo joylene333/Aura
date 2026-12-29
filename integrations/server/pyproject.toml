@@ -16,7 +16,7 @@ dependencies = [
     "a2a-sdk[http-server]>=1.4,<2",
     "sqlalchemy>=2.0.38,<3",
     "alembic>=1.13,<2",
-    "cryptography>=44",
+    "cryptography>=50",
 ]
 
 [project.optional-dependencies]

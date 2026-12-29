@@ -73,6 +73,25 @@ a category in the sidebar.
    variable it reads. Several folders are separated with commas.
 3. Restart RobilityFlow's backend. A **flowdesk** category with the component appears in the sidebar.
 
+### The category's name and icon
+
+Langflow gives every category it does not know the same box icon, and writes its name as **Flowdesk**. The component file
+cannot change that: the list of categories is in RobilityFlow's frontend. To give FlowDesk its own icon:
+
+1. Open `src/frontend/src/utils/styleUtils.ts` and find `SIDEBAR_CATEGORIES`. (Not there in your fork? Search the frontend's
+   `src` folder for `SIDEBAR_CATEGORIES`.)
+2. Add this line at the end of that list, before its closing `];`:
+
+   ```ts
+   { display_name: "FlowDesk", name: "flowdesk", icon: "monitor-check" },
+   ```
+
+   `name` is the folder's name, in small letters.
+3. Build or restart the frontend the way you do after any change in it, and reload the page.
+
+The category now has the component's own icon, a screen with a check mark. It moves up, next to the other categories Langflow
+knows. Flows are not affected. Leave this out and everything works the same, with the box icon.
+
 ### Way B: inside RobilityFlow's own components
 
 Copy the file into the package that holds Langflow's components in your fork. In Langflow 1.12 that is

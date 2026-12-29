@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from urllib.parse import urlsplit
 
+from .limits import MIN_ADMIN_TOKEN, MIN_SIGNING_KEY
 from .this_computer import ITSELF
 
 logger = logging.getLogger("flowdesk_server")
@@ -132,6 +133,11 @@ class FlowDeskConfig:
             logger.warning(
                 "FLOWDESK_SIGNING_KEY is not set: using a random key, so screenshot links only work in this process."
             )
+        elif len(signing) < MIN_SIGNING_KEY:
+            logger.warning("FLOWDESK_SIGNING_KEY is short: use a random one of at least %d characters.", MIN_SIGNING_KEY)
+        if 0 < len(env("ADMIN_TOKEN")) < MIN_ADMIN_TOKEN:
+            logger.warning("FLOWDESK_ADMIN_TOKEN is short: use a random one of at least %d characters, so that nobody can guess "
+                           "it.", MIN_ADMIN_TOKEN)
         model, endpoint = (env("LLM_MODEL") or "claude-opus-5-5").strip(), env("LLM_ENDPOINT")
         if "://" in model:
             logger.warning(

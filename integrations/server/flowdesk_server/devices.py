@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 from . import database
 from .database import Table
+from .limits import one_line
 
 TOKEN_PREFIX = "flowdesk_dt_"  # nosec B105: the public prefix of every pairing token, not a secret
 A2A_KEY_PREFIX = "flowdesk_a2a_"
@@ -140,7 +141,7 @@ class DeviceStore(Table):
     def pair(self, name: str, owner: str | None = None, download_folder: str = "", by: str = "") -> tuple[Device, str]:
         """Adds a device and returns it with its token. The token is shown once and never stored. `by`: who did it,
         for the audit log (here and below)."""
-        name = name.strip()
+        name = one_line(name)
         if not name:
             raise ValueError("A device name is required.")
         token = TOKEN_PREFIX + secrets.token_urlsafe(32).replace(".", "_")
