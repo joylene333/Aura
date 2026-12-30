@@ -69,10 +69,11 @@ public static class WebRunSummary
             _ => result.ModelCalls > 0 ? "done with the model" : "",
         };
         var parts = new List<string> { $"{result.Outcome} in {Time(duration)}" };
+        var failed = result.Files.Count(f => f.Status == FlowDesk.Contracts.WebRoutineFileStatus.Failed);
         if (how.Length > 0) parts.Add(how);
         parts.Add($"{result.ModelCalls} model call(s)");
         if (result.Files.Count > 0 || result.Folder is not null)
-            parts.Add($"{result.Files.Count} file(s)" + (result.Folder is { Length: > 0 } folder ? $" in {folder}" : ""));
+            parts.Add((failed > 0 ? $"{result.Files.Count - failed} of " : "") + $"{result.Files.Count} file(s)" + (result.Folder is { Length: > 0 } folder ? $" in {folder}" : ""));
         if (result.Links.Count > 0) parts.Add($"{result.Links.Count} link(s)");
         if (result.FailedStep is { } step) parts.Add($"failed at step {step}");
         return string.Join("; ", parts) + ". " + WebRunText.OneLine(result.Message, 600);

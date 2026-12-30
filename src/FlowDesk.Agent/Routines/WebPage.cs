@@ -44,6 +44,8 @@ internal sealed class WebPage : IAsyncDisposable
     private readonly List<IDownload> _downloads = [];
     private readonly List<IPage> _popups = [];
     private int _navigations;
+    private bool _helperFailed;
+    private static readonly TimeSpan DownloadLimit = TimeSpan.FromMinutes(2);
 
     public IPage Page { get; }
 
@@ -663,7 +665,11 @@ internal sealed class WebPage : IAsyncDisposable
         return start.StartsWith("<!doctype html", StringComparison.Ordinal) || start.StartsWith("<html", StringComparison.Ordinal);
     }
 
-    /// <summary>Through the page (its cookies and proxy); where the site does not allow that, through the browser itself.</summary>
+    /// <summary>
+    /// Through the page (its cookies and proxy); where the site does not allow that, such as for files on another address,
+    /// through Playwright's helper program. That one has its own list of trusted certificates and does not know the
+    /// computer's proxy, so where it cannot reach the file the browser itself downloads it, as for a person.
+    /// </summary>
     private async Task<Fetched> FetchAsync(string url, CancellationToken cancellationToken)
     {
         Fetched? got = null;
@@ -678,11 +684,13 @@ internal sealed class WebPage : IAsyncDisposable
         if (got is not null && got.Error is null) return got;
 
         cancellationToken.ThrowIfCancellationRequested();
+        // Where the browser had to do it once, the helper is not tried again: each try could take minutes.
+        if (_helperFailed) return await FetchByBrowserAsync(url, cancellationToken);
         try
         {
             var response = await Page.Context.APIRequest.GetAsync(url, new APIRequestContextOptions
             {
-                Timeout = (float)TimeSpan.FromMinutes(2).TotalMilliseconds, MaxRedirects = 5, FailOnStatusCode = false,
+                Timeout = (float)DownloadLimit.TotalMilliseconds, MaxRedirects = 5, FailOnStatusCode = false,
             });
             var headers = response.Headers;
             if (headers.TryGetValue("content-length", out var length) && long.TryParse(length, out var size) && size > _options.MaxFileBytes)
@@ -692,11 +700,82 @@ internal sealed class WebPage : IAsyncDisposable
             return new Fetched(response.Status, headers.GetValueOrDefault("content-type"), headers.GetValueOrDefault("content-disposition"), url,
                 Convert.ToBase64String(body), false, null);
         }
-        catch (PlaywrightException ex)
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
         {
-            return new Fetched(0, null, null, url, null, false, "it could not be downloaded: " + FirstLine(ex.Message));
+            _log.LogDebug(ex, "Fetching with the helper failed");
+            cancellationToken.ThrowIfCancellationRequested();
+            var last = await FetchByBrowserAsync(url, cancellationToken);
+            _helperFailed = last.Error is null;
+            return last;
         }
     }
+
+    /// <summary>
+    /// The browser's own download: the certificates the computer trusts (a company's own among them), its proxy and its
+    /// cookies. A certificate the browser does not trust is refused here too.
+    /// </summary>
+    private async Task<Fetched> FetchByBrowserAsync(string url, CancellationToken cancellationToken)
+    {
+        Fetched Failed(string why) => new(0, null, null, url, null, false, "it could not be downloaded: " + why);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https")) return Failed("it is not a web address");
+        ICDPSession? session = null;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(DownloadLimit);
+        try
+        {
+            session = await Page.Context.NewCDPSessionAsync(Page).WaitAsync(limit.Token);
+            async Task<JsonElement> Ask(string method, Dictionary<string, object>? about = null) =>
+                await session.SendAsync(method, about).WaitAsync(limit.Token) ?? throw new PlaywrightException($"{method} gave no answer");
+
+            var frame = (await Ask("Page.getFrameTree")).GetProperty("frameTree").GetProperty("frame").GetProperty("id").GetString()!;
+            var got = (await Ask("Network.loadNetworkResource", new()
+            {
+                ["frameId"] = frame, ["url"] = url,
+                ["options"] = new Dictionary<string, object> { ["disableCache"] = false, ["includeCredentials"] = true },
+            })).GetProperty("resource");
+            var status = got.TryGetProperty("httpStatusCode", out var code) ? (int)code.GetDouble() : 0;
+            if (!got.GetProperty("success").GetBoolean())
+                return status > 0 ? new Fetched(status, null, null, url, null, false, null)
+                    : Failed(got.TryGetProperty("netErrorName", out var why) ? BrowserSays(why.GetString() ?? "") : "the browser could not reach it");
+
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (got.TryGetProperty("headers", out var sent))
+                foreach (var header in sent.EnumerateObject()) headers[header.Name] = header.Value.ToString();
+            using var body = new MemoryStream();
+            if (got.TryGetProperty("stream", out var stream))
+            {
+                var handle = new Dictionary<string, object> { ["handle"] = stream.GetString()! };
+                for (var ended = false; !ended && body.Length <= _options.MaxFileBytes;)
+                {
+                    var part = await Ask("IO.read", new(handle) { ["size"] = 1024 * 1024 });
+                    var data = part.GetProperty("data").GetString() ?? "";
+                    var encoded = part.TryGetProperty("base64Encoded", out var is64) && is64.GetBoolean();
+                    body.Write(encoded ? Convert.FromBase64String(data) : Encoding.UTF8.GetBytes(data));
+                    ended = part.GetProperty("eof").GetBoolean();
+                }
+                await Ask("IO.close", handle);
+            }
+            if (body.Length > _options.MaxFileBytes) return new Fetched(status, null, null, url, null, true, null);
+            return new Fetched(status, headers.GetValueOrDefault("content-type"), headers.GetValueOrDefault("content-disposition"), url,
+                Convert.ToBase64String(body.GetBuffer(), 0, (int)body.Length), false, null);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Failed($"it took longer than {DownloadLimit.TotalMinutes:0} minutes");
+        }
+        catch (Exception ex) when (ex is PlaywrightException or KeyNotFoundException or InvalidOperationException)
+        {
+            return Failed(FirstLine(ex.Message));
+        }
+        finally
+        {
+            if (session is not null)
+                try { await session.DetachAsync(); } catch (PlaywrightException) { /* the tab is closed already */ }
+        }
+    }
+
+    private static string BrowserSays(string error) => error.Contains("CERT", StringComparison.Ordinal)
+        ? $"the browser does not trust the site's certificate either ({error})" : $"the browser could not reach it ({error})";
 
     /// <summary>Saves a file the site started downloading (after a click).</summary>
     public async Task<WebRoutineFile> SaveAsync(IDownload download, string folder, Dictionary<string, string> namesThisRun)

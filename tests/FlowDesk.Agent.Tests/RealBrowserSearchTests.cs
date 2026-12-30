@@ -155,9 +155,9 @@ public sealed class RealBrowserSearchTests : IAsyncLifetime
 
     public async Task DisposeAsync() => await _site.DisposeAsync();
 
-    internal static PlaywrightBrowser Browser(string profile) => new(new PlaywrightBrowserOptions
+    internal static PlaywrightBrowser Browser(string profile, params string[] arguments) => new(new PlaywrightBrowserOptions
     {
-        ProfileDirectory = profile,
+        ProfileDirectory = profile, MoreArguments = arguments,
         ExecutablePath = Environment.GetEnvironmentVariable("FLOWDESK_BROWSER_PATH") is { Length: > 0 } path ? path : null,
     });
 

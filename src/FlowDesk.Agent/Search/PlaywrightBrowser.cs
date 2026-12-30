@@ -31,6 +31,9 @@ public sealed class PlaywrightBrowserOptions
     /// <summary>The browser is closed after this long without a search, to free its memory.</summary>
     public TimeSpan CloseWhenIdle { get; init; } = TimeSpan.FromMinutes(30);
 
+    /// <summary>More start arguments (tests).</summary>
+    internal IReadOnlyList<string> MoreArguments { get; init; } = [];
+
     private static string[] DefaultOtherBrowsers()
     {
         if (OperatingSystem.IsWindows())
@@ -227,7 +230,7 @@ public sealed class PlaywrightBrowser(PlaywrightBrowserOptions? options = null, 
             ViewportSize = new ViewportSize { Width = 1366, Height = 900 },
             // Web routines save files that a button starts downloading; web search never clicks.
             AcceptDownloads = true,
-            Args = ["--disable-blink-features=AutomationControlled", "--no-first-run", "--no-default-browser-check"],
+            Args = ["--disable-blink-features=AutomationControlled", "--no-first-run", "--no-default-browser-check", .. _options.MoreArguments],
         };
         if (_options.ExecutablePath is not null)
             return await _playwright!.Chromium.LaunchPersistentContextAsync(_options.ProfileDirectory, launch);
