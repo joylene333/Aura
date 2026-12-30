@@ -401,7 +401,7 @@ use FlowDesk's internal address. If the calls must go through IIS, raise the tim
 
 ## Step 7: Use FlowDesk in your flows
 
-The simplest way is FlowDesk's own component, **FlowDesk**: it offers every FlowDesk agent, shows each step as it happens,
+The simplest way is FlowDesk's own component, **FlowDesk Agent**: it offers every FlowDesk agent, shows each step as it happens,
 stops the work when the flow is stopped, and gives tables of files and links. See [ROBILITYFLOW-COMPONENTS.md](ROBILITYFLOW-COMPONENTS.md).
 
 Without it, FlowDesk is three A2A agents. Add an **A2A Agent** component for each one the flow needs, in **Tool

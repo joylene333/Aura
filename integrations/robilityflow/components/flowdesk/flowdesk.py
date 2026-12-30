@@ -608,13 +608,13 @@ def tool_arguments(agent: dict):
 
 
 class FlowDeskComponent(Component):
-    display_name = "FlowDesk"
+    display_name = "FlowDesk Agent"
     description = (
         "Works on a paired Windows, Mac or Linux computer with FlowDesk: tasks in its applications, web searches, web "
         "work, and whatever agents your FlowDesk server has. As an Agent's tools, each FlowDesk agent is a tool."
     )
     documentation = ""
-    icon = "monitor-check"
+    icon = "bot"
     name = "FlowDesk"
 
     inputs = [

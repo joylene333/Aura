@@ -1,6 +1,6 @@
 # The FlowDesk component for RobilityFlow and Langflow
 
-**In short:** one component, **FlowDesk**, puts every FlowDesk agent in a flow: desktop tasks, web searches, web routines,
+**In short:** one component, **FlowDesk Agent**, puts every FlowDesk agent in a flow: desktop tasks, web searches, web routines,
 and any agent your FlowDesk server gains later. It reads the list of agents from the FlowDesk server, so it needs no
 update when FlowDesk gains an agent.
 
@@ -87,7 +87,8 @@ cannot change that: the list of categories is in RobilityFlow's frontend. To giv
    `name` is the folder's name, in small letters.
 3. Build or restart the frontend the way you do after any change in it, and reload the page.
 
-The category now has the component's own icon, a screen with a check mark. It moves up, next to the other categories Langflow
+The category now has a screen with a check mark as its icon. For another one, change `monitor-check` to any Lucide icon's name,
+such as `bot`, the component's own. The category moves up, next to the other categories Langflow
 knows. Flows are not affected. Leave this out and everything works the same, with the box icon.
 
 ### Way B: inside RobilityFlow's own components
@@ -119,7 +120,7 @@ finds nothing), replace `lfx.` with your package's name in the imports at the to
 
 ## Step 3: Use them in a flow
 
-Drag the FlowDesk component onto the canvas, or import one of the sample flows in
+Drag **FlowDesk Agent** onto the canvas, or import one of the sample flows in
 [integrations/robilityflow/flows](../integrations/robilityflow/flows). On RobilityFlow's home page, use the upload icon
 beside **Projects**:
 
