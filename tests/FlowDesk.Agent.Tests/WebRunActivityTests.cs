@@ -322,6 +322,12 @@ public class WebRunActivityTests : IDisposable
         };
         Assert.Equal("Succeeded in 1m 35s; the learned steps ran without the model; 0 model call(s); 2 file(s) in /downloads/R. Saved 2 files.",
             WebRunSummary.Routine(Result(used: "R"), TimeSpan.FromSeconds(95)));
+        var one = Result(used: "R");
+        Assert.Contains("; 1 of 3 file(s) in /downloads/R.", WebRunSummary.Routine(new WebRoutineResult
+        {
+            RunId = "r", Outcome = WebRoutineOutcome.Failed, Message = "Two were not saved.", Folder = one.Folder,
+            Files = [one.Files[0], .. new[] { "c", "d" }.Select(n => new WebRoutineFile { Name = n, Url = "https://example.com/" + n, Status = WebRoutineFileStatus.Failed })],
+        }, TimeSpan.FromSeconds(8)));
         Assert.Contains("done with the model; the steps are kept", WebRunSummary.Routine(Result(calls: 5, learned: true), TimeSpan.FromSeconds(8)));
         Assert.Contains("repaired without the model", WebRunSummary.Routine(Result(used: "R", replaces: true, learned: true), TimeSpan.FromSeconds(8)));
         Assert.Contains("did not work, so it was done again with the model", WebRunSummary.Routine(Result(used: "R", replaces: true, calls: 3, learned: true), TimeSpan.FromSeconds(8)));
