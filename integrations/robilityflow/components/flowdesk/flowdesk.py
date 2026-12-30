@@ -1,14 +1,15 @@
 """FlowDesk: one component for every agent of a FlowDesk server. It reads the list of agents, their settings and their
 time limits from the server (GET /flowdesk/agents), so an agent FlowDesk gains later needs no change here.
 
-- As a step in a flow: choose the Agent, and connect the Request and the Result.
+- As a step in a flow: choose the Agent, and connect the Instructions and the Result.
 - FlowDesk works on the model the connected Agent uses, or one picked here, through this application's model gateway
   (docs/ROBILITYFLOW-GATEWAY.md). Until that is set up, FlowDesk uses the model of its own server, as before.
 - As a tool of an Agent (Tool Mode): each FlowDesk agent is a tool of its own. One that FlowDesk gains later arrives
   switched off, so that an Agent never gains an ability nobody chose.
 
-While a run works, its steps show live in the Playground, with the screen if the flow's owner turns that on. They go
-away at the end, or stay in the chat with Keep Steps in Chat.
+While a run works, its steps and the computer's screen show live in the Playground, and stay there until the chat is
+opened again. Show Progress turns this off. The FlowDesk server's address is FLOWDESK_SERVER_URL in this server's
+environment, or a global variable with that name.
 
 The last list is kept in the flow, so a flow opens and runs while the list cannot be read. The computer's A2A key
 chooses the computer; stopping the flow stops the work there.
@@ -55,6 +56,7 @@ from lfx.schema.properties import Properties, Source, Usage
 A2A_PATHS = {"desktop": "/flowdesk/a2a", "search": "/flowdesk/a2a/search", "routines": "/flowdesk/a2a/routines"}
 FINAL_STATES = {"completed", "canceled", "failed", "rejected", "input-required", "auth-required"}
 CONNECT_SECONDS = 15.0
+SERVER_SETTING = "FLOWDESK_SERVER_URL"
 
 
 class FlowDeskError(ValueError):
@@ -66,16 +68,16 @@ def flowdesk_address(server: str, agent: str) -> str:
     card address (…/flowdesk/a2a/…) works too."""
     server = (server or "").strip()
     if not server:
-        raise FlowDeskError("Set FlowDesk Server to the FlowDesk server's address, for example http://flowdesk.example.org:2033.")
+        raise FlowDeskError(f"Set {SERVER_SETTING} to the FlowDesk server's address, for example http://flowdesk.example.org:2033.")
     try:
         url = httpx.URL(server)
     except (httpx.InvalidURL, TypeError, ValueError):
         url = None
     if url is None or url.scheme not in ("http", "https") or not url.host:
-        raise FlowDeskError("FlowDesk Server must be a web address starting with http:// or https://, for example "
+        raise FlowDeskError(f"{SERVER_SETTING} must be a web address starting with http:// or https://, for example "
                             "http://flowdesk.example.org:2033.")
     if url.userinfo:
-        raise FlowDeskError("Put the computer's A2A key in the A2A Key box, not in the FlowDesk Server address.")
+        raise FlowDeskError(f"Put the computer's A2A key in Computer Key, not in {SERVER_SETTING}.")
     path = url.path
     cut = path.find("/flowdesk/")
     base = path[:cut] if cut >= 0 else path.removesuffix("/flowdesk").rstrip("/")
@@ -116,7 +118,7 @@ def _refused(response: httpx.Response, url: str) -> FlowDeskError:
         return FlowDeskError("The FlowDesk server did not accept the A2A key. Copy the computer's A2A key from the "
                              "FlowDesk admin page into the A2A Key box (each computer has its own).")
     if response.status_code == 404:
-        return FlowDeskError(f"There is no FlowDesk agent at {url}. Check FlowDesk Server: it is the FlowDesk server's "
+        return FlowDeskError(f"There is no FlowDesk agent at {url}. Check {SERVER_SETTING}: it is the FlowDesk server's "
                              "address, for example http://flowdesk.example.org:2033.")
     return FlowDeskError(f"The FlowDesk server answered HTTP {response.status_code}.")
 
@@ -124,7 +126,7 @@ def _refused(response: httpx.Response, url: str) -> FlowDeskError:
 def _unreachable(url: str, error: Exception) -> FlowDeskError:
     if isinstance(error, httpx.TimeoutException):
         return FlowDeskError(f"The FlowDesk server at {url} did not answer in time.")
-    return FlowDeskError(f"The FlowDesk server at {url} cannot be reached. Check FlowDesk Server, and that the server "
+    return FlowDeskError(f"The FlowDesk server at {url} cannot be reached. Check {SERVER_SETTING}, and that the server "
                          "is running.")
 
 
@@ -273,7 +275,7 @@ def read_settings(raw) -> list[dict]:
 def read_agents(payload) -> list[dict]:
     """The agents of a list, checked: what is not a FlowDesk agent on the same server is left out."""
     if not isinstance(payload, dict) or not isinstance(payload.get("agents"), list):
-        raise FlowDeskError("The answer is not a FlowDesk server's list of agents. Check FlowDesk Server.")
+        raise FlowDeskError(f"The answer is not a FlowDesk server's list of agents. Check {SERVER_SETTING}.")
     if payload.get("version") != LIST_VERSION:
         raise FlowDeskError("The FlowDesk server is newer than this component. Update the FlowDesk component.")
     agents, ids, names = [], set(), set()
@@ -312,7 +314,7 @@ async def fetch_agents(server: str, key: str) -> list[dict]:
     except httpx.HTTPError as error:
         raise _unreachable(url, error) from error
     if response.status_code == 404:
-        raise FlowDeskError(f"There is no list of agents at {url}. Check FlowDesk Server, and update the FlowDesk server "
+        raise FlowDeskError(f"There is no list of agents at {url}. Check {SERVER_SETTING}, and update the FlowDesk server "
                             "if it is an older one.")
     if response.status_code != 200:
         raise _refused(response, url)
@@ -402,17 +404,14 @@ def plain(words: str, most: int = 240) -> str:
 
 
 class ChatProgress:
-    """One message in the Playground with a run's latest steps, updated as they come. At the end it is taken away,
-    or stays with Keep Steps in Chat. It is only shown, never saved: the chat's history, and so an Agent's memory, does
-    not get it."""
+    """One message in the Playground with a run's latest steps and the computer's screen, updated as they come. It stays at
+    the end, but it is only shown, never saved: the chat's history, and so an Agent's memory, does not get it."""
 
     def __init__(self, component: Component, about: str):
         graph, self._events = getattr(component, "graph", None), {}
         self._message = self._timer = None
         self._next, self._shown, self._about = 0.0, False, about
         self._steps, self._count, self._step, self._screen = [], 0, 0, ""
-        self._screens = getattr(component, "show_screens", False) is True
-        self._keep = getattr(component, "keep_progress", False) is True
         if getattr(component, "show_progress", True) is not True:
             return
         events = getattr(getattr(component, "_event_manager", None), "events", None)
@@ -437,7 +436,7 @@ class ChatProgress:
         self._changed()
 
     def screen(self, words: str) -> None:
-        found = SCREEN.fullmatch(words.strip()) if self._screens else None
+        found = SCREEN.fullmatch(words.strip())
         if found:
             self._screen = found[1]
             self._changed()
@@ -466,9 +465,9 @@ class ChatProgress:
     def close(self) -> None:
         if self._timer is not None:
             self._timer.cancel()
-        if self._message is not None and self._keep and self._count:
+        if self._message is not None and self._count:
             self._show(over=True)
-        elif self._shown:
+        elif self._shown:  # nothing was done, so there is nothing to read
             with suppress(Exception):
                 self._events["on_remove_message"](data=self._ids)
         self._message = None
@@ -638,8 +637,9 @@ class FlowDeskComponent(Component):
         ),
         MultilineInput(
             name="request",
-            display_name="Request",
-            info="What to do, in plain words. To answer a question FlowDesk asked, send the answer.",
+            display_name="Instructions",
+            info="What FlowDesk should do, in plain words. To answer a question FlowDesk asked, send the answer. In Tool Mode "
+               + "the Agent fills this in.",
             tool_mode=True,
             required=True,
         ),
@@ -667,37 +667,13 @@ class FlowDeskComponent(Component):
             value=0,
             advanced=True,
         ),
-        MessageTextInput(
-            name="server_url",
-            display_name="FlowDesk Server",
-            info="The FlowDesk server's address, for example http://flowdesk.example.org:2033. Empty: FLOWDESK_SERVER_URL from this "
-               + "server's environment.",
-            value="",
-            advanced=True,
-            real_time_refresh=True,
-        ),
         BoolInput(
             name="show_progress",
-            display_name="Show Progress in Chat",
-            info="While FlowDesk works, the Playground shows its latest steps. They go away when the run ends, unless Keep "
-               + "Steps in Chat is on.",
+            display_name="Show Progress",
+            info="While FlowDesk works, the Playground shows its latest steps and, for a desktop task, the computer's screen. They "
+               + "stay when the run ends, until the chat is opened again, and are not saved with it. Everyone who follows the chat "
+               + "sees that screen.",
             value=True,
-            advanced=True,
-        ),
-        BoolInput(
-            name="keep_progress",
-            display_name="Keep Steps in Chat",
-            info="The latest steps stay in the Playground when the run ends. They are not saved with the chat, so an Agent "
-               + "never reads them, and they are gone when the chat is opened again.",
-            value=False,
-            advanced=True,
-        ),
-        BoolInput(
-            name="show_screens",
-            display_name="Show Screenshots in Chat",
-            info="Also shows the computer's latest screen while a desktop task runs. Everyone who follows the chat sees "
-               + "what is on that screen.",
-            value=False,
             advanced=True,
         ),
         # The last list of agents read from the server, kept in the flow. It holds no key.
@@ -751,28 +727,33 @@ class FlowDeskComponent(Component):
 
     # ---- the list ----
 
-    def _server(self) -> str:
-        return (getattr(self, "server_url", None) or "").strip() or os.getenv("FLOWDESK_SERVER_URL", "").strip()
+    async def _server(self) -> str:
+        """The FlowDesk server's address: from this server's environment, or else from a global variable."""
+        address = os.getenv(SERVER_SETTING, "").strip()
+        if not address:
+            with suppress(Exception):  # there is none
+                address = str(await self.get_variables(SERVER_SETTING, "server_url") or "").strip()
+        return address
 
     async def _agents(self) -> list[dict]:
         """The agents of the list kept in the flow, or (when there is none yet) of the server."""
         if not getattr(self, "_flowdesk_agents", None):
             self._flowdesk_agents = (saved_agents(getattr(self, "agent_list", ""))
-                                     or await fetch_agents(self._server(), self.a2a_key))
+                                     or await fetch_agents(await self._server(), self.a2a_key))
         return self._flowdesk_agents
 
     async def update_build_config(self, build_config: dict, field_value, field_name: str | None = None) -> dict:
-        """Reads the list when the key, the server or the agent changes (or Refresh is pressed), and shows the chosen
+        """Reads the list when the key or the agent changes (or Refresh is pressed), and shows the chosen
         agent's settings. A list that cannot be read is said on the component; the last one stays."""
         tool_mode = bool(field_value) if field_name == "tool_mode" else "tools_metadata" in build_config
         before = saved_agents(build_config["agent_list"].get("value"))
         agents, problem = before, ""
-        if field_name in ("a2a_key", "server_url", "agent") or not before:
+        if field_name in ("a2a_key", "agent") or not before:
             if not (self.a2a_key or "").strip():
                 problem = NO_KEY
             else:
                 try:
-                    agents = await fetch_agents(self._server(), self.a2a_key)
+                    agents = await fetch_agents(await self._server(), self.a2a_key)
                 except FlowDeskError as error:
                     problem = str(error)
         self._flowdesk_agents = agents
@@ -1003,8 +984,8 @@ class FlowDeskComponent(Component):
         """Sends the request to the agent and follows it to its end: {"status", "text", "files", "links", "steps"}."""
         request = (request or "").strip()
         if not request:
-            raise FlowDeskError("Say what FlowDesk should do in Request.")
-        url = flowdesk_address(self._server(), "desktop").removesuffix(A2A_PATHS["desktop"]) + agent["path"]
+            raise FlowDeskError("Say what FlowDesk should do in Instructions.")
+        url = flowdesk_address(await self._server(), "desktop").removesuffix(A2A_PATHS["desktop"]) + agent["path"]
         minutes = int(self.time_limit or 0) if int(self.time_limit or 0) > 0 else agent["minutes"]
         data = setting_values(agent, given)
         access = await self._model_access(minutes)

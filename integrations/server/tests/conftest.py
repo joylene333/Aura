@@ -72,6 +72,7 @@ def flowdesk_env(tmp_path, monkeypatch, open_database):
     limits.reset()
     monkeypatch.setenv("FLOWDESK_SIGNING_KEY", "test-signing-key")
     monkeypatch.setenv("FLOWDESK_PUBLIC_URL", "http://lg.test")
+    monkeypatch.setenv("FLOWDESK_SERVER_URL", "")  # for the RobilityFlow component; a test sets the address of its server
     monkeypatch.setenv("FLOWDESK_LLM_API_KEY", "test-api-key")
     monkeypatch.setenv("FLOWDESK_ADMIN_TOKEN", "admin-secret")
     monkeypatch.delenv("REDIS_URI", raising=False)
