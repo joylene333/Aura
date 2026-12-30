@@ -159,6 +159,7 @@ questions; copy them into your own agents.
 | "There is no list of agents at …" | The FlowDesk server is older than the FlowDesk component: update it and restart it |
 | The FlowDesk server "no longer lists" an agent | Open **Agent**, press **Refresh list**, and choose an agent |
 | "FLOWDESK_SERVER_URL variable not found." (or the key's) | Add the global variable (Step 2), or choose another one in the component |
+| "No actions available" after **Update** | The component is an older one. Copy the newest `flowdesk.py`, restart the backend and press **Update** once more: the actions come back. If not, set **Computer Key** again |
 | The component is not in the sidebar | Check `LANGFLOW_COMPONENTS_PATH` points at the folder that **holds** the `flowdesk` folder, and restart the backend. Its log names any file it could not load |
 | "No module named lfx" when the component loads | Your fork renamed `lfx`: see "If your fork has no `lfx` package" above |
 
