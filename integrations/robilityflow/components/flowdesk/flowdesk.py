@@ -779,6 +779,25 @@ class FlowDeskComponent(Component):
         self._show(build_config, before, agents, problem, tool_mode)
         return self._show_models(build_config, field_value, field_name)
 
+    async def update_frontend_node(self, new_frontend_node: dict, current_frontend_node: dict) -> dict:
+        """When Update is pressed in a flow, Langflow makes the component anew and keeps the values of the fields it knows.
+        The list of agents, their settings and what was chosen for the actions are not in the code: they are kept here."""
+        node = await super().update_frontend_node(new_frontend_node, current_frontend_node)
+        fields, before = node.get("template") or {}, (current_frontend_node or {}).get("template") or {}
+        agents = saved_agents((before.get("agent_list") or {}).get("value"))
+        if agents:
+            self._flowdesk_agents = agents
+            for name, field in before.items():
+                if "__" in name and AGENT_ID.fullmatch(name.split("__")[0]):
+                    fields.setdefault(name, field)
+            self._show(fields, agents, agents, "", bool(node.get("tool_mode")))
+        actions = (before.get("tools_metadata") or {}).get("value")
+        if actions and isinstance(actions, list):
+            self.tools_metadata = actions
+        if (before.get("model_source") or {}).get("value") == PICK_MODEL and before.get("model"):
+            fields["model"].update({k: before["model"][k] for k in ("options", "show", "required") if k in before["model"]})
+        return node
+
     def _show_models(self, build_config: dict, field_value, field_name: str | None) -> dict:
         """The list of models, when one is picked here."""
         pick = build_config["model_source"].get("value") == PICK_MODEL

@@ -69,6 +69,21 @@ async def refresh(template: dict, server: str, key: str, field: str = "agent", v
     return template
 
 
+async def pressed_update(template: dict, tool_mode: bool) -> dict:
+    """What Langflow does when Update is pressed: a new component from the code, which gets no values, and then the fields'
+    old values where the new one has the same field."""
+    from lfx.custom.custom_component.component import Component
+    from lfx.custom.utils import build_custom_component_template
+
+    current = json.loads(json.dumps({"template": {**template, "code": {"value": CODE + "\n"}}, "display_name": "FlowDesk",
+                                     "tool_mode": tool_mode}))
+    node, c = build_custom_component_template(Component(_code=CODE))
+    node = await c.update_frontend_node(node, current)
+    assert node["tool_mode"] is tool_mode
+    await c.run_and_validate_update_outputs(frontend_node=node, field_name="tool_mode", field_value=tool_mode)
+    return json.loads(json.dumps(node["template"], default=str))
+
+
 def of(template: dict, **extra):
     """The component as a run gets it: the values of its fields (hidden ones are left out, but the list is not)."""
     return component(**{**{k: v.get("value") for k, v in template.items()
@@ -162,6 +177,43 @@ async def test_the_servers_address_comes_from_the_environment_when_empty(store, 
     assert len(template["agent"]["options"]) == 3
     result = await asyncio.wait_for(of(template, request="Enter a customer").flowdesk_result(), 30)
     assert result.text.startswith("FlowDesk finished the task")
+
+
+async def test_the_actions_and_what_was_chosen_for_them_stay_when_the_component_is_updated(store, broker, server):
+    key, _ = await paired(store, broker)
+    template = await refresh(new_template(), server, "FLOWDESK_A2A_KEY", "a2a_key", tool_mode=True)
+    assert template["tools_metadata"]["value"] == []  # not a key: there is no list yet, and an update does not make one up
+    assert (await pressed_update(template, tool_mode=True))["tools_metadata"]["value"] == []
+
+    template = await refresh(new_template(), server, key, "a2a_key", tool_mode=True)
+    tools = template["tools_metadata"]["value"]
+    tools[1]["status"], tools[2]["name"], tools[2]["description"] = False, "monthly_files", "Only for the monthly files."
+    after = await pressed_update(template, tool_mode=True)
+    assert [(x["name"], x["status"]) for x in after["tools_metadata"]["value"]] == [
+        ("flowdesk_desktop_task", True), ("flowdesk_web_search", False), ("monthly_files", True)]
+    assert after["tools_metadata"]["value"][2]["description"] == "Only for the monthly files."
+    assert after["agent"]["show"] is False and after["a2a_key"]["value"] == key
+
+    # A flow whose actions an earlier update had emptied gets them back with the next one.
+    template["tools_metadata"]["value"] = []
+    after = await pressed_update(template, tool_mode=True)
+    assert [x["status"] for x in after["tools_metadata"]["value"]] == [True] * 3
+
+
+async def test_the_agents_settings_and_the_picked_model_stay_when_the_component_is_updated(store, broker, server):
+    key, _ = await paired(store, broker)
+    template = await refresh(new_template(), server, key, "a2a_key", key)
+    template = await refresh(template, server, key, "agent", "Web Routine")
+    template["web_routine__folder"]["value"] = "Reports"
+    picked = [{"name": "test-model", "provider": "Test Provider"}]
+    template["model_source"]["value"] = module().PICK_MODEL
+    template["model"].update(show=True, required=True, value=picked, options=picked)
+    after = await pressed_update(template, tool_mode=False)
+    assert after["agent"]["value"] == "Web Routine" and after["agent"]["show"]
+    assert after["agent"]["options"] == ["Desktop Task", "Web Search", "Web Routine"]
+    assert [k for k, v in after.items() if "__" in k and v["show"]] == ["web_routine__folder"]
+    assert after["web_routine__folder"]["value"] == "Reports" and "tools_metadata" not in after
+    assert (after["model"]["show"], after["model"]["value"], after["model"]["options"]) == (True, picked, picked)
 
 
 async def test_an_agent_that_was_reworded_is_still_the_chosen_one(store, broker, server, monkeypatch):
