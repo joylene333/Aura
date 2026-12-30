@@ -483,15 +483,34 @@ async def test_a_picked_model_uses_the_agents_address_only_when_there_is_no_othe
     assert provider.keys == ["Bearer " + (of_settings if known else of_agent)]
 
 
-@pytest.mark.parametrize("where", ["provider settings", "server settings"])
+def saves(monkeypatch, gateway, listed: dict, shared: dict | None = None) -> None:
+    """The user's global variables, and those someone shares with them: Langflow finds these by name, but does not list them."""
+    async def list_variables(user_id, session):
+        assert str(user_id) == USER
+        return [*listed]
+
+    async def get_variable(user_id, name, field, session):
+        if name not in (every := {**listed, **(shared or {})}):
+            raise ValueError(f"{name} variable not found.")
+        return SecretStr(every[name])
+
+    monkeypatch.setattr(gateway, "get_variable_service", lambda: SimpleNamespace(list_variables=list_variables, get_variable=get_variable))
+
+
+@pytest.mark.parametrize("where", ["provider settings", "saved variables", "shared variables"])
 async def test_a_picked_model_works_without_an_agent_by_the_providers_own_address(store, broker, server, gateway, provider, monkeypatch, where):
+    """Also when Langflow does not know the provider's settings: they are variables with the provider's name in theirs."""
     own = "from-settings"
     monkeypatch.setattr(gateway, "get_llm", lambda model, user_id, max_tokens=None, temperature=None: ChatOpenAI(
-        model=model[0]["name"], api_key=own, max_tokens=max_tokens))
+        model=model[0]["name"], api_key=own if where == "provider settings" else gateway.NO_KEY, max_tokens=max_tokens))
     if where == "provider settings":
         monkeypatch.setattr(unified_models, "get_all_variables_for_provider", lambda user_id, name: {"TEST_KEY": own, "TEST_PLACE": provider.url})
+    elif where == "saved variables":
+        wrong = "http://other.example.org/v1"
+        saves(monkeypatch, gateway, {"OTHER_API_BASE": wrong, "LATEST_PROVIDERS_URL": wrong, "TEST_PROVIDER_EMBEDDINGS_URL": wrong,
+                                     "Test Provider server": provider.url, "TEST_PROVIDER_API_KEY": own})
     else:
-        monkeypatch.setenv("TEST_PROVIDER_BASE_URL", provider.url)
+        saves(monkeypatch, gateway, {}, {"TEST_PROVIDER_API_BASE": provider.url, "TEST_PROVIDER_API_KEY": own})
     c, _, template = await component(store, broker, server)
     template["model_source"]["value"] = "Choose a model"
     template["model"].update(show=True, value=[{**MODEL, "name": "other-model"}])
@@ -525,13 +544,17 @@ async def test_a_picked_model_works_without_an_agent_the_way_an_agent_opens_it(s
     assert len(provider.calls) == 1
 
 
-async def test_the_key_set_beside_a_providers_address_is_used_when_langflow_has_none(gateway, provider, monkeypatch):
-    own = "from-server-settings"
-    monkeypatch.setattr(gateway, "get_llm", lambda model, **asked: ChatOpenAI(model="test-model", api_key=gateway.NO_KEY))
-    monkeypatch.setenv("TEST_PROVIDER_API_BASE", provider.url)
-    monkeypatch.setenv("TEST_PROVIDER_API_KEY", own)
-    await ask(gateway, await opened(gateway, agent_llm=None))
-    assert provider.keys == ["Bearer " + own]
+async def test_the_message_names_the_saved_variables_that_hold_an_address(gateway, monkeypatch):
+    place, secret = "http://model.example.org/v1", "from-settings"
+    monkeypatch.setattr(gateway, "get_llm", lambda model, **asked: ChatOpenAI(model="test-model", api_key="k"))
+    monkeypatch.setenv("TEST_PROVIDER_BASE_URL", place)  # a provider's details have no place in the environment
+    for listed, words in (({"TEAM_MODEL": place, "SOME_KEY": secret}, "Of this user's 2 global variables, these hold a web address: TEAM_MODEL[.]"),
+                          ({"SOME_KEY": secret}, "Of this user's 1 global variables, none holds a web address"),
+                          ({}, "This user has no saved global variables")):
+        saves(monkeypatch, gateway, listed)
+        with pytest.raises(gateway.GatewayError, match="no server address was found for Test Provider.*It has no settings here. " + words) as told:
+            await opened(gateway, agent_llm=None)
+        assert place not in str(told.value) and secret not in str(told.value)
 
 
 async def test_a_provider_without_an_address_is_told_by_the_names_of_its_settings(gateway, monkeypatch):
