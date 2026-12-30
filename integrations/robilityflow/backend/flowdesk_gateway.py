@@ -63,6 +63,7 @@ _KEY_PART = re.compile(r"\S*(?:\*{2,}|\.{3})\S*|[A-Za-z0-9_-]{20,}")
 _CONNECTION = re.compile(r"key|url|base|endpoint|host|header|query|organi[sz]ation|project|region|version|auth|deployment|"
                          r"model_kwargs|extra_body", re.IGNORECASE)
 """The settings of a chat model that say where its calls go, and as whom."""
+_WORDS = re.compile(r"[^\W_]+")
 _WEB_ADDRESS = re.compile(r"https?://[^\s/?#@]+(?:/[^\s?#@]*)?")
 _NOT_SETTINGS = {"name", "metadata", "tags", "profile", "callbacks", "cache", "verbose", "custom_get_token_ids"}
 _AGENTS = {"desktopTask": "desktop task", "webSearch": "web search", "webRoutine": "web routine"}
@@ -313,13 +314,13 @@ async def _open_model(user_id, selection: dict, max_tokens=None, temperature=Non
         if agent and (lost or not agent["spare"]):
             llm, lost = await asyncio.to_thread(_as_the_agent, llm, agent, asked), False
         if lost:
-            settings = await asyncio.to_thread(_provider_settings, user_id, provider)
+            settings = await _provider_settings(user_id, provider)
             address = next((value for value in settings.values() if _WEB_ADDRESS.fullmatch(value)), None)
             if address:
                 known = {"class": _class_of(llm), "settings": {**_settings(llm), "base_url": address}, "spare": False}
-                key = next((value for name, value in settings.items() if name.endswith("_API_KEY")), None)
-                if key and known["settings"].get("api_key") == NO_KEY:
-                    known["settings"]["api_key"] = key
+                key = next((value for name, value in settings.items() if name.upper().endswith("KEY")), None)
+                if key and not options.get("api_key"):
+                    known["settings"]["api_key"] = key  # the one saved with that address
                 llm, lost = await asyncio.to_thread(_as_the_agent, llm, known, asked), False
     except (ValueError, ImportError) as error:  # Langflow's own words: a missing key, a provider that is not allowed
         raise GatewayError(str(error)) from error
@@ -329,24 +330,68 @@ async def _open_model(user_id, selection: dict, max_tokens=None, temperature=Non
             "Update on it, or delete it and add it again." if selection.get("older") else
             "Set the address in Settings, Model Providers, or connect the component to the Tools of an Agent that uses "
             f"{provider}. " + (f"Its settings here are {', '.join(settings)}: none is a web address." if settings else
-                               "It has no settings here.")))
+                               f"It has no settings here. {await _saved_addresses(user_id)}")))
     llm.cache = False  # a screen that looks the same is a new question, and screenshots stay out of the cache
     return llm
 
 
-def _provider_settings(user_id, provider: str) -> dict[str, str]:
-    """The provider's settings by name: those of Settings, Model Providers, then this server's own, by the usual names."""
+async def _provider_settings(user_id, provider: str) -> dict[str, str]:
+    """The provider's settings by name, as saved in Settings, Model Providers. Langflow gives them for the providers on its
+    list. For another one they are the user's global variables with the provider's name in theirs, such as VLLM_API_BASE."""
     try:
         from lfx.base.models.unified_models import get_all_variables_for_provider
 
-        settings = dict(get_all_variables_for_provider(user_id or None, provider))
+        settings = dict(await asyncio.to_thread(get_all_variables_for_provider, user_id or None, provider))
     except (ImportError, ValueError, KeyError, TypeError):
         settings = {}
-    name = re.sub(r"\W+", "_", provider).strip("_").upper()
-    for each in ("BASE_URL", "API_BASE", "API_BASE_URL", "ENDPOINT", "API_URL", "URL", "HOST", "API_KEY"):
-        if os.getenv(f"{name}_{each}", "").strip():
-            settings.setdefault(f"{name}_{each}", os.environ[f"{name}_{each}"])
+    if _WORDS.findall(provider):
+        name = re.sub(r"\W+", "_", provider).strip("_").upper()
+        usual = [f"{name}_{each}" for each in ("API_BASE", "BASE_URL", "API_BASE_URL", "ENDPOINT", "API_URL", "URL", "API_KEY")]
+        saved = sorted((n for n in await _variable_names(user_id) if _is_about(n, provider)), key=lambda n: ("EMBED" in n.upper(), n))
+        # The usual names too: a variable that someone shares with the user is found by its name only.
+        for each, value in (await _saved(user_id, [*saved, *usual])).items():
+            settings.setdefault(each, value)
     return {key: str(value).strip() for key, value in settings.items()}
+
+
+def _is_about(name: str, provider: str) -> bool:
+    """Whole words only: META_API_BASE is Meta's, METADATA_URL is not."""
+    words, mark = [w.upper() for w in _WORDS.findall(name)], "".join(_WORDS.findall(provider)).upper()
+    return any("".join(words[i:j]) == mark for i in range(len(words)) for j in range(i + 1, len(words) + 1))
+
+
+async def _variable_names(user_id) -> list[str]:
+    """The names of the user's global variables; none when they cannot be told."""
+    try:
+        async with session_scope() as session:
+            names = await get_variable_service().list_variables(user_id=uuid.UUID(str(user_id)), session=session)
+    except Exception as error:  # noqa: BLE001 - an application's own service may refuse in its own way
+        logger.warning(f"FlowDesk model gateway: the global variables could not be listed ({type(error).__name__})")
+        return []
+    return [name for name in names if name]
+
+
+async def _saved(user_id, names: list[str]) -> dict[str, str]:
+    """The user's global variables of these names, those that exist."""
+    found = {}
+    for name in dict.fromkeys(names):
+        try:
+            value = str(await _variable(user_id, name) or "").strip()
+        except Exception:  # noqa: BLE001, S112 - it is not there, or not for this user
+            continue
+        if value:
+            found[name] = value
+    return found
+
+
+async def _saved_addresses(user_id) -> str:
+    """For the message when no address is found: the names, never the values, of the user's variables that hold one."""
+    names = await _variable_names(user_id)
+    if not names:
+        return "This user has no saved global variables."
+    places = [name for name, value in (await _saved(user_id, names)).items() if _WEB_ADDRESS.fullmatch(value)]
+    return f"Of this user's {len(names)} global variables, " + (
+        f"these hold a web address: {', '.join(places[:20])}." if places else "none holds a web address.")
 
 
 def _class_of(llm) -> str:
