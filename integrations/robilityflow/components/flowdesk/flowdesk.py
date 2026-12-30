@@ -18,6 +18,7 @@ chooses the computer; stopping the flow stops the work there.
 from __future__ import annotations
 
 import asyncio
+import importlib
 import inspect
 import json
 import os
@@ -387,6 +388,20 @@ def answering_model(running):
             model = bare(running._get_llm())  # noqa: SLF001
     held = getattr(running, "_attributes", None)
     return model or next(filter(None, map(bare, held.values() if isinstance(held, dict) else ())), None)
+
+
+def model_as_an_agent_opens_it(user_id, picked: dict):
+    """The chat model this application's own Agent block makes of a model picked here, for a flow without an Agent: the
+    application may give its Agent the provider's address in a way of its own. None when that gives no address."""
+    for place in ("lfx.components.models_and_agents.agent", "lfx.components.agents.agent"):
+        with suppress(Exception):
+            agent = importlib.import_module(place).AgentComponent(_user_id=str(user_id))
+            agent.set(model=[picked])
+            model = answering_model(agent)
+            address = str(getattr(getattr(model, "root_client", None), "base_url", ""))
+            if model is not None and ("openai" in str(picked.get("provider")).lower() or "://api.openai.com" not in address):
+                return model
+    return None
 
 
 # ---- progress in the chat ----
@@ -912,7 +927,10 @@ class FlowDeskComponent(Component):
                                     "uses the model set on its own server.")
             return None
         model, options, running = self._model()
-        llm = await asyncio.to_thread(answering_model, running) if running is not None else None
+        if running is not None:
+            llm = await asyncio.to_thread(answering_model, running)
+        else:
+            llm = await asyncio.to_thread(model_as_an_agent_opens_it, self.user_id, model) if not options else None
         current = "spare" in inspect.signature(gateway.open_run).parameters
         if llm is not None and not current:
             raise FlowDeskError("RobilityFlow's flowdesk_gateway.py is older than this component: copy the new one there and "
