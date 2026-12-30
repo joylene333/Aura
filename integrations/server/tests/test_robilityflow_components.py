@@ -94,7 +94,7 @@ def test_each_sample_flow_carries_the_component_as_it_is_with_the_keys_in_global
     for template in blocks:
         assert template["code"]["value"] == (FOLDER / SINGLE).read_text(encoding="utf-8"), \
             f"{name}: put the changed {SINGLE} in the flow too"
-        assert (template["server_url"]["value"], template["server_url"]["load_from_db"]) == ("FLOWDESK_SERVER_URL", True)
+        assert not {"server_url", "keep_progress", "show_screens"} & template.keys()  # settings of earlier versions
         assert (template["a2a_key"]["value"], template["a2a_key"]["load_from_db"]) == ("FLOWDESK_A2A_KEY", True)
     for node in flow["data"]["nodes"]:  # no keys of any kind are shipped
         for field in node["data"]["node"].get("template", {}).values():

@@ -5,6 +5,7 @@ later with no change to the component, and what it refuses."""
 import asyncio
 import copy
 import json
+import os
 import socket
 from types import SimpleNamespace
 
@@ -57,7 +58,7 @@ def new_template() -> dict:
 async def refresh(template: dict, server: str, key: str, field: str = "agent", value=None, tool_mode: bool = False) -> dict:
     """What Langflow does when a field changes: the fields' values go into the component, which updates the fields."""
     template = copy.deepcopy(template)
-    template["a2a_key"]["value"], template["server_url"]["value"] = key, server
+    template["a2a_key"]["value"], os.environ["FLOWDESK_SERVER_URL"] = key, server  # conftest.py puts the old value back
     if value is not None and field in template:
         template[field]["value"] = value
     c = component(**{k: v.get("value") for k, v in template.items() if k != "tools_metadata"})
@@ -81,7 +82,7 @@ async def pressed_update(template: dict, tool_mode: bool) -> dict:
     node = await c.update_frontend_node(node, current)
     assert node["tool_mode"] is tool_mode
     await c.run_and_validate_update_outputs(frontend_node=node, field_name="tool_mode", field_value=tool_mode)
-    return json.loads(json.dumps(node["template"], default=str))
+    return {k: v for k, v in json.loads(json.dumps(node["template"], default=str)).items() if isinstance(v, dict)}
 
 
 def of(template: dict, **extra):
@@ -162,7 +163,7 @@ async def test_problems_are_said_on_the_component_and_the_last_list_stays(store,
     assert [t["status"] for t in tools["tools_metadata"]["value"]] == [True] * 3
     wrong = await refresh(new_template(), server, "flowdesk_a2a_wrong")
     assert "did not accept the A2A key" in wrong["agent"]["helper_text"]
-    assert "Set FlowDesk Server" in (await refresh(new_template(), "", key))["agent"]["helper_text"]
+    assert "Set FLOWDESK_SERVER_URL" in (await refresh(new_template(), "", key))["agent"]["helper_text"]
 
     template = await refresh(new_template(), server, key, "a2a_key", key)
     away = await refresh(template, f"http://{ITSELF}:9", key)
@@ -170,13 +171,33 @@ async def test_problems_are_said_on_the_component_and_the_last_list_stays(store,
     assert away["agent"]["options"] == template["agent"]["options"] and away["agent_list"] == template["agent_list"]
 
 
-async def test_the_servers_address_comes_from_the_environment_when_empty(store, broker, server, monkeypatch):
-    monkeypatch.setenv("FLOWDESK_SERVER_URL", server)
+async def test_the_servers_address_is_a_global_variable_when_the_environment_has_none(store, broker, server, monkeypatch):
     key, _ = await paired(store, broker)
-    template = await refresh(new_template(), "", key)
-    assert len(template["agent"]["options"]) == 3
-    result = await asyncio.wait_for(of(template, request="Enter a customer").flowdesk_result(), 30)
-    assert result.text.startswith("FlowDesk finished the task")
+    template = await refresh(new_template(), server, key)
+    monkeypatch.setenv("FLOWDESK_SERVER_URL", "")
+    with pytest.raises(ValueError, match="Set FLOWDESK_SERVER_URL to"):
+        await of(template, request="Enter a customer").flowdesk_result()
+    asked = []
+
+    async def variable(name, field):
+        asked.append(name)
+        return f" {server} "
+
+    c = of(template, request="Enter a customer")
+    c.get_variables = variable
+    assert (await asyncio.wait_for(c.flowdesk_result(), 30)).text.startswith("FlowDesk finished the task")
+    assert asked == ["FLOWDESK_SERVER_URL"]
+
+
+async def test_a_flow_made_before_the_settings_were_fewer_still_runs(store, broker, server):
+    key, _ = await paired(store, broker)
+    template = await refresh(new_template(), server, key)
+    old = {**template, "server_url": {"type": "str", "value": "http://old.example.org", "show": True},
+           "keep_progress": {"type": "bool", "value": False, "show": True}, "show_screens": {"type": "bool", "value": False, "show": True}}
+    old["show_progress"]["value"] = False
+    after = await pressed_update(old, tool_mode=False)
+    assert not {"server_url", "keep_progress", "show_screens"} & after.keys() and after["show_progress"]["value"] is False
+    assert (await asyncio.wait_for(of(after, request="Enter a customer").flowdesk_result(), 30)).text.startswith("FlowDesk finished")
 
 
 async def test_the_actions_and_what_was_chosen_for_them_stay_when_the_component_is_updated(store, broker, server):
@@ -303,7 +324,7 @@ async def test_a_new_task_while_one_runs_is_answered_at_once_and_the_task_goes_o
         await running
 
 
-async def test_set_up_mistakes_are_explained(store, broker, server):
+async def test_set_up_mistakes_are_explained(store, broker, server, monkeypatch):
     key, _ = await paired(store, broker)
     template = await refresh(new_template(), server, key)
     with pytest.raises(ValueError, match="did not accept the A2A key"):
@@ -312,9 +333,11 @@ async def test_set_up_mistakes_are_explained(store, broker, server):
         s.bind((ITSELF, 0))
         closed = f"http://{ITSELF}:{s.getsockname()[1]}"
     with pytest.raises(ValueError, match="cannot be reached"):
-        await of(template, request="x", server_url=closed).flowdesk_result()
+        monkeypatch.setenv("FLOWDESK_SERVER_URL", closed)
+        await of(template, request="x").flowdesk_result()
     with pytest.raises(ValueError, match="no FlowDesk agent"):
-        await of(template, request="x", server_url=server + "/elsewhere/flowdesk/").flowdesk_result()
+        monkeypatch.setenv("FLOWDESK_SERVER_URL", server + "/elsewhere/flowdesk/")
+        await of(template, request="x").flowdesk_result()
 
 
 async def test_a_web_search_gives_its_sources_as_links(store, broker, server):
@@ -347,7 +370,7 @@ async def test_an_offline_computer_and_missing_choices_are_said_plainly(store, b
     template = await refresh(new_template(), server, key)
     c = of(template, request="Open the ERP")
     assert "is not connected" in (await asyncio.wait_for(c.flowdesk_result(), 30)).text and c.status == "failed"
-    with pytest.raises(ValueError, match="in Request"):
+    with pytest.raises(ValueError, match="in Instructions"):
         await of(template, request=" ").flowdesk_result()
     template["agent"]["value"] = ""
     with pytest.raises(ValueError, match="Choose an Agent"):
@@ -406,11 +429,11 @@ def in_chat(c, manager=create_default_event_manager):
     return sent
 
 
-@pytest.mark.parametrize("screens", [False, True])
-async def test_the_steps_show_live_in_the_chat_and_go_away_at_the_end(store, broker, server, screens):
+async def test_the_steps_and_the_screen_show_live_in_the_chat_and_stay(store, broker, server):
     key, flowdesk = await paired(store, broker, cls=WatchedFlowDesk)
     template = await refresh(new_template(), server, key)
-    c = of(template, request="Read the list", **({"show_screens": True} if screens else {}))
+    assert template["show_progress"]["value"] is True and template["show_progress"]["advanced"]
+    c = of(template, request="Read the list")
     sent, seen = in_chat(c), []
     running = asyncio.ensure_future(c.flowdesk_result())
     async with asyncio.timeout(15):
@@ -418,27 +441,25 @@ async def test_the_steps_show_live_in_the_chat_and_go_away_at_the_end(store, bro
             await asyncio.sleep(0.05)
             seen += sent()
     assert len(seen) <= 3  # eleven quick steps are not eleven updates
-    if screens:
-        async with asyncio.timeout(5):
-            while "/screenshots/" not in seen[-1][1]["text"]:
-                await asyncio.sleep(0.05)
-                seen += sent()
+    async with asyncio.timeout(5):
+        while "/screenshots/" not in seen[-1][1]["text"]:
+            await asyncio.sleep(0.05)
+            seen += sent()
     flowdesk.go.set()
     assert "Read 11 rows." in (await running).text
     seen += sent()
-    *shown, (last, gone) = seen
-    assert last == "remove_message" and {kind for kind, _ in shown} == {"add_message"}
+    assert {kind for kind, _ in seen} == {"add_message"}  # nothing is taken away
     # The Playground finds a message by these three.
-    assert {(m["id"], m["flow_id"], m["session_id"]) for _, m in seen} == {(gone["id"], FLOW, "chat 7")}
-    first, text = shown[0][1], shown[-1][1]["text"]
+    assert {(m["id"], m["flow_id"], m["session_id"]) for _, m in seen} == {(seen[0][1]["id"], FLOW, "chat 7")}
+    first, text = seen[0][1], seen[-1][1]["text"]
     assert first["sender"] == "Machine" and first["sender_name"] == "FlowDesk" and first["properties"]["state"] == "complete"
-    assert "**FlowDesk Desktop Task**" in text and "*5 earlier*" in text and text.count("Read row") == 6
+    assert "**FlowDesk Desktop Task**, 11 steps:" in text and "*5 earlier*" in text and text.count("Read row") == 6
     # Words from a page stay words: no picture, link, HTML or heading.
     assert "![x](" not in text and "<img" not in text and "\n# " not in text and "http://example" not in text
-    assert text.count("![") == screens and (not screens or f"]({PUBLIC}/flowdesk/screenshots/" in text)
+    assert text.count("![") == 1 and f"]({PUBLIC}/flowdesk/screenshots/" in text
 
 
-async def test_stopping_the_flow_takes_the_steps_away(store, broker, server):
+async def test_the_steps_stay_when_the_flow_is_stopped(store, broker, server):
     key, _ = await paired(store, broker, cls=SlowFlowDesk)
     c = of(await refresh(new_template(), server, key), request="Open the ERP")
     sent = in_chat(c)
@@ -448,39 +469,20 @@ async def test_stopping_the_flow_takes_the_steps_away(store, broker, server):
     running.cancel()
     with pytest.raises(asyncio.CancelledError):
         await running
-    assert sent()[-1][0] == "remove_message"
+    assert {kind for kind, _ in sent()} == {"add_message"}
 
 
-async def test_the_steps_stay_in_the_chat_when_asked(store, broker, server):
-    key, flowdesk = await paired(store, broker, cls=WatchedFlowDesk)
-    template = await refresh(new_template(), server, key)
-    assert template["keep_progress"]["value"] is False and template["keep_progress"]["advanced"]
-    c = of(template, request="Read the list", keep_progress=True)
+async def test_a_run_that_did_nothing_leaves_no_message():
+    c = component()
     sent = in_chat(c)
-    running = asyncio.ensure_future(c.flowdesk_result())
-    async with asyncio.timeout(15):
-        while len(c._logs) < 11:
-            await asyncio.sleep(0.05)
-    flowdesk.go.set()
-    await running
-    seen = sent()
-    assert {kind for kind, _ in seen} == {"add_message"} and len({m["id"] for _, m in seen}) == 1
-    assert "**FlowDesk Desktop Task**, 11 steps:" in seen[-1][1]["text"] and "Read row 11" in seen[-1][1]["text"]
-
-    # Not shown at all: nothing to keep.
-    hidden = of(template, request="Read the list", keep_progress=True, show_progress=False)
-    sent = in_chat(hidden)
-    running = asyncio.ensure_future(hidden.flowdesk_result())
-    async with asyncio.timeout(15):
-        while len(hidden._logs) < 11:
-            await asyncio.sleep(0.05)
-    flowdesk.go.set()
-    await running
-    assert sent() == []
+    chat = module().ChatProgress(c, "FlowDesk Desktop Task")
+    await asyncio.sleep(0.05)
+    chat.close()
+    assert [kind for kind, _ in sent()] == ["add_message", "remove_message"]
 
 
 async def test_a_step_with_several_lines_counts_once():
-    c = component(keep_progress=True)
+    c = component()
     sent = in_chat(c)
     chat = module().ChatProgress(c, "FlowDesk Desktop Task")
     for words in ("Step 1: Opened the list", "Step 1: Waited 2s", "Step 2: Read it"):
@@ -587,6 +589,6 @@ async def test_a_flow_runs_with_its_kept_list_while_the_list_cannot_be_read(stor
     template = await refresh(new_template(), server, key, "tool_mode", True, tool_mode=True)
     monkeypatch.setattr(agents, "_agents", {})
     assert len(await of(template).to_toolkit()) == 3
-    c = component(server_url=server, a2a_key=key, agent_list="")
+    c = component(a2a_key=key, agent_list="")
     with pytest.raises(ValueError, match="listed no agents"):
         await c.to_toolkit()

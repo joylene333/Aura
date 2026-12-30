@@ -161,12 +161,11 @@ The component's extra settings are under its advanced settings.
 
 | No. | Do this | You should see | Result |
 | --- | --- | --- | --- |
-| L1 | Send D1 again and watch the chat | A FlowDesk message with the latest steps, updated about once a second. It goes away when the answer comes | Not tested |
-| L2 | Turn on **Show Screenshots in Chat** and send D1 again | The same message also shows the PC's screen | Not tested |
-| L2b | Turn on **Keep Steps in Chat** and send D1 again | The FlowDesk message stays when the answer comes, with the number of steps. It is gone when you open the chat again | Not tested |
-| L3 | Turn off **Show Progress in Chat** and send D1 again | No live steps, only the answer. Turn it on again after the test | Not tested |
+| L1 | Send D1 again and watch the chat | A FlowDesk message with the latest steps and the PC's screen, updated about once a second | Not tested |
+| L2 | Wait for the answer, then close the chat and open it again | The FlowDesk message stays in the chat beside the answer, with the number of steps. It is gone when you open the chat again | Not tested |
+| L3 | Turn off **Show Progress** and send D1 again | No live steps and no screen, only the answer. Turn it on again after the test | Not tested |
 | L4 | Under **Actions**, switch off the web search tool and send S1 | The Agent cannot use FlowDesk's search. Switch it on again after the test | Not tested |
-| L5 | In a new flow, use the component without an Agent: Tool Mode off, **Agent** set to Web Search, Chat Input into **Request**, **Result** into Chat Output. Send a question | The answer comes straight from FlowDesk | Not tested |
+| L5 | In a new flow, use the component without an Agent: Tool Mode off, **Agent** set to Web Search, Chat Input into **Instructions**, **Result** into Chat Output. Send a question | The answer comes straight from FlowDesk | Not tested |
 | L6 | Run one of your older flows | It works as before | Not tested |
 
 Everyone who follows a chat with screenshots on sees what is on that screen. Close private windows before L2.
