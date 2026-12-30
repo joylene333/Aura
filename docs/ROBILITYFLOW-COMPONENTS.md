@@ -81,14 +81,14 @@ cannot change that: the list of categories is in RobilityFlow's frontend. To giv
 2. Add this line at the end of that list, before its closing `];`:
 
    ```ts
-   { display_name: "FlowDesk", name: "flowdesk", icon: "monitor-check" },
+   { display_name: "FlowDesk", name: "flowdesk", icon: "monitor" },
    ```
 
    `name` is the folder's name, in small letters.
 3. Build or restart the frontend the way you do after any change in it, and reload the page.
 
-The category now has a screen with a check mark as its icon. For another one, change `monitor-check` to any Lucide icon's name,
-such as `bot`, the component's own. The category moves up, next to the other categories Langflow
+The sidebar now shows **FlowDesk**, with a screen as its icon, and **FlowDesk Agent** in it. For another icon, change `monitor` to
+any Lucide icon's name. The category moves up, next to the other categories Langflow
 knows. Flows are not affected. Leave this out and everything works the same, with the box icon.
 
 ### Way B: inside RobilityFlow's own components
