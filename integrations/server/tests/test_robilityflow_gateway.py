@@ -500,6 +500,40 @@ async def test_a_picked_model_works_without_an_agent_by_the_providers_own_addres
     assert provider.calls[0]["model"] == "other-model" and provider.keys == ["Bearer " + own]
 
 
+async def test_a_picked_model_works_without_an_agent_the_way_an_agent_opens_it(store, broker, server, gateway, provider, monkeypatch):
+    """Only the application's Agent block knows the provider's address and key: here its class is asked."""
+    from lfx.components.models_and_agents.agent import AgentComponent
+
+    of_agent, asked = "from-agent", []
+
+    def of_the_agent(agent):
+        asked.append((str(agent.user_id), agent.model))
+        return ChatOpenAI(model=agent.model[0]["name"], api_key=of_agent, base_url=provider.url if len(asked) == 1 else None)
+
+    monkeypatch.setattr(AgentComponent, "_get_llm", of_the_agent)
+    monkeypatch.setattr(gateway, "get_llm", lambda model, user_id, max_tokens=None, temperature=None: ChatOpenAI(
+        model=model[0]["name"], api_key="another-" + "key"))
+    c, _, template = await component(store, broker, server)
+    template["model_source"]["value"] = "Choose a model"
+    picked = {**MODEL, "name": "other-model"}
+    template["model"].update(show=True, value=[picked])
+    assert "Saved customer" in (await asyncio.wait_for(in_flow(of(template, request="Enter a customer")).flowdesk_result(), 30)).text
+    assert provider.calls[0]["model"] == "other-model" and provider.keys == ["Bearer " + of_agent]
+    assert asked == [(str(USER), [picked])]
+    with pytest.raises(ValueError, match="no server address was found for Test Provider, so nothing was sent"):
+        await in_flow(of(template, request="Enter a customer")).flowdesk_result()  # it has no address either
+    assert len(provider.calls) == 1
+
+
+async def test_the_key_set_beside_a_providers_address_is_used_when_langflow_has_none(gateway, provider, monkeypatch):
+    own = "from-server-settings"
+    monkeypatch.setattr(gateway, "get_llm", lambda model, **asked: ChatOpenAI(model="test-model", api_key=gateway.NO_KEY))
+    monkeypatch.setenv("TEST_PROVIDER_API_BASE", provider.url)
+    monkeypatch.setenv("TEST_PROVIDER_API_KEY", own)
+    await ask(gateway, await opened(gateway, agent_llm=None))
+    assert provider.keys == ["Bearer " + own]
+
+
 async def test_a_provider_without_an_address_is_told_by_the_names_of_its_settings(gateway, monkeypatch):
     own = "from-settings"
     monkeypatch.setattr(gateway, "get_llm", lambda model, **asked: ChatOpenAI(model="test-model", api_key=own))

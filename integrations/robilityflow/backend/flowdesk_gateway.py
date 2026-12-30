@@ -317,6 +317,9 @@ async def _open_model(user_id, selection: dict, max_tokens=None, temperature=Non
             address = next((value for value in settings.values() if _WEB_ADDRESS.fullmatch(value)), None)
             if address:
                 known = {"class": _class_of(llm), "settings": {**_settings(llm), "base_url": address}, "spare": False}
+                key = next((value for name, value in settings.items() if name.endswith("_API_KEY")), None)
+                if key and known["settings"].get("api_key") == NO_KEY:
+                    known["settings"]["api_key"] = key
                 llm, lost = await asyncio.to_thread(_as_the_agent, llm, known, asked), False
     except (ValueError, ImportError) as error:  # Langflow's own words: a missing key, a provider that is not allowed
         raise GatewayError(str(error)) from error
@@ -340,7 +343,7 @@ def _provider_settings(user_id, provider: str) -> dict[str, str]:
     except (ImportError, ValueError, KeyError, TypeError):
         settings = {}
     name = re.sub(r"\W+", "_", provider).strip("_").upper()
-    for each in ("BASE_URL", "API_BASE", "API_BASE_URL", "ENDPOINT", "API_URL", "URL", "HOST"):
+    for each in ("BASE_URL", "API_BASE", "API_BASE_URL", "ENDPOINT", "API_URL", "URL", "HOST", "API_KEY"):
         if os.getenv(f"{name}_{each}", "").strip():
             settings.setdefault(f"{name}_{each}", os.environ[f"{name}_{each}"])
     return {key: str(value).strip() for key, value in settings.items()}
