@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -82,6 +83,7 @@ public static class AgentSocketProtocol
 }
 
 /// <summary>One frame of <see cref="AgentSocketProtocol"/>. Only the fields for its <see cref="Type"/> are set.</summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class SocketMessage
 {
     public required string Type { get; init; }

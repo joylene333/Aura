@@ -9,8 +9,8 @@ Runs are kept in memory, so the command must talk to the server process that sen
 
 Routes (see server.py for the others):
 - GET    /flowdesk/practice               The tasks there are (admin token)
-- POST   /flowdesk/practice               Starts a run: {"task": "mail", "spreadsheet": "Excel", "editor": "Notepad"} -> its
-                                          code and the request to send to FlowDesk (admin token)
+- POST   /flowdesk/practice               Starts a run: {"task": "mail", "spreadsheet": "Excel", "editor": "Notepad",
+                                          "minutes": 15} -> its code and the request to send to FlowDesk (admin token)
 - GET    /flowdesk/practice/{code}        How the run goes, and whether its result is right (admin token)
 - DELETE /flowdesk/practice/{code}        Ends the run, and stops FlowDesk if it is still working on it (admin token)
 - GET    /flowdesk/try/{code}/            The run's page
@@ -44,6 +44,7 @@ from .watchdog import is_waiting
 LASTS_SECONDS = 3 * 3600
 STOPS_SECONDS = 15.0
 MOST_RUNS = 20
+MOST_MINUTES = 120
 MOST_SAVED = 20
 _STATIC = Path(__file__).parent / "static"
 _HEADERS = {
@@ -59,6 +60,8 @@ _HEADERS = {
 @dataclass
 class _Run:
     practice: Practice
+    minutes: float | None = None
+    """The most time FlowDesk may take; None leaves it to FlowDesk."""
     started: float = field(default_factory=time.monotonic)
     saved: list[dict] = field(default_factory=list)
     tasks: list[str] = field(default_factory=list)
@@ -79,15 +82,18 @@ def _live(code: str) -> _Run | None:
     return run
 
 
-def sent(instructions: str, task_id: str) -> bool:
-    """A task goes to a computer: notes it when it is a practice run's. Returns whether it works on a practice page, where what is
-    saved is made up and nobody has to approve it."""
-    on_page = False
+def sent(instructions: str, task_id: str) -> dict:
+    """A task goes to a computer: notes it when it is a practice run's. Returns what the run changes in the request: how long it may
+    take, and that nobody has to approve what is saved on a practice page, where everything is made up."""
+    changes: dict = {}
     for code in list(_runs):
         if (run := _live(code)) and all(mark in instructions for mark in run.practice.marks):
             run.tasks.append(task_id)
-            on_page = on_page or bool(run.practice.page)
-    return on_page
+            if run.practice.page:
+                changes["requireApproval"] = False
+            if run.minutes:
+                changes["timeoutSeconds"] = max(1, round(run.minutes * 60))
+    return changes
 
 
 def _denied(request: Request) -> Response | None:
@@ -116,6 +122,9 @@ async def start_run(request: Request) -> Response:
         if not isinstance(value, str) or not re.fullmatch(r"[\w .+&-]{1,60}", value):
             return JSONResponse({"error": f"\"{key}\" must be an application's name."}, 400)
         apps[key] = value
+    minutes = asked.get("minutes")
+    if minutes is not None and not (type(minutes) in (int, float) and 0 < minutes <= MOST_MINUTES):
+        return JSONResponse({"error": f"\"minutes\" must be a number, at most {MOST_MINUTES}."}, 400)
     for code in list(_runs):
         _live(code)
     while len(_runs) >= MOST_RUNS:
@@ -124,7 +133,7 @@ async def start_run(request: Request) -> Response:
     # The address the computer itself connects to: another one might not be open to it.
     address = f"{get_config().socket_url().replace('ws', 'http', 1)}/flowdesk/try/{code}/"
     practice = TASKS[name][1](random.Random(secrets.randbits(64)), address, apps)
-    _runs[code] = _Run(practice)
+    _runs[code] = _Run(practice, minutes)
     return JSONResponse({"code": code, "task": name, "request": practice.request}, 201)
 
 

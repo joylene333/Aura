@@ -91,8 +91,7 @@ async def start_task(broker: Broker, config: FlowDeskConfig, device_id: str, sta
     from . import practice
 
     task_id = request["taskId"]
-    if practice.sent(str(request.get("instructions") or ""), task_id):
-        request = {**request, "requireApproval": False}
+    request = {**request, **practice.sent(str(request.get("instructions") or ""), task_id)}
     await broker.set_task_device(task_id, device_id)
     await broker.append_event(task_id, {"type": "dispatched", "computer": status.get("name") or device_id,
                                         "at": time.time(), **dispatched})

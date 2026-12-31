@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -87,10 +88,21 @@ public class SettingsStore
     /// <summary>Why the last <see cref="Load"/> could not read the saved pairing, or null.</summary>
     public string? LoadProblem { get; private set; }
 
+    /// <summary>The names an obfuscator changed that FlowDesk needs, its settings file's included; empty when all is well.</summary>
+    internal static IReadOnlyList<string> LostNames() => KeptNames.Lost(
+        (typeof(StoredSettings), nameof(StoredSettings.ServerUrl)),
+        (typeof(StoredSettings), nameof(StoredSettings.ProtectedDeviceToken)));
+
     public FlowDeskSettings Load()
     {
         try
         {
+            if (LostNames() is { Count: > 0 } lost)
+            {
+                // The settings, and what the server sends, would read as empty: say so instead of "not connected".
+                LoadProblem = KeptNames.Problem;
+                _logger.LogCritical("{Problem} Lost: {Names}", LoadProblem, string.Join(", ", lost));
+            }
             var path = ReadPath();
             if (path is null)
             {
@@ -238,6 +250,7 @@ public class SettingsStore
         return "";
     }
 
+    [Obfuscation(Exclude = true, ApplyToMembers = true)]
     private sealed class StoredSettings
     {
         public string ServerUrl { get; set; } = "";

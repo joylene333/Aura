@@ -126,7 +126,7 @@ times before you decide: a model does not do the same thing every time.
 | `The answer was: it answered with status 401` or `403` | RobilityFlow refused the API key. Make a new one, or use `--by-hand` in place of `--flow …`: it shows each request for you to paste in the Playground |
 | The practice page does not open on the computer | Open `<FlowDesk address>` in its browser. If that fails too, the computer cannot reach the server |
 | `FlowDesk asked instead of working on` | The model asked a question the task already answers. It counts as wrong. You need not do anything |
-| `not finished after 15 minutes` | The task was stopped. `--minutes 30` gives each more time |
+| `not finished after 15 minutes` | The task was stopped. `--minutes 30` gives each more time (at most 120) |
 
 ## If the whole `server` folder was replaced
 

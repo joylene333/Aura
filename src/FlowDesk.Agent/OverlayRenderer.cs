@@ -1,7 +1,9 @@
+using System.Reflection;
 using SkiaSharp;
 
 namespace FlowDesk.Agent;
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public enum OverlayColor { Green, Blue }
 
 /// <summary>

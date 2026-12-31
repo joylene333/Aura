@@ -54,6 +54,12 @@ public sealed class ComputerUseOptions
     /// </remarks>
     public int KeepRecentScreenshots { get; set; } = 3;
 
+    /// <summary>
+    /// Before a model's first task, find out with one small picture whether it gives positions in the screenshot's pixels
+    /// or on a scale from 0 to 1000, as several models do whatever they are told (see <see cref="PositionScale"/>).
+    /// </summary>
+    public bool CheckPositionScale { get; set; }
+
     /// <summary>How often the model may answer without acting before the task is failed.</summary>
     public int MaxIdleTurns { get; set; } = 3;
 

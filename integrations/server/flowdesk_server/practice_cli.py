@@ -144,7 +144,7 @@ def direct_sender(server: str, key: str, minutes: float):
 
 def run_one(server: Server, name: str, apps: dict, send, minutes: float) -> dict:
     """Does a task once and returns its result: right, problem, steps, seconds, inputTokens."""
-    started = server.call("POST", "/flowdesk/practice", json={"task": name, **apps})
+    started = server.call("POST", "/flowdesk/practice", json={"task": name, "minutes": minutes, **apps})
     where = f"/flowdesk/practice/{started['code']}"
     sending = None
     try:

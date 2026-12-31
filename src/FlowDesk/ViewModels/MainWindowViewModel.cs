@@ -54,6 +54,23 @@ public partial class MainWindowViewModel : ViewModelBase
         _runtime.WebRunFinished += r => Dispatcher.UIThread.Post(() => OnWebRunFinished(r));
     }
 
+    /// <summary>Connects with the saved settings. A failure is shown and logged: the window must not stay on "Starting…".</summary>
+    public async Task StartAsync()
+    {
+        if (SettingsStore.LostNames().Count > 0)
+        {
+            // Nothing the server and FlowDesk tell each other would be understood (the log has the names).
+            OnConnectionChanged(ConnectionState.Disconnected, KeptNames.Problem);
+            return;
+        }
+        try { await _runtime.ApplyAsync(_settings); }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "FlowDesk could not start working with the server");
+            OnConnectionChanged(ConnectionState.Disconnected, "FlowDesk could not start. The log file says why.");
+        }
+    }
+
     /// <summary>Raised when a task starts, so the window can get out of the way of the app being driven.</summary>
     public event Action? TaskStartedRequestHide;
 

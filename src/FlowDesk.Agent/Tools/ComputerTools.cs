@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Reflection;
+using System.Text.Json;
 using FlowDesk.Agent.Logging;
 using FlowDesk.Contracts;
 using Microsoft.Extensions.AI;
@@ -15,6 +17,7 @@ internal enum ToolOutcome { None, Completed, Failed, UserTookOver, StoppedFromCh
 /// of the latest screenshot. Each action ends the model's turn, so the model always looks at a
 /// fresh screenshot before it decides the next action.
 /// </summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 internal sealed partial class ComputerTools(
     IComputer computer,
     ScreenScaler scaler,
@@ -102,6 +105,9 @@ internal sealed partial class ComputerTools(
         return refused;
     }
 
+    /// <summary>Some of the names the model sees (see <see cref="Agent.KeptNames"/>).</summary>
+    internal static readonly string[] KeptNames = ["Click(button", "TypeText(clearFirst", "FillForm(fields", "PressKeys(keys", "PressControl(name", "OpenApplication(name", "ReadText(find", "NoteFound(what"];
+
     public IList<AITool> Create()
     {
         var tools = new List<AITool>
@@ -120,6 +126,7 @@ internal sealed partial class ComputerTools(
             AIFunctionFactory.Create(TaskFailed, "task_failed"),
             AIFunctionFactory.Create(UpdatePlan, "update_plan"),
             AIFunctionFactory.Create(NoteSaved, "note_saved"),
+            AIFunctionFactory.Create(NoteFound, "note_found"),
             AIFunctionFactory.Create(WaitUntil, "wait_until"),
             AIFunctionFactory.Create(SetGrid, "set_grid"),
             AIFunctionFactory.Create(ReadGrid, "read_grid"),
@@ -159,6 +166,8 @@ internal sealed partial class ComputerTools(
             tools = tools.Select(t => t is AIFunction f && PlatformText.For(options.Platform, f.Description) is var d && d != f.Description
                 ? new DescribedFunction(f, d)
                 : t).ToList();
+        if (scaler.Unit != PositionScale.PixelUnit)
+            tools = tools.Select(t => t is AIFunction f ? new ScaledFunction(f, scaler) : t).ToList();
         return tools.Select(t => t is AIFunction f ? new CheckedFunction(f, this) : t).ToList();
     }
 
@@ -196,6 +205,19 @@ internal sealed partial class ComputerTools(
         _pending = null;
         EndTurn();
         return message;
+    }
+
+    /// <summary>A tool whose texts speak of the scale the model gives positions on (see <see cref="PositionScale"/>).</summary>
+    private sealed class ScaledFunction(AIFunction inner, ScreenScaler scaler) : DelegatingAIFunction(inner)
+    {
+        public override string Description { get; } = scaler.Wording(inner.Description);
+        public override JsonElement JsonSchema { get; } = Reworded(inner.JsonSchema, scaler);
+
+        private static JsonElement Reworded(JsonElement schema, ScreenScaler scaler)
+        {
+            using var document = JsonDocument.Parse(scaler.Wording(schema.GetRawText()));
+            return document.RootElement.Clone();
+        }
     }
 
     /// <summary>A tool with the wording for this platform; it works exactly as the original.</summary>
@@ -341,7 +363,12 @@ internal sealed partial class ComputerTools(
             }
             _refusedTyping = null;
         }
-        else if (TypingProblem(field, text, clearFirst) is { } problem) return Refuse("type_text", problem);
+        // A web address typed where another one stands (a browser's address bar) replaces it: nobody means to add to it.
+        else
+        {
+            clearFirst = clearFirst || field?.Value is { } held && IsAddressOverAddress(held.Trim(), text.Trim());
+            if (TypingProblem(field, text, clearFirst) is { } problem) return Refuse("type_text", problem);
+        }
 
         // Ctrl+A on a page selects the whole page, not a field's text.
         if (clearFirst && field is not { OnPage: true })
@@ -357,6 +384,18 @@ internal sealed partial class ComputerTools(
         var where = x is not null && y is not null ? $" at ({x}, {y})" : "";
         return await End($"Typed \"{Abbreviate(text)}\"{where}", cancellationToken, note: check);
     }
+
+    /// <summary>
+    /// Both are web addresses, at least one with its scheme (browsers leave "https://" out of what they show): the field is
+    /// a browser's address bar, or one that holds an address all the same. Names of files are not taken for addresses.
+    /// </summary>
+    internal static bool IsAddressOverAddress(string held, string typed) =>
+        (WebPage.IsAddress(held) || WebPage.IsAddress(typed)) && IsAddress(held) && IsAddress(typed);
+
+    private static bool IsAddress(string text) =>
+        WebPage.IsAddress(text) ||
+        text.IndexOfAny([' ', '\n', '\\', '@']) < 0 && text.Contains('.') && Uri.TryCreate("https://" + text, UriKind.Absolute, out var uri) &&
+        uri.Host.Contains('.');
 
     // ---- reading back what was typed ---------------------------------------------------------------
     //
@@ -605,6 +644,7 @@ internal sealed partial class ComputerTools(
         "Check boxes, radio buttons and drop-downs given by number can be set in the same call, with checked or option instead of value.";
 
     /// <summary>One field for fill_form.</summary>
+    [Obfuscation(Exclude = true, ApplyToMembers = true)]
     internal sealed class FormField
     {
         [Description("The field's number in the latest control list, when it is listed.")]
@@ -1105,30 +1145,32 @@ internal sealed partial class ComputerTools(
     {
         if (!Begin(out var stop)) return stop;
         if (width < MinZoomSize || height < MinZoomSize)
-            return Refuse("zoom", $"The area is too small: give at least {MinZoomSize}x{MinZoomSize} screenshot pixels. Nothing was shown.");
+            return Refuse("zoom", $"The area is too small: give at least {MinZoomSize}x{MinZoomSize} {scaler.Unit}. Nothing was shown.");
         if (!scaler.IsInScaledBounds(x, y) || scaler.ToPhysical(x, y, width, height) is not { } area)
-            return Refuse("zoom", $"({x}, {y}) is outside the screenshot ({scaler.Scaled.Width}x{scaler.Scaled.Height}). Nothing was shown.");
+            return Refuse("zoom", $"({x}, {y}) is outside the screenshot ({scaler.Range}). Nothing was shown.");
 
         var shot = (captureScreen ?? computer.CaptureScreen)();
         var part = ImageEncoder.Crop(shot, area);
-        var factor = Math.Min(MaxZoomFactor, Math.Min(scaler.Scaled.Width / (double)part.Size.Width, scaler.Scaled.Height / (double)part.Size.Height));
+        var factor = Math.Min(MaxZoomFactor, Math.Min(scaler.Image.Width / (double)part.Size.Width, scaler.Image.Height / (double)part.Size.Height));
         factor = Math.Max(factor, 1);
         var size = new ScreenSize(Math.Max(1, (int)Math.Round(part.Size.Width * factor)), Math.Max(1, (int)Math.Round(part.Size.Height * factor)));
         // The area as the model asked for it, clipped to the screenshot, and how much larger it now looks.
         var w = Math.Min(width, scaler.Scaled.Width - x);
         var h = Math.Min(height, scaler.Scaled.Height - y);
-        var shown = size.Width / (double)w;
+        var perAcross = size.Width / (double)w;
+        var perDown = size.Height / (double)h;
+        var shown = size.Width / (area.Width * (scaler.Image.Width / (double)scaler.Physical.Width));
         // In grid mode the close-up's lines are labelled in screenshot coordinates, so a click can be aimed from it.
         var gridded = Marks == ScreenMarkModes.Grid;
-        var step = ScreenMarks.CloseUpStep(shown);
+        var step = ScreenMarks.CloseUpStep(Math.Min(perAcross, perDown));
         CloseUp = new CloseUpImage(
-            $"Close-up of the area at ({x}, {y}), {w}x{h} screenshot pixels, enlarged about {shown:0.#} times. " +
+            $"Close-up of the area at ({x}, {y}), {w}x{h} {scaler.Unit}, enlarged about {shown:0.#} times. " +
             (gridded
-                ? $"FlowDesk drew lines every {step} screenshot pixels on it, labelled with their screenshot coordinates along the " +
+                ? $"FlowDesk drew lines every {step} {scaler.Unit} on it, labelled with their screenshot coordinates along the " +
                   "top and left edges: use them to work out the screenshot coordinates of what you want to click."
                 : "Positions in the close-up are not screenshot coordinates: aim clicks with the screenshot."),
             gridded
-                ? ImageEncoder.ToPng(part, size, canvas => ScreenMarks.DrawGrid(canvas, size, x, y, shown, step))
+                ? ImageEncoder.ToPng(part, size, canvas => ScreenMarks.DrawGrid(canvas, size, x, y, perAcross, step, perDown))
                 : ImageEncoder.ToPng(part, size));
         _log.LogInformation("Zoom on ({X}, {Y}) {Width}x{Height}", x, y, w, h);
         return await End($"Zoomed in on ({x}, {y}), {w}x{h}", cancellationToken, countsAsAction: false);
@@ -1253,10 +1295,11 @@ internal sealed partial class ComputerTools(
     private async Task<string> SetField(
         [Description("The field's number in the latest control list.")] int control,
         [Description("The exact text to enter.")] string text,
+        [Description(ControlNameHelp)] string? name = null,
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
-        if (!TryControl(control, out var target, out var error)) return Refuse("set_field", error);
+        if (!TryControl(ref control, name, out var target, out var error)) return Refuse("set_field", error);
         if (Repeats(ControlKey("set_field", target, text)) is { } again) return Refuse("set_field", again);
 
         text ??= "";
@@ -1283,10 +1326,11 @@ internal sealed partial class ComputerTools(
                  "Prefer this to clicking whenever the control is listed.")]
     private async Task<string> PressControl(
         [Description("The control's number in the latest control list.")] int control,
+        [Description(ControlNameHelp)] string? name = null,
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
-        if (!TryControl(control, out var target, out var error)) return Refuse("press_control", error);
+        if (!TryControl(ref control, name, out var target, out var error)) return Refuse("press_control", error);
         if (Repeats(ControlKey("press_control", target, "")) is { } again) return Refuse("press_control", again);
 
         _log.LogInformation("Press control [{Control}] {Type}", control, target.Type);
@@ -1300,10 +1344,11 @@ internal sealed partial class ComputerTools(
     private async Task<string> SetChecked(
         [Description("The control's number in the latest control list.")] int control,
         [Description("true to check it, false to uncheck it.")] bool @checked,
+        [Description(ControlNameHelp)] string? name = null,
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
-        if (!TryControl(control, out var target, out var error)) return Refuse("set_checked", error);
+        if (!TryControl(ref control, name, out var target, out var error)) return Refuse("set_checked", error);
         if (Repeats(ControlKey("set_checked", target, @checked.ToString())) is { } again) return Refuse("set_checked", again);
         if (target.Checked == @checked) return $"[{control}] {Label(target)} is already {(@checked ? "checked" : "unchecked")}. Nothing to do.";
 
@@ -1318,10 +1363,11 @@ internal sealed partial class ComputerTools(
     private async Task<string> SelectOption(
         [Description("The drop-down's or list's number in the latest control list.")] int control,
         [Description("The entry's text as it appears in the list.")] string option,
+        [Description(ControlNameHelp)] string? name = null,
         CancellationToken cancellationToken = default)
     {
         if (!Begin(out var stop)) return stop;
-        if (!TryControl(control, out var target, out var error)) return Refuse("select_option", error);
+        if (!TryControl(ref control, name, out var target, out var error)) return Refuse("select_option", error);
         if (Repeats(ControlKey("select_option", target, option ?? "")) is { } again) return Refuse("select_option", again);
 
         option ??= "";
@@ -1361,6 +1407,52 @@ internal sealed partial class ComputerTools(
         refusal = guard?.CheckPoint(point);
         return refusal is null ? point : null;
     }
+
+    private const string ControlNameHelp =
+        "The control's name, as the latest control list shows it. Always give it: numbers change with every list, and " +
+        "FlowDesk checks that this is still the control you mean.";
+
+    /// <summary>
+    /// The control with this number, when it also has the name the model gave. A model sometimes uses a number from an
+    /// earlier list, which now belongs to something else. The name says what it means: the one control of that name is
+    /// taken instead, and without one the model is told what the number is now. The same call again is carried out, for
+    /// a control the model has its own word for.
+    /// </summary>
+    private bool TryControl(ref int id, string? name, out UiControl control, out string error)
+    {
+        var asked = (id, Plain(name));
+        var sure = _doubted == asked;
+        _doubted = null;
+        if (sure || !TryControl(id, out control, out error) || Means(control, name))
+            return TryControl(id, out control, out error);
+
+        var named = Controls!.Controls.Where(c => Plain(c.Name) == asked.Item2).ToList();
+        if (named.Count == 1)
+        {
+            _log.LogInformation("Control [{Given}] is not the one named; taking [{Control}], which is", id, named[0].Id);
+            id = named[0].Id;
+            return TryControl(id, out control, out error);
+        }
+        _doubted = asked;
+        error = $"[{id}] is now {Label(control)}, not \"{Abbreviate(name!.Trim(), 60)}\"" +
+                (named.Count == 0 ? ", which is not in the latest list: it may be on another page, or further down. " : $", which {named.Count} controls are called. ") +
+                "Nothing was done. Numbers change with every list: use the newest list and the screenshot.";
+        return false;
+    }
+
+    /// <summary>The number and name of the last call refused because they did not fit together.</summary>
+    private (int Id, string Name)? _doubted;
+
+    /// <summary>Whether the name can be meant for this control: the same, or part of it (lists shorten long names).</summary>
+    private static bool Means(UiControl control, string? name)
+    {
+        var (given, held) = (Plain(name), Plain(control.Name));
+        return given.Length == 0 || held.Length == 0 || given == Plain(control.Type) || given.Contains(held) || held.Contains(given);
+    }
+
+    private static string Plain(string? name) =>
+        string.Join(' ', (name ?? "").Split([' ', '\u00a0', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries))
+            .Trim('"', '…', '.', ':', '*', ' ').ToLowerInvariant();
 
     private bool TryControl(int id, out UiControl control, out string error)
     {
@@ -1442,7 +1534,7 @@ internal sealed partial class ComputerTools(
         if (!Begin(out var stop)) return stop;
         if (string.IsNullOrWhiteSpace(what)) return "Say what the screen shows is saved. Nothing was noted.";
         var shot = (captureScreen ?? computer.CaptureScreen)();
-        _proofs.Add(new SavedProof(what.Trim(), ImageEncoder.ToPng(shot, scaler.Scaled)));
+        _proofs.Add(new SavedProof(what.Trim(), ImageEncoder.ToPng(shot, scaler.Image)));
         if (_proofs.Count > MaxProofs) _proofs.RemoveAt(0);
         _enteredSinceProof = false;
         _log.LogInformation("Noted as saved: {What}", Sensitive.Text(what.Trim()));
@@ -1450,8 +1542,38 @@ internal sealed partial class ComputerTools(
         return "Noted, and this screen is kept as proof. Continue with the next action.";
     }
 
-    [Description("Call when every part of the task is done AND you have checked on screen that it worked (for example the record shows as saved).")]
-    private string TaskComplete([Description("What you did, including anything the requester should know.")] string summary)
+    /// <summary>The most the notes hold, in all: they are shown with every screenshot.</summary>
+    internal const int MaxFoundText = 4_000;
+
+    private readonly List<string> _found = [];
+
+    /// <summary>What the model noted down while reading, one line each; null when nothing.</summary>
+    internal string? FoundText() => _found.Count == 0 ? null : string.Join("\n", _found.Select(f => "- " + f));
+
+    [Description("Writes down something you read on the screen that the task asks about, or that you need on another page or in " +
+                 "another application: names, numbers, codes, dates, exactly as they read. Call it as soon as you have read it, before " +
+                 "you scroll or leave the page: old screenshots are taken away, and your notes stay. It does not act on the computer.")]
+    private string NoteFound([Description("What you read, with what it is, for example \"Mail 1: from Robin Hart, reference LK-204\".")] string what)
+    {
+        if (!Begin(out var stop)) return stop;
+        if (string.IsNullOrWhiteSpace(what)) return "Say what you read. Nothing was noted.";
+        var note = what.Trim().ReplaceLineEndings(" ");
+        if (_found.Contains(note, StringComparer.OrdinalIgnoreCase)) return "That is in your notes already. Continue with the next action.";
+        if (_found.Sum(f => f.Length) + note.Length > MaxFoundText)
+            return "Your notes are full. Nothing was noted: finish with what you have, and give it in task_complete.";
+        _found.Add(note);
+        LogData.Add(note);
+        _log.LogInformation("Noted: {Found}", Sensitive.Data(note));
+        report(ProgressKind.Info, "Noted: " + note);
+        return "Noted; it is shown to you from now on. Continue with the next action, or call task_complete with the whole answer " +
+               "when you have everything the task asks for.";
+    }
+
+    [Description("Call when every part of the task is done AND you have checked on screen that it worked (for example the record shows as saved), " +
+                 "or when you have read everything the task asks about.")]
+    private string TaskComplete([Description("What you did, including anything the requester should know. When the task asks to read, find or " +
+                                             "tell something, the whole answer goes here, with every value as it reads on the screen: " +
+                                             "this text is all the requester gets.")] string summary)
     {
         _log.LogInformation("The model called task_complete");
         Outcome = ToolOutcome.Completed;
@@ -1585,7 +1707,7 @@ internal sealed partial class ComputerTools(
         if (!scaler.IsInScaledBounds(x, y))
         {
             point = default;
-            error = $"({x}, {y}) is outside the screenshot ({scaler.Scaled.Width}x{scaler.Scaled.Height}). No action taken.";
+            error = $"({x}, {y}) is outside the screenshot ({scaler.Range}). No action taken.";
             return false;
         }
 

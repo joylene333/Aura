@@ -181,13 +181,11 @@ public sealed class FileWebRunRecorder(string directory, ILogger<FileWebRunRecor
 
         private void Write(int step, string kind, string message)
         {
-            var line = JsonSerializer.Serialize(new
-            {
-                Time = owner.Clock().ToString("O", CultureInfo.InvariantCulture),
-                Step = step,
-                Kind = kind,
-                Message = message,
-            }, LineJson);
+            var line = JsonSerializer.Serialize(NamedValues.Of(
+                ("time", owner.Clock().ToString("O", CultureInfo.InvariantCulture)),
+                ("step", step),
+                ("kind", kind),
+                ("message", message)), LineJson);
             lock (_gate)
             {
                 if (!_disposed) _steps.WriteLine(line);

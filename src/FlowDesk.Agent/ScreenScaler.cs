@@ -11,10 +11,15 @@ namespace FlowDesk.Agent;
 /// </remarks>
 public sealed class ScreenScaler
 {
-    private readonly int _maxWidth, _maxHeight;
+    /// <summary>The scale of a model that gives positions from 0 to 1000 in both directions, whatever the picture's size.</summary>
+    public const int ThousandScale = 1000;
 
-    public ScreenScaler(ScreenSize physical, int maxWidth, int maxHeight, ScreenPoint origin = default)
+    private readonly int _maxWidth, _maxHeight;
+    private readonly bool _thousand;
+
+    public ScreenScaler(ScreenSize physical, int maxWidth, int maxHeight, ScreenPoint origin = default, bool thousand = false)
     {
+        _thousand = thousand;
         _maxWidth = maxWidth;
         _maxHeight = maxHeight;
         Show(physical, origin);
@@ -29,9 +34,10 @@ public sealed class ScreenScaler
         Physical = physical;
         Origin = origin;
         var factor = Math.Min(1.0, Math.Min(_maxWidth / (double)physical.Width, _maxHeight / (double)physical.Height));
-        Scaled = new ScreenSize(
+        Image = new ScreenSize(
             Math.Max(1, (int)Math.Round(physical.Width * factor)),
             Math.Max(1, (int)Math.Round(physical.Height * factor)));
+        Scaled = _thousand ? new ScreenSize(ThousandScale, ThousandScale) : Image;
     }
 
     /// <summary>The size of the display the screenshot shows, in physical pixels.</summary>
@@ -40,10 +46,36 @@ public sealed class ScreenScaler
     /// <summary>Where that display's top-left is in the computer's coordinates; (0, 0) for the primary display.</summary>
     public ScreenPoint Origin { get; private set; }
 
-    /// <summary>The size of the image the model sees.</summary>
+    /// <summary>The size of the image the model sees, in its own pixels.</summary>
+    public ScreenSize Image { get; private set; }
+
+    /// <summary>
+    /// How far positions go in the model's coordinates: the image's size for a model that answers in its pixels, or
+    /// 1000 by 1000 for one that answers on that scale (see <see cref="PositionScale"/>).
+    /// </summary>
     public ScreenSize Scaled { get; private set; }
 
-    public bool IsInScaledBounds(int x, int y) => x >= 0 && y >= 0 && x < Scaled.Width && y < Scaled.Height;
+    /// <summary>What the model's coordinates are, as it reads it.</summary>
+    public string Unit => _thousand ? PositionScale.ThousandUnit : PositionScale.PixelUnit;
+
+    /// <summary>Where positions can be, as the model reads it.</summary>
+    public string Range => _thousand ? $"0 to {ThousandScale}" : $"{Image.Width}x{Image.Height}";
+
+    /// <summary>The wording of a tool or note for this model: its texts are written for positions in screenshot pixels.</summary>
+    public string Wording(string text) =>
+        _thousand ? text.Replace(PositionScale.PixelUnit, PositionScale.ThousandUnit, StringComparison.Ordinal) : text;
+
+    /// <summary>A length across, and one down, given in pixels of the image, in the model's coordinates.</summary>
+    public int Across(int imagePixels) => (int)Math.Round(imagePixels * (Scaled.Width / (double)Image.Width));
+    public int Down(int imagePixels) => (int)Math.Round(imagePixels * (Scaled.Height / (double)Image.Height));
+
+    /// <summary>A point in the computer's coordinates, in pixels of the image the model sees: where to draw on it.</summary>
+    public ScreenPoint ToImage(ScreenPoint physical) => new(
+        (int)Math.Round((physical.X - Origin.X) * (Image.Width / (double)Physical.Width)),
+        (int)Math.Round((physical.Y - Origin.Y) * (Image.Height / (double)Physical.Height)));
+
+    public bool IsInScaledBounds(int x, int y) => x >= 0 && y >= 0 &&
+        (_thousand ? x <= Scaled.Width && y <= Scaled.Height : x < Scaled.Width && y < Scaled.Height);
 
     /// <summary>A point of the screenshot in the computer's coordinates, where the mouse goes.</summary>
     public ScreenPoint ToPhysical(int x, int y)

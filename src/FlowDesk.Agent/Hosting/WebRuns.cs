@@ -1,6 +1,9 @@
+using System.Reflection;
+
 namespace FlowDesk.Agent.Hosting;
 
 /// <summary>The kinds of web work FlowDesk does in its own hidden browser, beside any desktop task.</summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public enum WebRunKind
 {
     Search,

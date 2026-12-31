@@ -113,6 +113,16 @@ def test_a_runs_page_is_open_only_while_the_run_lasts(monkeypatch):
     assert client.get(f"/flowdesk/try/{code}/").status_code == 404
 
 
+def test_the_time_a_run_may_take_goes_to_flowdesk():
+    client = TestClient(app)
+    for wrong in [0, 121, "5", True]:
+        assert client.post("/flowdesk/practice", headers=ADMIN, json={"task": "form", "minutes": wrong}).status_code == 400
+    started = client.post("/flowdesk/practice", headers=ADMIN, json={"task": "form", "minutes": 30}).json()
+    assert practice.sent(started["request"], "t1") == {"requireApproval": False, "timeoutSeconds": 1800}
+    usual = client.post("/flowdesk/practice", headers=ADMIN, json={"task": "spreadsheet"}).json()
+    assert practice.sent(usual["request"], "t2") == {} == practice.sent("Something else", "t3")
+
+
 def test_the_page_is_at_the_address_the_computer_connects_to(monkeypatch):
     monkeypatch.setenv("FLOWDESK_DEVICE_URL", "wss://desk.example.org")
     get_config.cache_clear()

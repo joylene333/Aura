@@ -1,6 +1,9 @@
+using System.Reflection;
+
 namespace FlowDesk.Agent;
 
 /// <summary>The kind of computer FlowDesk operates. It decides the wording the model reads and the shortcuts it uses.</summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public enum DesktopPlatform
 {
     Windows,

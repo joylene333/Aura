@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -13,12 +14,16 @@ namespace FlowDesk.Agent.Routines;
 /// <summary>A step that could not be done, with a reason a person can act on.</summary>
 public sealed class RoutineStepException(string message) : Exception(message);
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 internal sealed record PageField(string Kind, string Label, string Css, IReadOnlyList<string>? Options, int? OptionCount, string? Value);
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 internal sealed record PagerInfo(IReadOnlyList<int> Pages, int? Current, bool HasNext);
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 internal sealed record PageList(int Rows, string RowsCss, Dictionary<string, int> Links, IReadOnlyList<string> Sample, PagerInfo? Pager);
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 internal sealed record PageView(string Title, string Url, IReadOnlyList<PageField> Fields, IReadOnlyList<PageList> Lists, string Text);
 
 internal sealed record CollectedLink(string Url, string? Title, string Type);
@@ -282,7 +287,8 @@ internal sealed class WebPage : IAsyncDisposable
         return changed;
     }
 
-    private sealed record Quiet(int Mutations, double Idle);
+    [Obfuscation(Exclude = true, ApplyToMembers = true)]
+    internal sealed record Quiet(int Mutations, double Idle);
 
     /// <summary>Chooses an option in a dropdown, by its text. Returns the option's text as the page has it.</summary>
     public async Task<string> ChooseAsync(string? target, string? label, string value, CancellationToken cancellationToken)
@@ -395,11 +401,14 @@ internal sealed class WebPage : IAsyncDisposable
         await SettleAsync(Volatile.Read(ref _navigations), TimeSpan.Zero, TimeSpan.FromSeconds(10), cancellationToken);
     }
 
-    private sealed record RowLink(string Href, string? Text, string Type);
+    [Obfuscation(Exclude = true, ApplyToMembers = true)]
+    internal sealed record RowLink(string Href, string? Text, string Type);
 
-    private sealed record Row(string Title, bool Match, IReadOnlyList<RowLink> Links, int Main = -1);
+    [Obfuscation(Exclude = true, ApplyToMembers = true)]
+    internal sealed record Row(string Title, bool Match, IReadOnlyList<RowLink> Links, int Main = -1);
 
-    private sealed record RowsJson(IReadOnlyList<Row>? Rows, string? Error);
+    [Obfuscation(Exclude = true, ApplyToMembers = true)]
+    internal sealed record RowsJson(IReadOnlyList<Row>? Rows, string? Error);
 
     private async Task<IReadOnlyList<Row>> ReadRowsAsync(string rowsCss, string? linksCss, string? where)
     {
@@ -412,7 +421,8 @@ internal sealed class WebPage : IAsyncDisposable
     private async Task<string> SignatureAsync(string rowsCss) =>
         await CallAsync("rows => window.__flowdesk.signature(rows)", rowsCss) ?? "";
 
-    private sealed record NextPage(string? Number, string? Next, int? Current);
+    [Obfuscation(Exclude = true, ApplyToMembers = true)]
+    internal sealed record NextPage(string? Number, string? Next, int? Current);
 
     /// <summary>
     /// The links of a list's rows, page after page. Rows without a part whose whole text is <paramref name="where"/> are
@@ -583,7 +593,8 @@ internal sealed class WebPage : IAsyncDisposable
         return false;
     }
 
-    private sealed record Fetched(int Status, string? Type, string? Disposition, string? Url, string? Data, bool TooBig, string? Error);
+    [Obfuscation(Exclude = true, ApplyToMembers = true)]
+    internal sealed record Fetched(int Status, string? Type, string? Disposition, string? Url, string? Data, bool TooBig, string? Error);
 
     /// <summary>Downloads each link into the folder, skipping files already there. Never throws for one file.</summary>
     public async Task<List<WebRoutineFile>> DownloadAsync(IReadOnlyList<CollectedLink> links, string folder, Dictionary<string, string> namesThisRun,

@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace FlowDesk.Contracts;
 
 /// <summary>
@@ -5,6 +7,7 @@ namespace FlowDesk.Contracts;
 /// sent in <see cref="AgentSocketProtocol.MessageTypes.SettingsApply"/> when FlowDesk connects and whenever someone
 /// saves. FlowDesk keeps the last ones it got. Names for applications are not here: they come with each task.
 /// </summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class ComputerSettings
 {
     /// <summary>Programs FlowDesk may open besides the installed applications (or instead of them).</summary>
@@ -34,4 +37,5 @@ public sealed class ComputerSettings
 }
 
 /// <summary>A program FlowDesk may open: the name people use, the full path on this computer, optional arguments.</summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed record ListedApplication(string Name, string Path, string? Arguments = null);

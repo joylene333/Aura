@@ -517,11 +517,9 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
             return;
         }
         using var scope = _logger.BeginScope("web search {Run}", WebRunText.ShortId(id));
-        using var recording = StartRecording(WebRunKind.Search, id, new
-        {
-            request.SearchId, request.Query, request.MaxPages,
-            Model = request.Llm is { } llm ? new { llm.Provider, llm.Model, llm.Endpoint } : null, // never the key
-        });
+        using var recording = StartRecording(WebRunKind.Search, id, NamedValues.Of(
+            ("searchId", request.SearchId), ("query", request.Query), ("maxPages", request.MaxPages),
+            ("model", NamedValues.Of(request.Llm))));
         var started = DateTimeOffset.Now;
         WebSearchResult result;
         WebRunFinished? finished = null;
@@ -585,12 +583,11 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
         var mode = !string.IsNullOrWhiteSpace(request.Prompt)
             ? request.Routine is null ? "first time: done with the model, and the steps are kept" : "done before: the learned steps run without the model"
             : !string.IsNullOrWhiteSpace(request.Learn) ? "learning a routine with the model" : "running a saved routine";
-        using var recording = StartRecording(WebRunKind.Routine, id, new
-        {
-            request.RunId, request.Prompt, request.Learn, request.Name, request.Folder, request.Inputs, Mode = mode,
-            Routine = request.Routine, // the learned steps the server sent, if any
-            Model = request.Llm is { } llm ? new { llm.Provider, llm.Model, llm.Endpoint } : null, // never the key
-        });
+        using var recording = StartRecording(WebRunKind.Routine, id, NamedValues.Of(
+            ("runId", request.RunId), ("prompt", request.Prompt), ("learn", request.Learn), ("name", request.Name),
+            ("folder", request.Folder), ("inputs", request.Inputs), ("mode", mode),
+            ("routine", request.Routine), // the learned steps the server sent, if any
+            ("model", NamedValues.Of(request.Llm))));
         // The routine's own tab takes a picture for the recording after each step (see WebPage).
         WebRunRecording.Current = recording is NullWebRunRecording ? null : recording;
         var started = DateTimeOffset.Now;

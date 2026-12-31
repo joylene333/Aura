@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace FlowDesk.Contracts;
 
 /// <summary>
@@ -5,6 +7,7 @@ namespace FlowDesk.Contracts;
 /// (open a page, choose a value in a dropdown, click a button, collect a list's links over all its pages, download
 /// them). Routines are data: a fixed set of <see cref="WebRoutineActions"/>, never code.
 /// </summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class WebRoutine
 {
     public required string Name { get; init; }
@@ -17,6 +20,7 @@ public sealed class WebRoutine
     public required IReadOnlyList<WebRoutineStep> Steps { get; init; }
 }
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class WebRoutineInput
 {
     /// <summary>Letters, digits and underscores, such as <c>category</c>.</summary>
@@ -55,9 +59,10 @@ public static class WebRoutineActions
     /// <summary>Clicks a button that starts a download, and saves the file.</summary>
     public const string ClickDownload = "clickDownload";
 
-    public static readonly IReadOnlyList<string> All = [Open, Fill, Choose, Click, WaitFor, Collect, Download, ClickDownload];
+    public static readonly IReadOnlyList<string> All = new[] { Open, Fill, Choose, Click, WaitFor, Collect, Download, ClickDownload };
 }
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class WebRoutineStep
 {
     /// <summary>One of <see cref="WebRoutineActions"/>.</summary>
@@ -112,6 +117,7 @@ public sealed class WebRoutineStep
 /// Sent by the server: do a request in plain words (<see cref="Prompt"/>), replay a routine, or learn one (with the
 /// model) from instructions.
 /// </summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class WebRoutineRequest
 {
     public required string RunId { get; init; }
@@ -152,6 +158,7 @@ public sealed class WebRoutineRequest
     public string? Folder { get; init; }
 }
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public enum WebRoutineOutcome
 {
     Succeeded,
@@ -159,6 +166,7 @@ public enum WebRoutineOutcome
     Cancelled,
 }
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class WebRoutineResult
 {
     public required string RunId { get; init; }
@@ -206,6 +214,7 @@ public sealed class WebRoutineResult
 }
 
 /// <summary>Sent while a routine runs: one line of what it did ("3. Click \"Search\"").</summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class WebRoutineProgress
 {
     public required string RunId { get; init; }
@@ -219,6 +228,7 @@ public static class WebRoutineFileStatus
     public const string Failed = "failed";
 }
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class WebRoutineFile
 {
     public required string Name { get; init; }
@@ -235,6 +245,7 @@ public sealed class WebRoutineFile
     public string? Error { get; init; }
 }
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class WebRoutineLink
 {
     public required string Url { get; init; }

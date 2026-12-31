@@ -140,6 +140,15 @@ public sealed class WindowTests : IDisposable
     });
 
     [Fact]
+    public Task A_start_that_fails_is_shown() => InWindow(Paired(), async () =>
+    {
+        _runtime.StartFailure = new TypeLoadException("Could not load a type.");
+        await _model.StartAsync();
+        Assert.True(Says("Offline"));
+        Assert.Contains("could not start", _model.ConnectionDetail);
+    });
+
+    [Fact]
     public Task A_refused_computer_is_asked_for_a_new_key() => InWindow(Paired(), () =>
     {
         _runtime.PairingRefused = true;
@@ -260,7 +269,12 @@ public sealed class WindowTests : IDisposable
         public bool IsBusy { get; set; }
         public int ActiveWebRuns => 0;
         public bool PairingRefused { get; set; }
-        public Task ApplyAsync(FlowDeskSettings settings) { Used.Add(settings); return Task.CompletedTask; }
+        public Exception? StartFailure { get; set; }
+        public Task ApplyAsync(FlowDeskSettings settings)
+        {
+            Used.Add(settings);
+            return StartFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
+        }
         public void CancelCurrentTask() { }
         public int StopWebRuns() => 0;
 

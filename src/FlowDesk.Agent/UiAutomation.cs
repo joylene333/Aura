@@ -196,7 +196,7 @@ public static class UiControlList
             return text.ToString();
         }
 
-        text.AppendLine(". Use these numbers with set_field, press_control, set_checked and select_option; positions are screenshot pixels:");
+        text.AppendLine(". Use these numbers with set_field, press_control, set_checked and select_option; positions are " + scaler.Unit + ":");
         foreach (var control in snapshot.Controls)
         {
             var center = scaler.ToScaled(control.Bounds.Center);
