@@ -43,7 +43,7 @@ Only the server needs the update. The FlowDesk app and the FlowDesk Agent block 
    ```
 
    For a later update, use another name than `backup-practice`.
-4. Run `flowdesk-practice --list`.
+4. In the same terminal and folder, run `flowdesk-practice --list`.
 
 **Pass:** you see the 8 tasks.
 
@@ -70,9 +70,10 @@ Only the server needs the update. The FlowDesk app and the FlowDesk Agent block 
 
 1. On the computer, check that FlowDesk is running, and that its browser opens `<FlowDesk address>`. Close the spreadsheet, the
    text editor and any private windows: FlowDesk takes pictures of the screen.
-2. On the server, in the `server` folder, start one task:
+2. On the server, in the `server` folder, start one task. The first line is needed in every new terminal:
 
    ```bash
+   source .venv/bin/activate
    flowdesk-practice --flow <RobilityFlow address>/api/v1/run/<flow id> --tasks popup
    ```
 
@@ -115,6 +116,7 @@ times before you decide: a model does not do the same thing every time.
 
 | You see | Do this |
 | --- | --- |
+| `flowdesk-practice: command not found` | In the `server` folder, run `source .venv/bin/activate` and try again. Still not found: run `pip install -e ".[postgres]"` there, which adds the command, and look for an error in what it prints |
 | `it did not reach a computer as a desktop task` | Check that FlowDesk is running on the computer, and the four fields in part 2. Try the flow in its Playground |
 | `refused the admin token` or `FLOWDESK_ADMIN_TOKEN is not set` | Run the command in the `server` folder, where `.env` is, or add `--env-file` with the settings file's path |
 | `The FlowDesk server at … does not answer` | Look at `cat flowdesk.log`. If the server runs, add `--server <FlowDesk address>` |
