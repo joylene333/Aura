@@ -317,7 +317,18 @@ public sealed class ComputerUseAgent(
                     dataCheck = null;
                     var (question, usage) = await checkedData;
                     CountUsage(usage);
-                    if (question is not null)
+                    // The check does not see the screen. Data given to be entered is asked about at once: the person has to
+                    // say what is right. In a task that is only words, what it misses is often on the screen (the room's
+                    // name on the booking page), so the agent, who sees it, decides whether to ask.
+                    if (question is not null && DescribeData(request.Data) is null)
+                    {
+                        _logger.LogInformation("The task has no data: the question goes to the agent, who can see the screen");
+                        history.Add(new ChatMessage(ChatRole.User,
+                            $"A check of the task's words, made without seeing the screen, wondered: {question} " +
+                            "Look for the answer on the screen and go on with the task. Ask the person with ask_user only when the task " +
+                            "cannot be done without it and the application does not show it; never make up a value."));
+                    }
+                    else if (question is not null)
                     {
                         Report(ProgressKind.Info, $"FlowDesk checked the task's data and has a question: {question}");
                         UserInputReply reply;

@@ -361,8 +361,10 @@ and less to read per step. FlowDesk also trims its own waits.
   task's instructions and data while the application opens and the first steps run (`CheckDataFirst`). It asks only
   about a value to enter, send or create that is missing, or two values that contradict each other, never about
   something a person would find on the screen. It is told today's date, as the agent is, so "Friday" is a day and not
-  a question. Its question goes
-  to the person as soon as it is back, and their answer goes to the model. Dismissing it stops the task.
+  a question. When the task came with data to enter, its question goes to the person as soon as it is back, and their
+  answer goes to the model; dismissing it stops the task. In a task that is only words, the question goes to the agent
+  instead: the check does not see the screen, where the answer often is, so the agent looks there first and asks the
+  person only when it has to.
 * **Shorter waits.** After an action FlowDesk waits until two looks at the screen in a row, 100 ms apart, are alike
   (after at least 150 ms, `MinSettleDelay`), instead of always waiting; a slow screen is waited for up to 1.5 s
   (`SettleDelay`). `WaitForStillScreen = false` brings back the fixed pause. The control list and the focused field
