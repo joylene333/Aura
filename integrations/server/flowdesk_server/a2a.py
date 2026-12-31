@@ -140,6 +140,11 @@ async def stop_abandoned(broker: Broker, device_id: str, task_id: str | None = N
         return
     logger.info("The caller following task %s hung up (its flow was stopped): stopping the task", task_id)
     await broker.send_to_device(device_id, {"type": p.CANCEL, "taskId": task_id})
+    await mark_delivered(broker, task_id)
+
+
+async def mark_delivered(broker: Broker, task_id: str) -> None:
+    """Nobody waits for this task's end any more, so the next message starts a new task instead of being given it."""
     await broker.set_value(f"a2a-delivered:{task_id}", "1")
 
 
@@ -680,7 +685,7 @@ class FlowDeskRequestHandler(RequestHandler):
         return (await broker.get_value(f"a2a-delivered:{task_id}")) is not None
 
     async def _mark_delivered(self, broker: Broker, task_id: str) -> None:
-        await broker.set_value(f"a2a-delivered:{task_id}", "1")
+        await mark_delivered(broker, task_id)
 
     def _follow(self, broker: Broker, view: TaskView, device_id: str, cursor: int):
         return follow(broker, view.task_id, device_id, start=cursor, dispatched_at=dispatched_event(view.events).get("at"),
