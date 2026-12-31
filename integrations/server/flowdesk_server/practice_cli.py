@@ -178,8 +178,8 @@ def run_one(server: Server, name: str, apps: dict, send, minutes: float) -> dict
 
 def _why(sending: Sending) -> str:
     said = f"The answer was: {' '.join(sending.answer.split())[:500]}\n" if sending.answer else ""
-    return said + ("Check that the computer is on and FlowDesk runs there. A flow needs the FlowDesk Agent block with Work set to Desktop task, "
-                   "and a Chat Output. Try it in the Playground first.")
+    return said + ("Check that the computer is on and FlowDesk runs there. In the flow's FlowDesk Agent block, Agent must be Desktop Task, "
+                   "and Computer Key this computer's. Try it in the Playground first.")
 
 
 def _wrong(name: str, state: dict, problem: str) -> dict:
