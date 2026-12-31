@@ -392,7 +392,7 @@ use FlowDesk's internal address. If the calls must go through IIS, raise the tim
 
 1. Sign in to RobilityFlow and click **FlowDesk**. You should see the Computers page with "Signed in as" your user name.
 2. Type a computer name and click **Add computer**. The page shows two keys. On that PC, paste the **pairing key**
-   into FlowDesk (tray icon → Settings → Pairing key). Within a few seconds the row shows **online**.
+   into FlowDesk, which asks for it when it opens. Within a few seconds the row shows **online**.
 3. Copy the **A2A key**. Use it in your flow's A2A components as Step 7 shows. The A2A key is shown only once: if it
    is lost, click **New A2A key** (the old one stops working).
 4. Sign in as another RobilityFlow user. They should **not** see your computer, unless `FLOWDESK_EMBED_SHARED=true`.

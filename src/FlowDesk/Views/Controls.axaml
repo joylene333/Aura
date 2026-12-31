@@ -1,0 +1,178 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Plain Avalonia styles, so FlowDesk looks the same on Windows, Mac and Linux. One radius (4), one line weight. -->
+
+  <!-- Text -->
+  <Style Selector="TextBlock.title">
+    <Setter Property="FontSize" Value="26" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="LetterSpacing" Value="-0.4" />
+    <Setter Property="LineHeight" Value="32" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="TextBlock.heading">
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.quiet">
+    <Setter Property="Foreground" Value="{DynamicResource Quiet}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="LineHeight" Value="20" />
+  </Style>
+  <Style Selector="TextBlock.problem">
+    <Setter Property="Foreground" Value="{DynamicResource Bad}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="LineHeight" Value="20" />
+  </Style>
+  <Style Selector="TextBlock.label">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Margin" Value="0,0,0,6" />
+  </Style>
+
+  <!-- The state's dot -->
+  <Style Selector="Ellipse.state">
+    <Setter Property="Width" Value="8" />
+    <Setter Property="Height" Value="8" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Fill" Value="{DynamicResource Trying}" />
+  </Style>
+  <Style Selector="Ellipse.state.online"><Setter Property="Fill" Value="{DynamicResource Good}" /></Style>
+  <Style Selector="Ellipse.state.offline"><Setter Property="Fill" Value="{DynamicResource Bad}" /></Style>
+
+  <!-- Boxes to type in -->
+  <Style Selector="TextBox">
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="Padding" Value="12,9" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Edge}" />
+    <Setter Property="PlaceholderForeground" Value="{DynamicResource Quiet}" />
+  </Style>
+
+
+  <Style Selector="TextBox:empty /template/ TextBlock#PART_Placeholder">
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="Foreground" Value="{DynamicResource Quiet}" />
+  </Style>
+
+  <!-- Buttons: ink for the one main action, outline for the others, plain text for the ones beside them -->
+  <Style Selector="Button">
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="14,0" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Edge}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Tray}" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
+  </Style>
+  <Style Selector="Button.main">
+    <Setter Property="Background" Value="{DynamicResource Ink}" />
+    <Setter Property="Foreground" Value="{DynamicResource Paper}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="Padding" Value="24,0" />
+  </Style>
+  <Style Selector="Button.main:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.main:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource InkOver}" />
+    <Setter Property="Foreground" Value="{DynamicResource Paper}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource InkOver}" />
+  </Style>
+  <Style Selector="Button.text">
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="Foreground" Value="{DynamicResource Quiet}" />
+  </Style>
+  <!-- On the green band -->
+  <Style Selector="Button.stop">
+    <Setter Property="Background" Value="White" />
+    <Setter Property="Foreground" Value="#15191D" />
+    <Setter Property="BorderBrush" Value="White" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="Padding" Value="28,0" />
+  </Style>
+  <Style Selector="Button.stop:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.stop:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#DDF3E7" />
+    <Setter Property="Foreground" Value="#15191D" />
+    <Setter Property="BorderBrush" Value="#DDF3E7" />
+  </Style>
+
+  <!-- What FlowDesk is doing: quiet when it waits, the green of the frame around the screen while it works -->
+  <Style Selector="Border.now">
+    <Setter Property="Background" Value="{DynamicResource Tray}" />
+    <Setter Property="Padding" Value="28,24" />
+  </Style>
+  <Style Selector="Border.now.working">
+    <Setter Property="Background" Value="#0B7A46" />
+  </Style>
+  <Style Selector="Border.now.working TextBlock">
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+
+  <!-- Tabs -->
+  <Style Selector="TabControl">
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="TabItem">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="MinHeight" Value="52" />
+    <Setter Property="Height" Value="52" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Margin" Value="0,0,28,0" />
+    <Setter Property="Foreground" Value="{DynamicResource Quiet}" />
+  </Style>
+  <Style Selector="TabItem /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="TabItem:pointerover /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource Ink}" />
+  </Style>
+  <Style Selector="TabItem:selected">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+  </Style>
+  <Style Selector="TabItem:selected /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource Ink}" />
+  </Style>
+  <Style Selector="TabItem:selected /template/ Border#PART_SelectedPipe">
+    <Setter Property="Background" Value="{DynamicResource Ink}" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Margin" Value="0" />
+  </Style>
+
+  <!-- The log: a line under each row -->
+  <Style Selector="ListBox.log">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="ListBox.log ListBoxItem">
+    <Setter Property="Padding" Value="28,9" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Setter Property="CornerRadius" Value="0" />
+  </Style>
+  <Style Selector="ListBox.log ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter, ListBox.log ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Tray}" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+  </Style>
+
+  <!-- A setting: its name, its value, and what can be done with it -->
+  <Style Selector="Border.row">
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+    <Setter Property="Padding" Value="0,6" />
+    <Setter Property="MinHeight" Value="45" />
+  </Style>
+  <Style Selector="Border.row TextBlock">
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+</Styles>

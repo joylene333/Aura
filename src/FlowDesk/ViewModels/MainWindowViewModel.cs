@@ -18,19 +18,25 @@ public sealed record ActivityItem(DateTimeOffset Time, string Kind, string Messa
 public partial class MainWindowViewModel : ViewModelBase
 {
     private const int MaxActivityItems = 500;
-    private readonly AgentRuntime _runtime;
+    private const string IdleDetail = "Work sent to this computer starts by itself. Move the mouse at any time to take back control.";
+    private readonly IAgentRuntime _runtime;
     private readonly SettingsStore _store;
     private readonly ILogger _log = AppLogging.For<MainWindowViewModel>();
+    private readonly Action<FlowDeskSettings> _applyToComputer;
     private FlowDeskSettings _settings;
+    private FlowDeskSettings? _before; // the pairing to go back to while a new one is being tried
     private bool _restartWhenIdle;
 
-    public MainWindowViewModel(AgentRuntime runtime, SettingsStore store, FlowDeskSettings settings)
+    public MainWindowViewModel(IAgentRuntime runtime, SettingsStore store, FlowDeskSettings settings,
+        Action<FlowDeskSettings>? applyToComputer = null)
     {
+        _applyToComputer = applyToComputer ?? ComputerSetup.Apply;
         _runtime = runtime;
         _store = store;
         _settings = settings;
-        LoadSettingsIntoForm(settings);
-        SelectedTab = settings.IsPaired ? 0 : 1;
+        ShowSettings(settings);
+        IsConnectScreen = !settings.IsPaired;
+        ConnectProblem = settings.IsPaired ? null : store.LoadProblem;
 
         _runtime.SettingsReceived += s => Dispatcher.UIThread.Post(() => _ = ApplyServerSettingsAsync(s));
         _runtime.ConnectionStateChanged += (state, message) => Dispatcher.UIThread.Post(() => OnConnectionChanged(state, message));
@@ -61,7 +67,8 @@ public partial class MainWindowViewModel : ViewModelBase
     // Connection
     [ObservableProperty] private string _connectionText = "Starting…";
     [ObservableProperty] private string _connectionDetail = "";
-    [ObservableProperty] private string _connectionColor = "#9E9AAE";
+    [ObservableProperty] private bool _isOnline;
+    [ObservableProperty] private bool _isOffline;
 
     // Current task
     [ObservableProperty]
@@ -80,20 +87,55 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>A desktop task, a web search or a web routine is running.</summary>
     public bool IsWorking => IsBusy || WebRunCount > 0;
     [ObservableProperty] private string _currentTaskTitle = "Waiting for work";
-    [ObservableProperty] private string _currentTaskDetail = "Tasks from the chat will appear here.";
+    [ObservableProperty] private string _currentTaskDetail = IdleDetail;
     [ObservableProperty] private string? _lastResult;
 
-    // Settings form
-    [ObservableProperty] private string _pairingKeyInput = "";
-    [ObservableProperty] private string _pairedWith = "Not paired yet.";
+    // The connect screen: shown in place of everything else until this computer is paired and connected.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanGoBack))]
+    private bool _isConnectScreen;
+
+    /// <summary>A pairing is being tried: FlowDesk keeps trying until it connects, is refused or is cancelled.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanGoBack))]
+    private bool _isPairing;
+
+    /// <summary>The new pairing is saved, so trying it can be cancelled.</summary>
+    [ObservableProperty] private bool _canCancelPairing;
+
+    /// <summary>The new pairing is still being saved: what the connection reports is about the one before it.</summary>
+    private bool IsSavingPairing => IsPairing && !CanCancelPairing;
+
+    /// <summary>The address and token are typed in, rather than one pairing key.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(KeyHint))]
+    private bool _isManualEntry;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(KeyHint))]
+    private string _pairingKeyInput = "";
     [ObservableProperty] private string _serverUrl = "";
     [ObservableProperty] private string _deviceToken = "";
+    [ObservableProperty] private string _pairingWith = "";
+    [ObservableProperty] private string? _connectProblem;
+
+    /// <summary>This computer has a pairing, so the connect screen can be left without a new one.</summary>
+    public bool CanGoBack => IsConnectScreen && !IsPairing && (_before ?? _settings).IsPaired;
+
+    /// <summary>Where the key in the box leads, so a key for another server is seen before it is used.</summary>
+    public string KeyHint => PairingKey.TryParse(PairingKeyInput, out var server, out _)
+        ? $"This key connects to {server}"
+        : "You get it when you add this computer, on the server's admin page or in the FlowDesk menu. It is shown only once.";
+
+    // Settings
+    [ObservableProperty] private string _pairedWith = "";
     [ObservableProperty] private string? _settingsMessage;
 
     // What the server's admin page set for this computer, shown read-only.
     [ObservableProperty] private string _managedHeading = "";
     [ObservableProperty] private string _managedApplications = "";
     [ObservableProperty] private string _managedRecording = "";
+    [ObservableProperty] private string _managedLogging = "";
     [ObservableProperty] private string _managedOverlay = "";
     [ObservableProperty] private string _managedStart = "";
     [ObservableProperty] private string _managedFolder = "";
@@ -102,7 +144,11 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>Where web routines save files when no folder is set.</summary>
     private static string DefaultRoutineFolder => FlowDesk.Agent.Routines.WebRoutineOptions.DefaultDownloadFolder();
 
+    public string ComputerName => Environment.MachineName;
+
     public string LogFolder => AppLogging.Directory;
+
+    public string RecordingsFolder => AgentRuntime.RecordingsDirectory;
 
     public string Version => $"v{AgentInfo.Version.Split('+')[0]}";
 
@@ -120,82 +166,152 @@ public partial class MainWindowViewModel : ViewModelBase
         AddActivity("Info", web == 0 ? "Stop requested." : $"Stop requested (and for {web} web run(s)).");
     }
 
+    /// <summary>Saves the pairing on the connect screen and connects with it. The screen stays until the server accepts it.</summary>
     [RelayCommand]
-    private async Task SaveSettingsAsync()
+    private async Task ConnectAsync()
     {
-        if (!string.IsNullOrWhiteSpace(PairingKeyInput))
+        string server, token;
+        if (IsManualEntry)
         {
-            if (!PairingKey.TryParse(PairingKeyInput, out var keyServer, out var keyToken))
+            (server, token) = (ServerUrl.Trim(), DeviceToken.Trim());
+            if (!Uri.TryCreate(server, UriKind.Absolute, out var uri) || !PairingKey.IsSupportedScheme(uri.Scheme))
             {
-                SettingsMessage = "That isn't a FlowDesk pairing key. Copy it again from the admin page of your FlowDesk server (/flowdesk/).";
+                ConnectProblem = "The server address must look like https://flowdesk.example.com (or wss://flowdesk.example.com).";
                 return;
             }
-            ServerUrl = keyServer;
-            DeviceToken = keyToken;
+            if (token.Length == 0)
+            {
+                ConnectProblem = "Enter the device token too.";
+                return;
+            }
         }
-
-        if (!string.IsNullOrWhiteSpace(ServerUrl) &&
-            (!Uri.TryCreate(ServerUrl.Trim(), UriKind.Absolute, out var uri) || !PairingKey.IsSupportedScheme(uri.Scheme)))
+        else if (string.IsNullOrWhiteSpace(PairingKeyInput))
         {
-            SettingsMessage = "The server address must look like https://flowdesk.example.com (or wss://flowdesk.example.com).";
+            ConnectProblem = "Paste the pairing key first.";
+            return;
+        }
+        else if (!PairingKey.TryParse(PairingKeyInput, out server, out token))
+        {
+            ConnectProblem = "That is not a FlowDesk pairing key. It starts with \"flowdesk1.\": copy the whole key again.";
             return;
         }
 
         if (_runtime.IsBusy || _runtime.ActiveWebRuns > 0)
         {
-            SettingsMessage = "Wait for the current task or web run to finish, or stop it, before changing settings.";
+            ConnectProblem = "FlowDesk is still working. Wait until it is done, or stop it, and connect then.";
             return;
         }
 
         // Only the pairing is set here; everything else comes from the server's admin page.
-        var settings = new FlowDeskSettings
+        var before = _before ?? _settings; // after a refused key, still the pairing that worked
+        ConnectProblem = null;
+        PairingWith = $"Connecting to {server}";
+        IsPairing = true;
+        if (!await TryUseAsync(WithPairing(_settings, server, token)))
         {
-            ServerUrl = ServerUrl.Trim(),
-            DeviceToken = DeviceToken.Trim(),
-            Applications = _settings.Applications,
-            StartWithWindows = _settings.StartWithWindows,
-            ShowOverlay = _settings.ShowOverlay,
-            OverlayColor = _settings.OverlayColor,
-            DetailedLogging = _settings.DetailedLogging,
-            RecordSessions = _settings.RecordSessions,
-            RoutineFolder = _settings.RoutineFolder,
-            OnlyListedApplications = _settings.OnlyListedApplications,
-            ManagedByServer = _settings.ManagedByServer,
-            SettingsProblem = _settings.SettingsProblem,
-        };
+            IsPairing = false;
+            return;
+        }
+        _before = before;
+        CanCancelPairing = true;
+        await StartConnectionAsync();
+    }
 
+    /// <summary>Stops trying the new pairing and goes back to the one there was, if any.</summary>
+    [RelayCommand]
+    private async Task CancelPairingAsync()
+    {
+        if (!IsPairing || !CanCancelPairing) return;
+        IsPairing = false;
+        ConnectProblem = null;
+        await RestoreAsync();
+    }
+
+    private async Task RestoreAsync()
+    {
+        if (_before is not { } before || !await TryUseAsync(before)) return;
+        _before = null;
+        OnPropertyChanged(nameof(CanGoBack));
+        await StartConnectionAsync();
+    }
+
+    /// <summary>Opens the connect screen for another pairing key; the pairing there is stays until that one is used.</summary>
+    [RelayCommand]
+    private void ChangePairing()
+    {
+        ConnectProblem = null;
+        IsConnectScreen = true;
+    }
+
+    [RelayCommand]
+    private async Task GoBackAsync()
+    {
+        ClearPairingInput();
+        ConnectProblem = null;
+        IsConnectScreen = false;
+        await RestoreAsync(); // when a new key was refused
+    }
+
+    [RelayCommand]
+    private void SwitchEntry()
+    {
+        IsManualEntry = !IsManualEntry;
+        ConnectProblem = null;
+    }
+
+    private static FlowDeskSettings WithPairing(FlowDeskSettings settings, string server, string token) => new()
+    {
+        ServerUrl = server,
+        DeviceToken = token,
+        Applications = settings.Applications,
+        StartWithWindows = settings.StartWithWindows,
+        ShowOverlay = settings.ShowOverlay,
+        OverlayColor = settings.OverlayColor,
+        DetailedLogging = settings.DetailedLogging,
+        RecordSessions = settings.RecordSessions,
+        RoutineFolder = settings.RoutineFolder,
+        OnlyListedApplications = settings.OnlyListedApplications,
+        ManagedByServer = settings.ManagedByServer,
+        SettingsProblem = settings.SettingsProblem,
+    };
+
+    private async Task<bool> TryUseAsync(FlowDeskSettings settings)
+    {
         try
         {
-            _store.Save(settings);
-            WindowsStartup.Apply(settings.StartWithWindows);
-            MacStartup.Apply(settings.StartWithWindows);
-            LinuxStartup.Apply(settings.StartWithWindows);
-            AppLogging.Apply(settings);
+            // Beside the window: the system's keyring may ask the person for a password first.
+            await Task.Run(() => _store.Save(settings));
+            _applyToComputer(settings);
         }
         catch (Exception ex)
         {
             _log.LogError(ex, "Could not save the settings");
-            SettingsMessage = $"Could not save: {ex.Message}";
-            return;
+            ConnectProblem = $"Could not save the pairing: {ex.Message}";
+            return false;
         }
-
         _settings = settings;
-        PairingKeyInput = "";
-        PairedWith = settings.IsPaired ? $"Paired with {settings.ServerUrl}" : "Not paired yet.";
-        SettingsMessage = "Saved. Connecting…";
+        ShowSettings(settings);
+        OnPropertyChanged(nameof(CanGoBack));
+        return true;
+    }
+
+    private async Task StartConnectionAsync()
+    {
         try
         {
-            await _runtime.ApplyAsync(settings);
+            await _runtime.ApplyAsync(_settings);
         }
         catch (Exception ex)
         {
-            // A command's error would otherwise end the app: the settings are saved, so say what failed.
-            _log.LogError(ex, "Saved the settings but could not apply them");
-            SettingsMessage = $"Saved, but could not connect with them: {ex.Message}";
-            return;
+            // A command's error would otherwise end the app: the pairing is saved, so say what failed.
+            _log.LogError(ex, "Saved the pairing but could not connect with it");
+            ConnectProblem = $"The pairing is saved, but FlowDesk could not connect with it: {ex.Message}";
+            IsPairing = false;
         }
-        if (settings.IsPaired) SelectedTab = 0;
     }
+
+    /// <summary>Keys do not stay in the window once they are used.</summary>
+    private void ClearPairingInput() => (PairingKeyInput, ServerUrl, DeviceToken) = ("", "", "");
 
     [RelayCommand]
     private void ClearActivity() => Activity.Clear();
@@ -229,54 +345,53 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
-    /// <summary>Every message the Settings page shows (validation errors included) also goes to the log.</summary>
+    /// <summary>What the window says went wrong also goes to the log.</summary>
     partial void OnSettingsMessageChanged(string? value)
     {
         if (!string.IsNullOrWhiteSpace(value)) _log.LogInformation("Settings: {Message}", value);
     }
 
-    private void LoadSettingsIntoForm(FlowDeskSettings settings)
+    partial void OnIsPairingChanged(bool value) => CanCancelPairing = false;
+
+    partial void OnConnectProblemChanged(string? value)
     {
-        ServerUrl = settings.ServerUrl;
-        DeviceToken = settings.DeviceToken;
-        PairedWith = settings.IsPaired ? $"Paired with {settings.ServerUrl}" : "Not paired yet.";
-        ShowManaged(settings);
+        if (!string.IsNullOrWhiteSpace(value)) _log.LogInformation("Connect screen: {Message}", value);
     }
 
-    /// <summary>Shows what the admin page set (or, before it has, what this computer uses).</summary>
-    private void ShowManaged(FlowDeskSettings settings)
+    /// <summary>Shows the pairing, and what the admin page set (or, before it has, what this computer uses).</summary>
+    private void ShowSettings(FlowDeskSettings settings)
     {
+        PairedWith = settings.IsPaired ? settings.ServerUrl : "Not paired";
         ManagedHeading = settings.ManagedByServer
-            ? "Set on the FlowDesk server's admin page (Computers → Settings)."
-            : "These come from the FlowDesk server's admin page once this computer is paired and connected.";
-        var names = settings.Applications.Select(a => a.Name).ToList();
-        ManagedApplications = settings.OnlyListedApplications
-            ? $"Applications: only {(names.Count == 0 ? "the listed ones (none listed)" : string.Join(", ", names))}"
-            : names.Count == 0 ? "Applications: the installed ones" : $"Applications: the installed ones, and {string.Join(", ", names)}";
-        ManagedRecording = $"Recording each task and web run: {(settings.RecordSessions ? "on" : "off")} · Detailed logging: {(settings.DetailedLogging ? "on" : "off")}";
-        ManagedOverlay = !OperatingSystem.IsWindows() ? "" :
-            settings.ShowOverlay ? $"Screen frame: {settings.OverlayColor.ToString().ToLowerInvariant()}" : "Screen frame: off";
-        ManagedStart = $"Starts at sign-in: {(settings.StartWithWindows ? "yes" : "no")}";
-        ManagedFolder = $"Web routine downloads: {(string.IsNullOrWhiteSpace(settings.RoutineFolder) ? DefaultRoutineFolder : settings.RoutineFolder)}";
+            ? "Your FlowDesk server sets these for this computer: admin page, Computers, Settings."
+            : "You can change these on your FlowDesk server's admin page: Computers, Settings.";
+        var names = string.Join(", ", settings.Applications.Select(a => a.Name));
+        ManagedApplications = settings.OnlyListedApplications ? names.Length == 0 ? "None" : $"Only {names}"
+            : names.Length == 0 ? "All installed" : $"All installed, and {names}";
+        ManagedRecording = OnOrOff(settings.RecordSessions);
+        ManagedLogging = OnOrOff(settings.DetailedLogging);
+        ManagedOverlay = !OperatingSystem.IsWindows() ? "" : settings.ShowOverlay ? settings.OverlayColor.ToString() : "Off";
+        ManagedStart = OnOrOff(settings.StartWithWindows);
+        ManagedFolder = string.IsNullOrWhiteSpace(settings.RoutineFolder) ? DefaultRoutineFolder : settings.RoutineFolder;
         ManagedProblem = settings.SettingsProblem;
     }
+
+    private static string OnOrOff(bool on) => on ? "On" : "Off";
 
     /// <summary>Uses the settings the server sent: saves them, applies what needs no reconnection at once, and sets up
     /// the connection again for the rest (after the running task, if there is one).</summary>
     private async Task ApplyServerSettingsAsync(ComputerSettings received)
     {
+        if (IsSavingPairing) return; // from the server being left; the next one sends its own
         try
         {
             var next = ManagedSettings.Apply(_settings, received);
             if (!ManagedSettings.Differ(_settings, next)) return;
             var restart = ManagedSettings.NeedsRestart(_settings, next);
             _store.Save(next);
-            WindowsStartup.Apply(next.StartWithWindows);
-            MacStartup.Apply(next.StartWithWindows);
-            LinuxStartup.Apply(next.StartWithWindows);
-            AppLogging.Apply(next);
+            _applyToComputer(next);
             _settings = next;
-            ShowManaged(next);
+            ShowSettings(next);
             AddActivity("Settings", next.SettingsProblem is null
                 ? "Received this computer's settings from the server."
                 : $"Received this computer's settings from the server. {next.SettingsProblem}");
@@ -296,15 +411,37 @@ public partial class MainWindowViewModel : ViewModelBase
 
     private void OnConnectionChanged(ConnectionState state, string? message)
     {
-        (ConnectionText, ConnectionColor) = state switch
+        ConnectionText = state switch
         {
-            ConnectionState.Connected => ("Connected", "#2E9E5B"),
-            ConnectionState.Connecting => ("Connecting", "#D69A00"),
-            ConnectionState.Reconnecting => ("Reconnecting", "#D69A00"),
-            _ => ("Offline", "#C2413B"),
+            ConnectionState.Connected => "Connected",
+            ConnectionState.Connecting => "Connecting",
+            ConnectionState.Reconnecting => "Reconnecting",
+            _ => "Offline",
         };
+        IsOnline = state == ConnectionState.Connected;
+        IsOffline = state == ConnectionState.Disconnected;
         ConnectionDetail = message ?? "";
-        if (state == ConnectionState.Connected) SettingsMessage = null;
+        if (state == ConnectionState.Connected)
+        {
+            SettingsMessage = ConnectProblem = null;
+            if (!IsSavingPairing && !CanGoBack) // not when a person opened the screen to pair again
+            {
+                _before = null;
+                IsPairing = false;
+                ClearPairingInput();
+                if (IsConnectScreen) SelectedTab = 0;
+                IsConnectScreen = false;
+            }
+        }
+        else if (state == ConnectionState.Disconnected && _runtime.PairingRefused && !IsSavingPairing)
+        {
+            // Trying again cannot help: ask for a new key.
+            ConnectProblem = message;
+            IsPairing = false;
+            IsConnectScreen = true;
+            OnPropertyChanged(nameof(CanGoBack));
+        }
+        else if (state == ConnectionState.Disconnected && CanCancelPairing) ConnectProblem = message;
         AddActivity("Connection", message ?? state.ToString());
         RaiseStatus();
     }
@@ -324,7 +461,7 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         IsBusy = false;
         CurrentTaskTitle = "Waiting for work";
-        CurrentTaskDetail = "Tasks from the chat will appear here.";
+        CurrentTaskDetail = IdleDetail;
         LastResult = $"{Describe(result.Outcome)}: {result.Summary}";
         AddActivity("Result", $"{result.Outcome} after {result.StepsTaken} steps in {result.Duration:mm\\:ss}. {result.Summary}");
         if (_webRuns.Count > 0) ShowWebRuns(null);
@@ -363,7 +500,7 @@ public partial class MainWindowViewModel : ViewModelBase
             else
             {
                 CurrentTaskTitle = "Waiting for work";
-                CurrentTaskDetail = "Tasks from the chat will appear here.";
+                CurrentTaskDetail = IdleDetail;
             }
         }
         RaiseStatus();

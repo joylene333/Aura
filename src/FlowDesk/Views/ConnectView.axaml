@@ -1,0 +1,78 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:FlowDesk.ViewModels"
+             x:Class="FlowDesk.Views.ConnectView"
+             x:DataType="vm:MainWindowViewModel">
+  <DockPanel>
+    <Border Name="Side" DockPanel.Dock="Left" Width="248" Background="{DynamicResource Side}" Padding="28">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+          <TextBlock Text="FlowDesk" Foreground="White" FontSize="20" FontWeight="SemiBold" LetterSpacing="-0.3" />
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom">
+          <TextBlock Text="This computer" Foreground="#A3ACB5" />
+          <TextBlock Text="{Binding ComputerName}" Foreground="White" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,20" />
+          <TextBlock Text="FlowDesk uses its mouse and keyboard while it works. Move the mouse at any time to take back control."
+                     Foreground="#A3ACB5" TextWrapping="Wrap" LineHeight="20" />
+        </StackPanel>
+        <Panel />
+      </DockPanel>
+    </Border>
+
+    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Margin="36,0,28,16">
+      <TextBlock Classes="quiet" Text="{Binding Version}" VerticalAlignment="Center" />
+      <Button Grid.Column="1" Classes="text" Content="Open log folder" Command="{Binding OpenLogFolderCommand}" />
+    </Grid>
+    <Button DockPanel.Dock="Top" Classes="text" Content="Back" Command="{Binding GoBackCommand}" IsVisible="{Binding CanGoBack}"
+            HorizontalAlignment="Left" Margin="28,14,0,0" />
+
+    <ScrollViewer>
+      <StackPanel MaxWidth="440" Margin="36,24" VerticalAlignment="Center">
+        <!-- While it connects -->
+        <StackPanel IsVisible="{Binding IsPairing}">
+          <TextBlock Classes="title" Text="Connecting this computer" />
+          <TextBlock Classes="quiet" Text="{Binding PairingWith}" Margin="0,8,0,20" />
+          <ProgressBar IsIndeterminate="True" Height="2" MinHeight="2" Foreground="{DynamicResource Ink}" Background="{DynamicResource Line}" />
+          <TextBlock Classes="problem" Text="{Binding ConnectProblem}" Margin="0,16,0,0"
+                     IsVisible="{Binding ConnectProblem, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <Button Content="Cancel" Command="{Binding CancelPairingCommand}" MinHeight="40" Margin="0,24,0,0" IsCancel="True"
+                  IsVisible="{Binding CanCancelPairing}" />
+        </StackPanel>
+
+        <StackPanel IsVisible="{Binding !IsPairing}">
+          <TextBlock Classes="title" Text="Connect this computer" />
+          <TextBlock Classes="quiet" Margin="0,8,0,28"
+                     Text="Its pairing key links it to your FlowDesk server." />
+
+          <StackPanel IsVisible="{Binding !IsManualEntry}">
+            <TextBlock Classes="label" Text="Pairing key" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox Name="KeyBox" Text="{Binding PairingKeyInput}" PasswordChar="•" PlaceholderText="flowdesk1.…"
+                       AutomationProperties.Name="Pairing key" />
+              <Button Grid.Column="1" Content="Paste" Click="PasteKey" MinHeight="40" Margin="8,0,0,0" />
+            </Grid>
+            <TextBlock Classes="quiet" Text="{Binding KeyHint}" Margin="0,8,0,0" />
+          </StackPanel>
+
+          <StackPanel IsVisible="{Binding IsManualEntry}">
+            <TextBlock Classes="label" Text="Server address" />
+            <TextBox Name="AddressBox" Text="{Binding ServerUrl}" PlaceholderText="https://flowdesk.example.com" AutomationProperties.Name="Server address" />
+            <TextBlock Classes="label" Text="Device token" Margin="0,16,0,6" />
+            <TextBox Text="{Binding DeviceToken}" PasswordChar="•" AutomationProperties.Name="Device token" />
+          </StackPanel>
+
+          <TextBlock Classes="problem" Text="{Binding ConnectProblem}" Margin="0,16,0,0"
+                     IsVisible="{Binding ConnectProblem, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+          <WrapPanel Margin="0,24,0,0">
+            <Button Classes="main" Content="Connect" Command="{Binding ConnectCommand}" IsDefault="True" Margin="0,0,12,0" />
+            <Button Classes="text" Content="Enter the address and token instead" Command="{Binding SwitchEntryCommand}" MinHeight="40"
+                    IsVisible="{Binding !IsManualEntry}" />
+            <Button Classes="text" Content="Use a pairing key instead" Command="{Binding SwitchEntryCommand}" MinHeight="40"
+                    IsVisible="{Binding IsManualEntry}" />
+          </WrapPanel>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

@@ -11,11 +11,31 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FlowDesk.Services;
 
+/// <summary>What the window needs of FlowDesk's connection and work. Its events fire on background threads.</summary>
+public interface IAgentRuntime
+{
+    event Action<ConnectionState, string?>? ConnectionStateChanged;
+    event Action<RunningTask>? TaskStarted;
+    event Action<TaskProgress>? ProgressReported;
+    event Action<TaskResult>? TaskFinished;
+    event Action<WebRunStarted>? WebRunStarted;
+    event Action<WebRunProgress>? WebRunProgressed;
+    event Action<WebRunFinished>? WebRunFinished;
+    event Action<ComputerSettings>? SettingsReceived;
+
+    bool IsBusy { get; }
+    int ActiveWebRuns { get; }
+    bool PairingRefused { get; }
+    Task ApplyAsync(FlowDeskSettings settings);
+    void CancelCurrentTask();
+    int StopWebRuns();
+}
+
 /// <summary>
 /// Owns the <see cref="SocketAgentHost"/> for the current settings and rebuilds it when the
 /// settings change. Its events fire on background threads.
 /// </summary>
-public sealed class AgentRuntime : IAsyncDisposable
+public sealed class AgentRuntime : IAgentRuntime, IAsyncDisposable
 {
     private readonly IComputer _computer;
     private readonly ILoggerFactory _loggers;
@@ -101,6 +121,9 @@ public sealed class AgentRuntime : IAsyncDisposable
     /// <summary>How many web searches and web routines are running now (beside any desktop task).</summary>
     public int ActiveWebRuns => (_host as SocketAgentHost)?.ActiveWebRuns ?? 0;
 
+    /// <summary>The server refused this computer's pairing: only a new pairing key helps.</summary>
+    public bool PairingRefused => (_host as SocketAgentHost)?.PairingRefused ?? false;
+
     public async Task ApplyAsync(FlowDeskSettings settings)
     {
         await StopAsync();
@@ -108,7 +131,7 @@ public sealed class AgentRuntime : IAsyncDisposable
         if (!settings.IsPaired)
         {
             _log.LogInformation("Not paired yet: waiting for a server address and pairing token");
-            ConnectionStateChanged?.Invoke(ConnectionState.Disconnected, "Not paired yet. Enter the server address and pairing token in Settings.");
+            ConnectionStateChanged?.Invoke(ConnectionState.Disconnected, "Not paired yet.");
             return;
         }
 
