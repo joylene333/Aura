@@ -65,6 +65,7 @@ from .agents import routes as agents_routes
 from .search import handle_search_result, routes as search_routes
 from .routines import handle_routine_progress, handle_routine_result, reset_routine_store, routes as routine_routes
 from .demo import routes as demo_routes
+from .practice import routes as practice_routes
 from .taskpage import routes as task_page_routes
 from .broker import get_broker
 from .config import get_config, mark_page
@@ -720,6 +721,7 @@ routes = [
     *search_routes,
     *routine_routes,
     *demo_routes,
+    *practice_routes,
     *task_page_routes,
     # The addresses from before the product was renamed FlowDesk: computers not yet updated still
     # connect to /aura/ws, and old bookmarks of the admin page are sent on.

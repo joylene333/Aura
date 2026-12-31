@@ -88,7 +88,10 @@ async def start_task(broker: Broker, config: FlowDeskConfig, device_id: str, sta
     """Records the task (the `dispatched` event, with `dispatched`'s fields) and sends it to the computer. A task
     that cannot be sent gets an `error` event instead. `request` is the task in FlowDesk's wire format; its
     `llm` defaults to the model set in the environment (FLOWDESK_LLM_*)."""
+    from . import practice
+
     task_id = request["taskId"]
+    practice.sent(str(request.get("instructions") or ""), task_id)
     await broker.set_task_device(task_id, device_id)
     await broker.append_event(task_id, {"type": "dispatched", "computer": status.get("name") or device_id,
                                         "at": time.time(), **dispatched})

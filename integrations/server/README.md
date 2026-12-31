@@ -374,6 +374,51 @@ For a demo away from your usual servers, run everything on one laptop: `flowdesk
 it, and the demo page at the address it prints, under `/flowdesk/demo/`. FlowDesk still needs its model
 (`FLOWDESK_LLM_ENDPOINT` in `.env`), so the laptop must reach it.
 
+## Practice tasks: how well does it work with your model?
+
+`flowdesk-practice` has FlowDesk do eight small jobs with made-up data, and shows which came out right. Run it before and
+after a change (another model, a new version of FlowDesk) to see whether the change helped.
+
+| Task | What FlowDesk does | How the result is judged |
+| --- | --- | --- |
+| `spreadsheet` | Builds a small table with formulas | The total it reports |
+| `note` | Writes three lines in a text editor and copies them to a page | The text the page received |
+| `form` | Fills in a web form with 10 fields | Every value the page received |
+| `mail` | Reads the first two mails of a mailbox | The senders and reference numbers it reports |
+| `search` | Finds a product in a shop | The price and stock number it reports |
+| `article` | Finds three facts in a long article | The facts it reports |
+| `popup` | Books a room on a page with a pop-up over it | The booking the page received |
+| `two-apps` | Takes a table from a page to a spreadsheet, and its sum back | The sum the page received |
+
+The pages are this server's own. Names and numbers are new in every run, so an answer cannot come from an earlier one, and the
+server compares the result itself: no model judges another.
+
+1. Make sure the computer has a browser, a spreadsheet and a text editor, and can open this server's address (the one it is
+   paired with) in its browser. FlowDesk uses its mouse and keyboard during the test, so leave the computer alone meanwhile.
+2. In the folder with this server's `.env` (or with `--env-file`), start with one easy task:
+
+   ```bash
+   flowdesk-practice --flow <RobilityFlow address>/api/v1/run/<flow id> --tasks popup
+   ```
+
+   The flow is Chat Input, FlowDesk Agent (Work: Desktop task) and Chat Output, or an Agent with FlowDesk Agent as its tool. It
+   uses the model you chose there. The flow's id is in its address in the browser. The command asks for a RobilityFlow API key, or
+   reads it from `FLOWDESK_PRACTICE_FLOW_KEY`; it neither shows nor keeps it.
+3. Then all tasks, three times each: the same command with `--times 3` instead of `--tasks popup`.
+
+| Instead of `--flow …` | |
+| --- | --- |
+| `--by-hand` | Shows each request for you to paste in the Playground, and waits for the result. Needs no API key |
+| `--direct` | Sends the tasks straight to the computer, with this server's own model. Asks for the computer's A2A key |
+
+`--spreadsheet` and `--editor` name the applications (`--spreadsheet Numbers --editor TextEdit` on a Mac, for example; Excel and
+Notepad without them). `--note "test-model, new version"` is saved with the results. `flowdesk-practice --help` has the rest.
+
+At the end you see a line for each task: how many runs were right, and the usual number of steps, time and tokens. A wrong run
+says what was wrong, with a link to its steps and pictures. The results are saved in `practice-results`, and the next test shows them
+beside its own. Compare only tests on the same computer. One run says little, as a model does not do the same thing every time: use
+`--times 3` or more before you decide.
+
 ## Settings
 
 See `.env.example`.

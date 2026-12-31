@@ -1,5 +1,6 @@
 .env
 .flowdesk/
+practice-results/
 .aura/
 __pycache__/
 *.egg-info/
