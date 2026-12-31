@@ -1,5 +1,8 @@
+using System.Reflection;
+
 namespace FlowDesk.Contracts;
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public enum UserInputKind
 {
     /// <summary>A yes/no decision before an important step, for example saving or submitting a record.</summary>
@@ -12,6 +15,7 @@ public enum UserInputKind
 /// FlowDesk asks the person in the web app's chat for a decision or a missing value. The task waits
 /// until a <see cref="UserInputReply"/> with the same <see cref="RequestId"/> arrives.
 /// </summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class UserInputRequest
 {
     public required string TaskId { get; init; }
@@ -32,6 +36,7 @@ public sealed class UserInputRequest
     public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.UtcNow;
 }
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public enum UserReplyKind
 {
     /// <summary>The person approved the step.</summary>
@@ -44,6 +49,7 @@ public enum UserReplyKind
     Dismissed,
 }
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class UserInputReply
 {
     public required string TaskId { get; init; }

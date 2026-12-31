@@ -42,6 +42,8 @@ public sealed class ComputerUseAgent(
 
     /// <summary>Where the work is (the keyboard focus, or the active window's controls), to show the display it is on.</summary>
     private ScreenPoint? _workPoint;
+    /// <summary>How each model gives positions, found out once.</summary>
+    private readonly PositionScale _positions = new();
     private readonly IFocusReader? _focus = (options ?? new ComputerUseOptions()).ReadFocus ? focusReader : null;
     private readonly ScreenTextReader? _text = screenText?.Problem is null ? screenText : null;
     private bool _fewControlsLastTime;
@@ -51,6 +53,7 @@ public sealed class ComputerUseAgent(
     /// <summary>Old screenshots are removed once this many more than <see cref="ComputerUseOptions.KeepRecentScreenshots"/> have piled up.</summary>
     internal const int ScreenshotTrimBatch = 3;
     private const string PlanHeading = "Your plan so far:";
+    private const string FoundHeading = "What you have noted so far:";
 
     /// <param name="request">The task.</param>
     /// <param name="progress">Receives each step as it happens.</param>
@@ -148,7 +151,14 @@ public sealed class ComputerUseAgent(
             // Each task starts on the primary display; with several, the screen follows the window being worked in.
             var displays = _computer.Reset();
             _workPoint = null;
-            var scaler = new ScreenScaler(_computer.GetScreenSize(), _options.MaxScreenshotWidth, _options.MaxScreenshotHeight);
+            var thousand = false;
+            if (_options.CheckPositionScale)
+            {
+                var (scale, usage) = await _positions.OfAsync(agentFactory, request.Llm, _logger, ct);
+                thousand = scale;
+                CountUsage(usage);
+            }
+            var scaler = new ScreenScaler(_computer.GetScreenSize(), _options.MaxScreenshotWidth, _options.MaxScreenshotHeight, thousand: thousand);
             Func<UserInputKind, string, CancellationToken, Task<UserInputReply>>? ask = null;
             if (canAsk)
             {
@@ -227,7 +237,7 @@ public sealed class ComputerUseAgent(
                 Description = "Operates the desktop to complete data-entry tasks.",
                 ChatOptions = new ChatOptions
                 {
-                    Instructions = SystemPrompt.Build(scaler.Scaled, catalog, canAsk, canAsk && request.RequireApproval,
+                    Instructions = SystemPrompt.Build(scaler.Image, catalog, canAsk, canAsk && request.RequireApproval,
                         controlTools: _options.UseControlList && uiAutomation is not null,
                         windowLimit: windowGuard?.AllowedNames,
                         canSwitch: applicationWindows is not null,
@@ -238,7 +248,8 @@ public sealed class ComputerUseAgent(
                         lookUp: tools.LookUp is not null,
                         vision: tools.Vision is not null,
                         displays: displays.Count,
-                        webPagesByPixels: tools.WebPagesByPixels),
+                        webPagesByPixels: tools.WebPagesByPixels,
+                        thousandScale: thousand),
                     Tools = tools.Create(),
                     // One action per turn: the model must see the result before acting again.
                     AllowMultipleToolCalls = false,
@@ -253,7 +264,7 @@ public sealed class ComputerUseAgent(
             Report(ProgressKind.Info, $"Started with {request.Llm} on a {scaler.Physical.Width}x{scaler.Physical.Height} screen" +
                                       (displays.Count > 1 ? $" (the primary one of {displays.Count} displays)." : "."));
             _logger.LogInformation("Screen {Width}x{Height}, sent to the model as {ScaledWidth}x{ScaledHeight}",
-                scaler.Physical.Width, scaler.Physical.Height, scaler.Scaled.Width, scaler.Scaled.Height);
+                scaler.Physical.Width, scaler.Physical.Height, scaler.Image.Width, scaler.Image.Height);
 
             // The task's data is checked by the model at the same time as the work starts: a missing or contradictory
             // value is asked about early, instead of being found out half-way through the form.
@@ -306,7 +317,18 @@ public sealed class ComputerUseAgent(
                     dataCheck = null;
                     var (question, usage) = await checkedData;
                     CountUsage(usage);
-                    if (question is not null)
+                    // The check does not see the screen. Data given to be entered is asked about at once: the person has to
+                    // say what is right. In a task that is only words, what it misses is often on the screen (the room's
+                    // name on the booking page), so the agent, who sees it, decides whether to ask.
+                    if (question is not null && DescribeData(request.Data) is null)
+                    {
+                        _logger.LogInformation("The task has no data: the question goes to the agent, who can see the screen");
+                        history.Add(new ChatMessage(ChatRole.User,
+                            $"A check of the task's words, made without seeing the screen, wondered: {question} " +
+                            "Look for the answer on the screen and go on with the task. Ask the person with ask_user only when the task " +
+                            "cannot be done without it and the application does not show it; never make up a value."));
+                    }
+                    else if (question is not null)
                     {
                         Report(ProgressKind.Info, $"FlowDesk checked the task's data and has a question: {question}");
                         UserInputReply reply;
@@ -374,7 +396,7 @@ public sealed class ComputerUseAgent(
                     {
                         // Evaluator: a separate look at the screen, without the agent's history, decides whether it is really done.
                         var summary = tools.OutcomeMessage ?? "Done.";
-                        var check = await times.TimeAsync(() => CheckCompletionAsync(request, summary, tools.Plan, tools.Apps.Status(), tools.Proofs, scaler,
+                        var check = await times.TimeAsync(() => CheckCompletionAsync(request, summary, tools.Plan, tools.FoundText(), tools.Apps.Status(), tools.Proofs, scaler,
                             recording, step, CountUsage, (kind, message) => Report(kind, message), ct), times.AddModel);
                         if (check.Confirmed)
                             return Result(TaskOutcome.Succeeded, summary);
@@ -635,6 +657,8 @@ public sealed class ComputerUseAgent(
             contents.Add(new TextContent(status));
         if (tools.Plan is { } plan)
             contents.Add(new TextContent($"{PlanHeading}\n{plan}"));
+        if (tools.FoundText() is { } found)
+            contents.Add(new TextContent($"{FoundHeading}\n{found}"));
         tools.Times.AddReading(timer.Elapsed);
         _logger.LogDebug("Read the screen in {Ms:0} ms", timer.Elapsed.TotalMilliseconds);
         return contents;
@@ -651,7 +675,7 @@ public sealed class ComputerUseAgent(
         scaler.Show(new ScreenSize(there.Bounds.Width, there.Bounds.Height), new ScreenPoint(there.Bounds.Left, there.Bounds.Top));
         _logger.LogInformation("The work moved to display {Number}; showing it", there.Number);
         return $"FlowDesk now shows display {there.Number} of {_computer.Displays.Count}, where the window you work in is. Its screenshots " +
-               $"are {scaler.Scaled.Width}x{scaler.Scaled.Height} pixels.";
+               $"are {scaler.Image.Width}x{scaler.Image.Height} pixels.";
     }
 
     /// <summary>show_display: shows another display. Returns why it cannot, or null.</summary>
@@ -720,17 +744,24 @@ public sealed class ComputerUseAgent(
     }
 
     private const string DataCheckInstructions = """
-        You check a task for a computer agent before it carries it out. Read the task and its data, and reply with one line.
+        You check a task for a computer agent before it carries it out. The agent sees the computer's screen and works in its
+        applications and web pages. Read the task and its data, and reply with one line.
 
-        Reply exactly OK when the task can be done with what is given.
+        Almost every task can be done: then reply exactly OK.
 
-        Reply QUESTION: followed by one short, self-contained question for the person who asked, only when a value the
-        task clearly needs is missing (for example it says to create a user but gives no name), or when two values
-        contradict each other (for example two different dates for the same thing).
+        Reply QUESTION: followed by one short, self-contained question for the person who asked, only in these two cases:
+        - The task tells the agent to enter, send or create something, and does not say what: it says to create a user but
+          gives no name, or to send a message but not what it should say.
+        - Two values contradict each other, for example two different dates for the same thing.
 
-        Do not ask about anything the agent can find or choose on the screen, about formats, about optional fields, or for
-        confirmation. When in doubt, reply OK.
+        Never ask about anything a person at that computer would see or find there: what a page, a list, a calendar or a mail
+        says, which date a weekday is, where something is, which application, account or file is meant, or how to sign in. Never ask about
+        formats, optional fields or a confirmation, or to be sure. When in doubt, reply OK.
         """;
+
+    /// <summary>The date on this computer, so that "Friday" or "tomorrow" in a task is a day and not a question.</summary>
+    private static string Today() =>
+        "Today is " + DateTime.Now.ToString("dddd, d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture) + ".";
 
     /// <summary>
     /// The data check: a text-only model call, run alongside the first steps, that asks about missing or contradictory
@@ -747,7 +778,7 @@ public sealed class ComputerUseAgent(
                 ChatOptions = new ChatOptions { Instructions = DataCheckInstructions, MaxOutputTokens = 400 },
             });
             var message = new ChatMessage(ChatRole.User,
-                $"Task\n{request.Instructions.Trim()}\n\nData (JSON)\n{DescribeData(request.Data) ?? "(none)"}");
+                $"{Today()}\n\nTask\n{request.Instructions.Trim()}\n\nData (JSON)\n{DescribeData(request.Data) ?? "(none)"}");
             var response = await RunModelAsync(checker, [message], (_, _) => { }, ct, "data check");
             var answer = response.Text.Trim();
             var question = answer.StartsWith("QUESTION", StringComparison.OrdinalIgnoreCase) && answer.IndexOf(':') is var colon and >= 0
@@ -775,7 +806,11 @@ public sealed class ComputerUseAgent(
         (if any), then the screen as it is now. Compare them with the task and its data. Only then read the
         agent's plan and report, which come last: they say what the agent meant to do, which is not always what
         happened.
-        The work is done when it is saved (for example a confirmation, the saved record, or the new row in a
+        When the task asks to read, find or tell something, the work is the agent's report: it is done when the report
+        gives every thing asked for. Nothing has to be saved, and the values need not all be on the screen now, because
+        the agent moved on after reading: its notes say what it read. Answer NOT CONFIRMED only when the report leaves out
+        something the task asks for, or when a screen you see shows a different value for the same thing.
+        For all other work: it is done when it is saved (for example a confirmation, the saved record, or the new row in a
         list) and each value the task asks for appears on a proof screen or on the screen now, exactly as given
         and in the place the task says: the right field, or in a spreadsheet the right cell (check the row number
         and column letter, or the address box).
@@ -806,7 +841,7 @@ public sealed class ComputerUseAgent(
     /// The evaluator step: a separate model call, without tools or the agent's history, looks at a fresh
     /// screenshot and says whether the task is done. A failed or unclear check does not hold the task up.
     /// </summary>
-    private async Task<(bool Confirmed, string Reason)> CheckCompletionAsync(ComputerUseTaskRequest request, string summary, string? plan,
+    private async Task<(bool Confirmed, string Reason)> CheckCompletionAsync(ComputerUseTaskRequest request, string summary, string? plan, string? found,
         string? applications, IReadOnlyList<SavedProof> proofs, ScreenScaler scaler, ISessionRecording recording, int step, Action<UsageDetails?> countUsage,
         Action<ProgressKind, string> report, CancellationToken ct)
     {
@@ -841,11 +876,12 @@ public sealed class ComputerUseAgent(
                 contents.Add(new DataContent(proofs[i].Png, "image/png"));
             }
             contents.Add(new TextContent("The screen now:"));
-            contents.Add(new DataContent(ImageEncoder.ToPng(shot, scaler.Scaled), "image/png"));
+            contents.Add(new DataContent(ImageEncoder.ToPng(shot, scaler.Image), "image/png"));
             var notes = string.Concat(proofs.Select((p, i) => $"Proof {i + 1}: {p.What}\n"));
             contents.Add(new TextContent(
                 $"What the agent says, to read only after judging the screens\n\n{planText}" +
                 (notes.Length == 0 ? "" : $"The agent noted the proof screens as\n{notes}\n") +
+                (found is null ? "" : $"What the agent noted while reading\n{found}\n\n") +
                 $"The agent reports: {summary}"));
             var message = new ChatMessage(ChatRole.User, contents);
 
@@ -893,14 +929,15 @@ public sealed class ComputerUseAgent(
         var boxes = marks == ScreenMarkModes.Off ? [] : ScreenMarks.Boxes(controls, scaler);
         var grid = marks == ScreenMarkModes.Grid && (controls is null || controls.Controls.Count == 0);
         if (boxes.Count == 0 && !grid)
-            return (new DataContent(ImageEncoder.ToPng(raw, scaler.Scaled), "image/png"), null);
+            return (new DataContent(ImageEncoder.ToPng(raw, scaler.Image), "image/png"), null);
 
-        var png = ImageEncoder.ToPng(raw, scaler.Scaled, canvas =>
+        var png = ImageEncoder.ToPng(raw, scaler.Image, canvas =>
         {
-            if (grid) ScreenMarks.DrawGrid(canvas, scaler.Scaled, 0, 0, 1, ScreenMarks.GridSpacing);
+            if (grid) ScreenMarks.DrawGrid(canvas, scaler.Image, 0, 0, scaler.Image.Width / (double)scaler.Scaled.Width,
+                ScreenMarks.GridSpacing, scaler.Image.Height / (double)scaler.Scaled.Height);
             ScreenMarks.DrawBoxes(canvas, boxes);
         });
-        return (new DataContent(png, "image/png"), grid ? ScreenMarks.GridNote : ScreenMarks.BoxesNote);
+        return (new DataContent(png, "image/png"), grid ? scaler.Wording(ScreenMarks.GridNote) : ScreenMarks.BoxesNote);
     }
 
     private static string EndpointHost(string? endpoint) =>
@@ -919,6 +956,8 @@ public sealed class ComputerUseAgent(
             : "(none)";
 
         var text = $"""
+            {Today()}
+
             Task
             {request.Instructions.Trim()}
 
@@ -1047,6 +1086,8 @@ public sealed class ComputerUseAgent(
                     message.Contents[i] = new TextContent(UiControlList.RemovedNote);
                 else if (message.Contents[i] is TextContent { Text: var planText } && planText.StartsWith(PlanHeading, StringComparison.Ordinal))
                     message.Contents[i] = new TextContent("[Earlier copy of your plan removed.]");
+                else if (message.Contents[i] is TextContent { Text: var foundText } && foundText.StartsWith(FoundHeading, StringComparison.Ordinal))
+                    message.Contents[i] = new TextContent("[Earlier copy of your notes removed.]");
                 else if (message.Contents[i] is TextContent { Text: var status } && status.StartsWith(ApplicationSwitcher.StatusHeading, StringComparison.Ordinal))
                     message.Contents[i] = new TextContent("[Earlier application status removed.]");
                 else if (message.Contents[i] is TextContent { Text: var focus } && focus.StartsWith(FocusDescription.Prefix, StringComparison.Ordinal))

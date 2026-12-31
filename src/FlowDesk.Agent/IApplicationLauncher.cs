@@ -1,12 +1,15 @@
 using System.Diagnostics;
+using System.Reflection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FlowDesk.Agent;
 
 /// <summary>An application listed in FlowDesk's settings on this computer (never set by the server).</summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed record AllowedApplication(string Name, string Path, string? Arguments = null);
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public enum ApplicationSource
 {
     /// <summary>Listed in FlowDesk's settings on this computer.</summary>

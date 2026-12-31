@@ -1,9 +1,12 @@
+using System.Reflection;
+
 namespace FlowDesk.Agent;
 
 public readonly record struct ScreenPoint(int X, int Y);
 
 public readonly record struct ScreenSize(int Width, int Height);
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public enum MouseButton { Left, Right, Middle }
 
 /// <summary>A raw screen grab: 32-bit BGRA pixels, top-down rows, no padding.</summary>

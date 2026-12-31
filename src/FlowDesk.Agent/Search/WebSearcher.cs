@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using FlowDesk.Agent.Logging;
@@ -92,11 +93,14 @@ public sealed class WebSearcher(IWebBrowser browser, IAgentFactory agentFactory,
     private const int MaxCacheEntries = 200;
     internal const string ModelFailed = "The model could not write an answer, so this is only a list of results. The reason is in FlowDesk's log on this computer.\n\n";
 
+    [Obfuscation(Exclude = true, ApplyToMembers = true)]
     internal sealed record Found(string Title, string Url, string? Snippet);
 
-    private sealed record EngineResults(bool Blocked, List<Found> Results);
+    [Obfuscation(Exclude = true, ApplyToMembers = true)]
+    internal sealed record EngineResults(bool Blocked, List<Found> Results);
 
-    private sealed record PageText(bool Blocked, string? Title, string? Text);
+    [Obfuscation(Exclude = true, ApplyToMembers = true)]
+    internal sealed record PageText(bool Blocked, string? Title, string? Text);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 

@@ -69,19 +69,17 @@ public sealed class FileSessionRecorder(string directory, ILogger<FileSessionRec
             for (var n = 2; System.IO.Directory.Exists(folder); n++) folder = Path.Combine(Directory, $"{now:yyyyMMdd-HHmmss}-{safeId}-{n}");
             PrivateFiles.CreateFolder(folder);
 
-            var task = new
-            {
-                request.TaskId,
-                StartedAt = now,
-                request.Instructions,
-                request.Application,
-                request.Data,
-                Llm = new { request.Llm.Provider, request.Llm.Model, request.Llm.Endpoint }, // never the key
-                request.MaxSteps,
-                request.TimeoutSeconds,
-                request.AllowUserInput,
-                request.RequireApproval,
-            };
+            var task = NamedValues.Of(
+                ("taskId", request.TaskId),
+                ("startedAt", now),
+                ("instructions", request.Instructions),
+                ("application", request.Application),
+                ("data", request.Data),
+                ("llm", NamedValues.Of(request.Llm)),
+                ("maxSteps", request.MaxSteps),
+                ("timeoutSeconds", request.TimeoutSeconds),
+                ("allowUserInput", request.AllowUserInput),
+                ("requireApproval", request.RequireApproval));
             File.WriteAllText(Path.Combine(folder, "task.json"), LogRedactor.RedactSecrets(JsonSerializer.Serialize(task, Json)));
             _logger.LogInformation("Recording this task to {Folder}", folder);
             return new Recording(this, folder);
@@ -136,13 +134,11 @@ public sealed class FileSessionRecorder(string directory, ILogger<FileSessionRec
 
         private void Write(int step, string kind, string message)
         {
-            var line = JsonSerializer.Serialize(new
-            {
-                Time = owner.Clock().ToString("O", CultureInfo.InvariantCulture),
-                Step = step,
-                Kind = kind,
-                Message = message,
-            }, Line);
+            var line = JsonSerializer.Serialize(NamedValues.Of(
+                ("time", owner.Clock().ToString("O", CultureInfo.InvariantCulture)),
+                ("step", step),
+                ("kind", kind),
+                ("message", message)), Line);
             lock (_gate) _steps.WriteLine(line);
         }
 

@@ -16,6 +16,8 @@ internal sealed class Program
         var log = AppLogging.For<Program>();
         try
         {
+            if (args.Contains(CheckBuildFlag)) return CheckBuild(log);
+
             // Started again after a crash: the crashed copy may still be closing, so wait for it.
             var instance = SingleInstance.TryAcquire(
                 args.Contains(CrashGuard.RestartFlag) ? TimeSpan.FromSeconds(20) : TimeSpan.Zero);
@@ -40,6 +42,26 @@ internal sealed class Program
         {
             AppLogging.Stop();
         }
+    }
+
+    /// <summary>
+    /// Checks this build and ends, for whoever makes the installer: exit code 0 when FlowDesk's names are all there, 1 when
+    /// an obfuscator renamed something FlowDesk needs. The names are written to the output and to FlowDesk's log.
+    /// </summary>
+    private const string CheckBuildFlag = "--check-build";
+
+    private static int CheckBuild(ILogger log)
+    {
+        var lost = SettingsStore.LostNames();
+        if (lost.Count == 0)
+        {
+            Console.WriteLine("FlowDesk's build is fine: every name it needs is there.");
+            log.LogInformation("Build check passed");
+            return 0;
+        }
+        Console.WriteLine($"{Agent.KeptNames.Problem}\n{string.Join("\n", lost)}");
+        log.LogCritical("{Problem} Lost: {Names}", Agent.KeptNames.Problem, string.Join(", ", lost));
+        return 1;
     }
 
     // Also used by the visual designer.

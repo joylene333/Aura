@@ -40,13 +40,13 @@ public static class ScreenMarks
     public static IReadOnlyList<MarkedControl> Boxes(UiSnapshot? snapshot, ScreenScaler scaler)
     {
         if (snapshot is null) return [];
-        var screen = scaler.Scaled;
+        var screen = scaler.Image;
         var boxes = new List<MarkedControl>();
         foreach (var control in snapshot.Controls)
         {
             if (control.Bounds.IsEmpty) continue;
-            var topLeft = scaler.ToScaled(new ScreenPoint(control.Bounds.Left, control.Bounds.Top));
-            var bottomRight = scaler.ToScaled(new ScreenPoint(control.Bounds.Left + control.Bounds.Width, control.Bounds.Top + control.Bounds.Height));
+            var topLeft = scaler.ToImage(new ScreenPoint(control.Bounds.Left, control.Bounds.Top));
+            var bottomRight = scaler.ToImage(new ScreenPoint(control.Bounds.Left + control.Bounds.Width, control.Bounds.Top + control.Bounds.Height));
             int left = Math.Clamp(topLeft.X, 0, screen.Width), top = Math.Clamp(topLeft.Y, 0, screen.Height);
             int right = Math.Clamp(bottomRight.X, 0, screen.Width), bottom = Math.Clamp(bottomRight.Y, 0, screen.Height);
             int width = right - left, height = bottom - top;
@@ -77,10 +77,11 @@ public static class ScreenMarks
 
     /// <summary>
     /// Grid lines at every <paramref name="step"/> units of a coordinate system that maps to the image as
-    /// image = (value - origin) * scale, labelled with their values along the top and left edges.
+    /// image = (value - origin) * scale (its own across and down), labelled with their values along the top and left edges.
     /// </summary>
-    public static void DrawGrid(SKCanvas canvas, ScreenSize image, double originX, double originY, double scale, int step)
+    public static void DrawGrid(SKCanvas canvas, ScreenSize image, double originX, double originY, double scale, int step, double? scaleDown = null)
     {
+        var down = scaleDown ?? scale;
         using var line = new SKPaint { Style = SKPaintStyle.Stroke, StrokeWidth = 1, Color = new SKColor(0x40, 0x40, 0x40, 70) };
         using var lightLine = new SKPaint { Style = SKPaintStyle.Stroke, StrokeWidth = 1, Color = new SKColor(0xFF, 0xFF, 0xFF, 60) };
         using var font = Font(10);
@@ -94,10 +95,10 @@ public static class ScreenMarks
             canvas.DrawLine(x + 1, 0, x + 1, image.Height, lightLine);
             Label(canvas, font, ((int)value).ToString(System.Globalization.CultureInfo.InvariantCulture), (int)x + 2, 0, labelColour);
         }
-        var lastY = originY + image.Height / scale;
+        var lastY = originY + image.Height / down;
         for (var value = Math.Ceiling(originY / step) * step; value <= lastY; value += step)
         {
-            var y = (float)Math.Round((value - originY) * scale) + 0.5f;
+            var y = (float)Math.Round((value - originY) * down) + 0.5f;
             if (y < 1 || y > image.Height - 1) continue;
             canvas.DrawLine(0, y, image.Width, y, line);
             canvas.DrawLine(0, y + 1, image.Width, y + 1, lightLine);

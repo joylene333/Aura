@@ -1,6 +1,9 @@
+using System.Reflection;
+
 namespace FlowDesk.Agent;
 
 /// <summary>Windows virtual-key codes for the keys the agent may press.</summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public enum VirtualKey : ushort
 {
     Backspace = 0x08, Tab = 0x09, Enter = 0x0D, Shift = 0x10, Control = 0x11, Alt = 0x12,

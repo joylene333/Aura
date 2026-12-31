@@ -145,7 +145,13 @@ unresponsive application just means no list for that step, and the model uses th
 | `switch_to_application(name)` | Bring an open application's window back to the front, instead of clicking the taskbar (Windows) |
 | `update_plan(plan)` | Writes or updates the model's plan (no action on the computer) |
 | `note_saved(what)` | Keeps the current screen as proof that part of the work is saved, for the completion check (no action on the computer) |
+| `note_found(what)` | Notes something read that the task asks for. The notes are shown with every screenshot, so they stay when the page is left and older screenshots are dropped, and the completion check gets them (no action on the computer) |
 | `task_complete(summary)`, `task_failed(reason)` | End the task |
+
+The control tools take the control's name beside its number. Numbers change with every list, and a model sometimes uses
+one it remembers from an earlier list, which by then belongs to something else. When the two do not fit together, FlowDesk
+takes the one control of that name, or does nothing and says what the number is now. Without a name, or when the model
+makes the same call again, the number counts as before.
 
 Many older applications only expose part of their tree. When a control can't be operated through UI
 Automation, the control tool falls back by itself: it clicks the control's centre, and for `set_field`
@@ -353,8 +359,12 @@ and less to read per step. FlowDesk also trims its own waits.
   proof, the check runs as before.
 * **The data checked before starting.** When the task can ask the person, a short text-only model call checks the
   task's instructions and data while the application opens and the first steps run (`CheckDataFirst`). It asks only
-  about a value the task clearly needs that is missing, or two values that contradict each other; its question goes
-  to the person as soon as it is back, and their answer goes to the model. Dismissing it stops the task.
+  about a value to enter, send or create that is missing, or two values that contradict each other, never about
+  something a person would find on the screen. It is told today's date, as the agent is, so "Friday" is a day and not
+  a question. When the task came with data to enter, its question goes to the person as soon as it is back, and their
+  answer goes to the model; dismissing it stops the task. In a task that is only words, the question goes to the agent
+  instead: the check does not see the screen, where the answer often is, so the agent looks there first and asks the
+  person only when it has to.
 * **Shorter waits.** After an action FlowDesk waits until two looks at the screen in a row, 100 ms apart, are alike
   (after at least 150 ms, `MinSettleDelay`), instead of always waiting; a slow screen is waited for up to 1.5 s
   (`SettleDelay`). `WaitForStillScreen = false` brings back the fixed pause. The control list and the focused field
@@ -394,6 +404,9 @@ the application itself, so every change goes through the same screens and valida
   requester. If the check itself fails (network, odd answer), the agent's word is taken. Turn it off with
   `ComputerUseOptions.VerifyCompletion = false`. It is skipped when the work is already proven: every entry read
   back as typed and the screen was noted as saved after the last one (see "Going faster").
+* **Tasks that ask to read or find something.** There the work is the report: the check confirms it when the summary
+  gives everything asked for, and gets what the agent noted with `note_found`. Nothing has to be saved, or still be on
+  the screen.
 * **Proof of saved work, and tasks that end by logging out or closing.** Many tasks end by logging out,
   closing the application or going back to a start screen, and then the screen no longer shows the work.
   Whenever the model sees part of the work saved, it calls `note_saved`; FlowDesk keeps that screen (the last
@@ -428,6 +441,13 @@ How it stays reliable:
 * **Scaled screenshots.** The screen is shrunk to fit 1280x800 (models locate elements best around that
   size, and it costs less); `ScreenScaler` maps the model's coordinates back to physical pixels. The app
   is per-monitor DPI aware, so scaled displays (125%, 150%) work.
+* **The model's own scale of positions.** Most models give positions in the screenshot's pixels, as they are told.
+  Several answer on a scale from 0 to 1000 whatever they are told, and read as pixels, each of their clicks would land
+  in the wrong place. So before a model's first task FlowDesk shows it one small picture with a button in a known
+  place and asks it to click it (`PositionScale`, one short model call, kept until FlowDesk is closed). A model on the
+  0 to 1000 scale is then told so, and every position it reads or sends (the control list, text on the screen, the
+  tools) is on that scale. The log says which one it is. A model whose answer fits neither is taken to use pixels, with
+  a warning in the log.
 * **Guard rails.** Step limit (default 60), time limit (default 15 minutes), out-of-bounds coordinates are
   refused, and if the model keeps talking without acting it is nudged and then failed.
 * **Which applications FlowDesk can open.** `WindowsInstalledApplications` reads the Start menu, the same "All

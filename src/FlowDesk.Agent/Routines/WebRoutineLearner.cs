@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Reflection;
 using System.Text;
 using FlowDesk.Agent.Tools;
 using FlowDesk.Contracts;
@@ -247,6 +248,7 @@ internal enum LearnOutcome
 
 /// <summary>The learning run's tools. Every action that works adds a step to the routine.</summary>
 /// <param name="stop">The run's stop: Stop, or its time limit, ends an action under way (a long list, many files).</param>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string? name, Func<string, string> folderFor, ILogger logger,
     Action<string>? progress = null, CancellationToken stop = default)
 {
@@ -291,6 +293,9 @@ internal sealed class LearnTools(WebPage page, WebRoutineOptions options, string
 
     public LearnOutcome Outcome { get; private set; }
     public string? OutcomeMessage { get; private set; }
+
+    /// <summary>Some of the names the model sees (see <see cref="KeptNames"/>).</summary>
+    internal static readonly string[] KeptNames = ["Look(everything", "Open(address", "Collect(only_rows_with"];
 
     /// <summary>The tools; they answer the model with plain text (see <see cref="ToolResults"/>).</summary>
     public IList<AITool> Create() => new AITool[]

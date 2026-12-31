@@ -76,7 +76,7 @@ public partial class App : Application
             // not end the app (and with it a task the user is watching in the chat).
             CrashGuard.AttachToWindow();
 
-            _ = _runtime.ApplyAsync(settings);
+            _ = viewModel.StartAsync();
         }
 
         base.OnFrameworkInitializationCompleted();

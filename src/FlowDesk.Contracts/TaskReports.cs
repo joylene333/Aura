@@ -1,5 +1,8 @@
+using System.Reflection;
+
 namespace FlowDesk.Contracts;
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public enum ProgressKind
 {
     /// <summary>Lifecycle message: started, launching app, ...</summary>
@@ -15,6 +18,7 @@ public enum ProgressKind
 }
 
 /// <summary>One step of a running task, streamed to the web app as it happens.</summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class TaskProgress
 {
     public required string TaskId { get; init; }
@@ -32,6 +36,7 @@ public sealed class TaskProgress
     public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.UtcNow;
 }
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public enum TaskOutcome
 {
     Succeeded,
@@ -44,6 +49,7 @@ public enum TaskOutcome
 }
 
 /// <summary>Final report for a task. Exactly one is sent per <see cref="ComputerUseTaskRequest"/>.</summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class TaskResult
 {
     public required string TaskId { get; init; }
@@ -72,6 +78,7 @@ public sealed class TaskResult
 }
 
 /// <summary>A tip about using an application, such as "Click the board once, then move with the arrow keys".</summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class AppNote
 {
     /// <summary>The application's name, as people call it or as FlowDesk found it installed.</summary>
@@ -81,6 +88,7 @@ public sealed class AppNote
 }
 
 /// <summary>Where a task's time went: the parts add up to a little less than <see cref="TaskResult.Duration"/>.</summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class TaskTiming
 {
     /// <summary>Waiting for the model to answer, including FlowDesk's own checks with it.</summary>
@@ -97,6 +105,7 @@ public sealed class TaskTiming
     public TimeSpan WaitingForPeople { get; init; }
 }
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public enum AgentState
 {
     Idle,
@@ -104,6 +113,7 @@ public enum AgentState
 }
 
 /// <summary>Sent when the agent connects and whenever it starts or finishes a task.</summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class AgentStatus
 {
     public required string MachineName { get; init; }

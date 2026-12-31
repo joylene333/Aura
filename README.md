@@ -46,6 +46,8 @@ person would, using a computer-use agent built on
 * **Web pages by pixels, if your model prefers.** With `FLOWDESK_WEB_PAGES=pixels` in the server's `.env`: on a
   web page FlowDesk then gives the model the screenshot and the page's text (as places to click) instead of the
   page's control list, which is often incomplete on web pages. Other windows keep their control list.
+* **Clicks where the model means.** Some models give positions in pixels, others from 0 to 1000. FlowDesk finds out
+  which with one small picture before a model's first task: there is nothing to set.
 * **Quick at forms, and checks what it typed.** FlowDesk fills the fields of a form in one step, reads each value
   back from the field and retypes one that lost characters, checks the task's data for missing values while it
   starts, and skips its final check once every entry read back right and the save was seen. Each result says where
@@ -73,7 +75,8 @@ person would, using a computer-use agent built on
 
 See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how the pieces fit together, and its section
 **[Running FlowDesk safely](docs/ARCHITECTURE.md#running-flowdesk-safely)** before you put it in production: run it
-in its own Windows VM or user account with only the ERP.
+in its own Windows VM or user account with only the ERP. To make an installer with obfuscated files, see
+**[docs/INSTALLER.md](docs/INSTALLER.md)**.
 
 ## Run it
 

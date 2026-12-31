@@ -315,6 +315,23 @@ public class SpeedTests
     }
 
     [Fact]
+    public async Task In_a_task_without_data_the_agent_who_sees_the_screen_decides_whether_to_ask()
+    {
+        var interaction = new FakeInteraction(r => new UserInputReply { TaskId = r.TaskId, RequestId = r.RequestId, Kind = UserReplyKind.Answered, Text = "Blue" });
+        var request = new ComputerUseTaskRequest { TaskId = "words", Instructions = "Book the meeting room for Friday.", Llm = Llm, AllowUserInput = true };
+        IChatClient Checker() => new RepeatingChatClient("QUESTION: What is the name of the room?");
+
+        var quiet = await Go(new FakeComputer(), Options(), null, [Plan(1), Plan(2), Plan(3), Stop], interaction: interaction, dataChecker: Checker(), request: request);
+        Assert.Empty(interaction.Asked);
+        Assert.Single(quiet.Model.Requests[^1].SelectMany(m => m.Contents.OfType<TextContent>()),
+            t => t.Text.Contains("made without seeing the screen, wondered: What is the name of the room?"));
+
+        var ask = ScriptedChatClient.Call("ask_user", new() { ["question"] = "Which room?", ["kind"] = "question" });
+        await Go(new FakeComputer(), Options(), null, [Plan(1), Plan(2), ask, Stop], interaction: interaction, dataChecker: Checker(), request: request);
+        Assert.Equal("Which room?", Assert.Single(interaction.Asked).Prompt);
+    }
+
+    [Fact]
     public async Task Nothing_is_asked_when_the_data_is_complete()
     {
         var interaction = new FakeInteraction(r => throw new InvalidOperationException("nothing should be asked"));

@@ -176,7 +176,7 @@ public sealed class AgentRuntime : IAgentRuntime, IAsyncDisposable
         var serverUrl = PairingKey.ToWebSocketUrl(settings.ServerUrl);
         _log.LogInformation("Connecting to {Server}", serverUrl);
         var agent = new ComputerUseAgent(_computer, new AgentFactory(), launcher,
-            new ComputerUseOptions { ReportScreenshots = true, Platform = CurrentPlatform }, agentLogger, overlay, _uiAutomation, guard, recorder, appWindows,
+            new ComputerUseOptions { ReportScreenshots = true, CheckPositionScale = true, Platform = CurrentPlatform }, agentLogger, overlay, _uiAutomation, guard, recorder, appWindows,
             _focusReader, screenText, (search, token) => Searcher().SearchAsync(search, token));
         var socketHost = new SocketAgentHost(new SocketAgentHostOptions
         {

@@ -1,9 +1,12 @@
+using System.Reflection;
+
 namespace FlowDesk.Contracts;
 
 /// <summary>
 /// A web search FlowDesk runs on its computer, in its own browser, beside any task: it searches, reads the top pages,
 /// and answers the question with sources.
 /// </summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class WebSearchRequest
 {
     public required string SearchId { get; init; }
@@ -18,6 +21,7 @@ public sealed class WebSearchRequest
     public int? MaxPages { get; init; }
 }
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public enum WebSearchOutcome
 {
     /// <summary>Something was found and answered.</summary>
@@ -27,6 +31,7 @@ public enum WebSearchOutcome
     Failed,
 }
 
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class WebSearchResult
 {
     public required string SearchId { get; init; }
@@ -50,6 +55,7 @@ public sealed class WebSearchResult
 }
 
 /// <summary>Where a web search's time went.</summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class WebSearchTiming
 {
     /// <summary>Starting the browser; zero when it was already open.</summary>
@@ -66,6 +72,7 @@ public sealed class WebSearchTiming
 }
 
 /// <summary>A page found by the search, numbered as the answer cites it.</summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class WebSource
 {
     public required int Number { get; init; }

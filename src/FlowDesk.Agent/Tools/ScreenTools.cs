@@ -66,7 +66,7 @@ internal sealed partial class ComputerTools
         if (!Begin(out var stop)) return stop;
         if (ShowDisplay!(number) is { } problem) return Refuse("show_display", problem);
         CurrentBoard = null; // its place was on the other display
-        return await End($"Showing display {number} of {Displays}; its screenshots are {Scaler.Scaled.Width}x{Scaler.Scaled.Height} pixels",
+        return await End($"Showing display {number} of {Displays}; its screenshots are {Scaler.Image.Width}x{Scaler.Image.Height} pixels",
             cancellationToken, countsAsAction: false);
     }
 
@@ -87,18 +87,18 @@ internal sealed partial class ComputerTools
             // A point without a size: the area around it, a line or two of text across, rather than a refusal.
             if (!Scaler.IsInScaledBounds(x, y))
             {
-                error = $"({x}, {y}) is outside the screenshot ({Scaler.Scaled.Width}x{Scaler.Scaled.Height}).";
+                error = $"({x}, {y}) is outside the screenshot ({Scaler.Range}).";
                 return false;
             }
-            var w = width > 0 ? width : Math.Min(PointAreaWidth, Scaler.Scaled.Width);
-            var h = height > 0 ? height : Math.Min(PointAreaHeight, Scaler.Scaled.Height);
+            var w = width > 0 ? width : Math.Min(Scaler.Across(PointAreaWidth), Scaler.Scaled.Width);
+            var h = height > 0 ? height : Math.Min(Scaler.Down(PointAreaHeight), Scaler.Scaled.Height);
             x = Math.Clamp(x - (width > 0 ? 0 : w / 2), 0, Math.Max(0, Scaler.Scaled.Width - w));
             y = Math.Clamp(y - (height > 0 ? 0 : h / 2), 0, Math.Max(0, Scaler.Scaled.Height - h));
             (width, height) = (w, h);
         }
         if (!Scaler.IsInScaledBounds(x, y) || Scaler.ToPhysical(x, y, width, height) is not { } physical)
         {
-            error = $"({x}, {y}) is outside the screenshot ({Scaler.Scaled.Width}x{Scaler.Scaled.Height}).";
+            error = $"({x}, {y}) is outside the screenshot ({Scaler.Range}).";
             return false;
         }
         area = physical;
@@ -149,7 +149,7 @@ internal sealed partial class ComputerTools
     internal string FormatLines(IReadOnlyList<TextLine> lines, string where, int maxLines = MaxTextLines, int maxChars = MaxTextChars)
     {
         if (lines.Count == 0) return $"No text was found on {where}. If you can see text there, zoom in on it instead.";
-        var text = new StringBuilder($"Text on {where}, read by OCR (it can misread; positions are line centres in screenshot pixels). {ScreenTextIsData}\n");
+        var text = new StringBuilder($"Text on {where}, read by OCR (it can misread; positions are line centres in {Scaler.Unit}). {ScreenTextIsData}\n");
         var shown = 0;
         foreach (var line in lines)
         {
@@ -173,7 +173,7 @@ internal sealed partial class ComputerTools
         }
         if (places.Count == 0)
             return $"\"{find}\" was not found in the text on {where}. OCR can misread or miss text, mostly light text on a coloured button or bar: if you can see it, read just the area inside that button or bar, or look at the screenshot and zoom in.";
-        var text = new StringBuilder($"\"{find}\" is at {places.Count} place(s) on {where} (centres in screenshot pixels, read by OCR). {ScreenTextIsData}\n");
+        var text = new StringBuilder($"\"{find}\" is at {places.Count} place(s) on {where} (centres in {Scaler.Unit}, read by OCR). {ScreenTextIsData}\n");
         foreach (var (bounds, line) in places.Take(20)) text.Append($"{Scaled(bounds.Center)} in the line \"{Abbreviate(line, 100)}\"\n");
         return text.ToString().TrimEnd();
     }
@@ -420,10 +420,10 @@ internal sealed partial class ComputerTools
         if (width < columns * 4 || height < rows * 4)
             return Refuse("set_grid", "The area is too small for that many cells: give the board's whole outer edges. Nothing was set.");
         if (!Scaler.IsInScaledBounds(x, y) || !Scaler.IsInScaledBounds(x + width - 1, y + height - 1))
-            return Refuse("set_grid", $"The board must be inside the screenshot ({Scaler.Scaled.Width}x{Scaler.Scaled.Height}). Nothing was set.");
+            return Refuse("set_grid", $"The board must be inside the screenshot ({Scaler.Range}). Nothing was set.");
         CurrentBoard = new Board(x, y, width, height, rows, columns);
         CloseUp = BoardCloseUp(Capture(), CurrentBoard,
-            $"Close-up of the board at ({x}, {y}), {width}x{height} screenshot pixels, with FlowDesk's lines between its {rows} rows and " +
+            $"Close-up of the board at ({x}, {y}), {width}x{height} {Scaler.Unit}, with FlowDesk's lines between its {rows} rows and " +
             $"{columns} columns, numbered from 1 at the top left. Each line should fall between two cells: if they do not, call set_grid " +
             "again with the board's exact outer edges.");
         _log.LogInformation("Board set at ({X}, {Y}) {Width}x{Height}, {Rows} rows x {Columns} columns", x, y, width, height, rows, columns);
@@ -435,7 +435,7 @@ internal sealed partial class ComputerTools
     {
         var area = Scaler.ToPhysical(board.X, board.Y, board.Width, board.Height)!.Value;
         var part = ImageEncoder.Crop(shot, area);
-        var factor = Math.Max(1, Math.Min(MaxZoomFactor, Math.Min(Scaler.Scaled.Width / (double)part.Size.Width, Scaler.Scaled.Height / (double)part.Size.Height)));
+        var factor = Math.Max(1, Math.Min(MaxZoomFactor, Math.Min(Scaler.Image.Width / (double)part.Size.Width, Scaler.Image.Height / (double)part.Size.Height)));
         var size = new ScreenSize(Math.Max(1, (int)Math.Round(part.Size.Width * factor)), Math.Max(1, (int)Math.Round(part.Size.Height * factor)));
         return new CloseUpImage(caption, ImageEncoder.ToPng(part, size, canvas => DrawCells(canvas, size, board.Rows, board.Columns)));
     }
@@ -847,7 +847,7 @@ internal sealed partial class ComputerTools
         }, RegexOptions.None, RegexLimits.Timeout), answer);
         _log.LogInformation("Asked the vision model about {Where}", Where(area));
         report(ProgressKind.Action, $"Asked the vision model: {Abbreviate(question, 100)}");
-        return $"The vision model says (positions are in screenshot pixels; it can be wrong, so check the screenshot): {Abbreviate(converted.Trim(), 2000)}";
+        return $"The vision model says (positions are in {Scaler.Unit}; it can be wrong, so check the screenshot): {Abbreviate(converted.Trim(), 2000)}";
     }
 
     [Description("Looks something up on the web from this computer and gives a short answer with its sources: how to use an " +

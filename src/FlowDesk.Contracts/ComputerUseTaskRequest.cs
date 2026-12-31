@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 
 namespace FlowDesk.Contracts;
@@ -6,6 +7,7 @@ namespace FlowDesk.Contracts;
 /// A unit of desktop work the web app hands to FlowDesk, for example
 /// "enter these scraped customer details into the legacy ERP".
 /// </summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class ComputerUseTaskRequest
 {
     /// <summary>Unique id chosen by the web app; echoed in every progress report and the result.</summary>
@@ -76,6 +78,7 @@ public sealed class ComputerUseTaskRequest
 }
 
 /// <summary>Which model to use and how to reach it.</summary>
+[Obfuscation(Exclude = true, ApplyToMembers = true)]
 public sealed class LlmSettings
 {
     /// <summary>One of <see cref="LlmProviders"/>.</summary>
@@ -140,7 +143,7 @@ public static class WebPageModes
     /// </summary>
     public const string Pixels = "pixels";
 
-    public static readonly IReadOnlyList<string> All = [Controls, Pixels];
+    public static readonly IReadOnlyList<string> All = new[] { Controls, Pixels };
 
     /// <summary>The mode to use for a setting: an unknown or empty one means <see cref="Controls"/>.</summary>
     public static string Normalize(string? mode) =>
@@ -162,7 +165,7 @@ public static class ScreenMarkModes
     /// </summary>
     public const string Grid = "grid";
 
-    public static readonly IReadOnlyList<string> All = [Off, Controls, Grid];
+    public static readonly IReadOnlyList<string> All = new[] { Off, Controls, Grid };
 
     /// <summary>The mode to use for a setting: an unknown or empty one means <see cref="Controls"/>.</summary>
     public static string Normalize(string? mode) =>
@@ -181,5 +184,5 @@ public static class LlmProviders
     /// </summary>
     public const string OpenAICompatible = "openai-compatible";
 
-    public static readonly IReadOnlyList<string> All = [Anthropic, OpenAI, AzureOpenAI, OpenAICompatible];
+    public static readonly IReadOnlyList<string> All = new[] { Anthropic, OpenAI, AzureOpenAI, OpenAICompatible };
 }

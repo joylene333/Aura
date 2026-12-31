@@ -53,7 +53,7 @@ public static class ManagedSettings
         if (!changed) return null;
         return new ComputerSettings
         {
-            Applications = [.. settings.Applications.Select(a => new ListedApplication(a.Name, a.Path, a.Arguments))],
+            Applications = settings.Applications.Select(a => new ListedApplication(a.Name, a.Path, a.Arguments)).ToArray(),
             OnlyListedApplications = settings.OnlyListedApplications,
             ShowOverlay = settings.ShowOverlay,
             OverlayColor = settings.OverlayColor == OverlayColor.Blue ? "blue" : "green",
