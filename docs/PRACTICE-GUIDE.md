@@ -43,6 +43,8 @@ Only the server needs the update. The FlowDesk app and the FlowDesk Agent block 
    ```
 
    For a later update, use another name than `backup-practice`.
+   Replace only `flowdesk_server`, as above, never the whole `server` folder. If that happened, see
+   [If the whole `server` folder was replaced](#if-the-whole-server-folder-was-replaced).
 4. In the same terminal and folder, run `flowdesk-practice --list`.
 
 **Pass:** you see the 8 tasks.
@@ -125,6 +127,60 @@ times before you decide: a model does not do the same thing every time.
 | The practice page does not open on the computer | Open `<FlowDesk address>` in its browser. If that fails too, the computer cannot reach the server |
 | `FlowDesk asked instead of working on` | The model asked a question the task already answers. It counts as wrong. You need not do anything |
 | `not finished after 15 minutes` | The task was stopped. `--minutes 30` gives each more time |
+
+## If the whole `server` folder was replaced
+
+Part 1 replaces only the code. If the whole folder was replaced, its settings (`.env`), its data (`.flowdesk`) and its installed
+packages (`.venv`) went with it. To set it up again, on the server:
+
+1. In the folder that holds `server`, look for the old data. `.flowdesk` holds the paired computers and the settings:
+
+   ```bash
+   ls -d server/.flowdesk backup/.flowdesk backup/.env
+   ```
+
+   If only `backup/.flowdesk` is there ([the test guide](TEST-GUIDE.md) makes that copy), put it back:
+   `cp -r backup/.flowdesk server/`. Computers paired after the copy was made are missing. With PostgreSQL, they are in the
+   database and nothing is lost.
+2. Link RobilityFlow's `.env`, with its real path:
+
+   ```bash
+   pkill -u "$USER" -f flowdesk-server
+   cd server
+   ln -s /full/path/to/RobilityFlow/.env .env
+   grep -o '^FLOWDESK_[A-Z_]*' .env
+   ```
+
+   If `ln` says `File exists`, run `mv .env old.env` and then `ln` again. If FlowDesk has a settings file of its own, copy that
+   one to `server/.env` instead.
+3. The last command shows the names of the settings, not their values. Check that these are there:
+
+   | Setting | Needed |
+   | --- | --- |
+   | `FLOWDESK_ADMIN_TOKEN`, `FLOWDESK_PUBLIC_URL`, `FLOWDESK_SIGNING_KEY` | Always |
+   | `FLOWDESK_HOST` | So that other computers can reach the server |
+   | `FLOWDESK_PORT` | When the port is not 2024 |
+   | `FLOWDESK_EMBED_ORIGINS` | For the FlowDesk menu in RobilityFlow |
+   | `FLOWDESK_MODEL_GATEWAY_URL` | To use RobilityFlow's models |
+   | `FLOWDESK_DATABASE_URL`, `FLOWDESK_DATA_KEY` | With PostgreSQL |
+
+   Copy missing lines from `backup/.env` or `old.env`. FlowDesk reads only the names that start with `FLOWDESK_`.
+4. Install and start:
+
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -e ".[postgres]"
+   nohup flowdesk-server > flowdesk.log 2>&1 &
+   sleep 5
+   cat flowdesk.log
+   flowdesk-practice --list
+   ```
+
+5. Only when the old data is gone: add each computer again on the admin page, paste its new pairing key into FlowDesk on that
+   computer, and put its new A2A key in the FlowDesk Agent block's **Computer Key**.
+
+**Pass:** you see the 8 tasks, and the admin page shows your computer as online.
 
 ## How to go back
 
