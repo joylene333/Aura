@@ -269,6 +269,14 @@ def test_the_tasks_go_through_a_flow(desk, monkeypatch, capsys):
         langflow.stop()
 
 
+def test_only_work_on_a_practice_page_needs_no_approval(desk):
+    run(desk, "--direct", "--tasks", "form,spreadsheet")
+    assert [m["task"]["requireApproval"] for m in desk.received if m["type"] == "task.start"] == [False, True]
+    practice_cli.direct_sender(desk.address, practice_cli.os.environ["FLOWDESK_PRACTICE_COMPUTER_KEY"], 0.1)(
+        "Open a blank workbook and add 1 2 in the next row.")
+    assert desk.received[-1]["task"]["requireApproval"] is True
+
+
 def test_a_request_can_be_pasted_by_hand(desk, monkeypatch, capsys):
     said = []
 

@@ -79,11 +79,15 @@ def _live(code: str) -> _Run | None:
     return run
 
 
-def sent(instructions: str, task_id: str) -> None:
-    """A task goes to a computer: notes it when it is a practice run's."""
+def sent(instructions: str, task_id: str) -> bool:
+    """A task goes to a computer: notes it when it is a practice run's. Returns whether it works on a practice page, where what is
+    saved is made up and nobody has to approve it."""
+    on_page = False
     for code in list(_runs):
         if (run := _live(code)) and all(mark in instructions for mark in run.practice.marks):
             run.tasks.append(task_id)
+            on_page = on_page or bool(run.practice.page)
+    return on_page
 
 
 def _denied(request: Request) -> Response | None:

@@ -379,6 +379,8 @@ it, and the demo page at the address it prints, under `/flowdesk/demo/`. FlowDes
 `flowdesk-practice` has FlowDesk do eight small jobs with made-up data, and shows which came out right. Run it before and
 after a change (another model, a new version of FlowDesk) to see whether the change helped.
 
+[The practice guide](../../docs/PRACTICE-GUIDE.md) goes through it step by step, from the update to reading the result.
+
 | Task | What FlowDesk does | How the result is judged |
 | --- | --- | --- |
 | `spreadsheet` | Builds a small table with formulas | The total it reports |
@@ -391,7 +393,8 @@ after a change (another model, a new version of FlowDesk) to see whether the cha
 | `two-apps` | Takes a table from a page to a spreadsheet, and its sum back | The sum the page received |
 
 The pages are this server's own. Names and numbers are new in every run, so an answer cannot come from an earlier one, and the
-server compares the result itself: no model judges another.
+server compares the result itself: no model judges another. FlowDesk does not ask before it saves on these pages, whatever
+`FLOWDESK_A2A_REQUIRE_APPROVAL` says, as nothing on them is real; other tasks sent meanwhile still ask.
 
 1. Make sure the computer has a browser, a spreadsheet and a text editor, and can open this server's address (the one it is
    paired with) in its browser. FlowDesk uses its mouse and keyboard during the test, so leave the computer alone meanwhile.
@@ -401,8 +404,8 @@ server compares the result itself: no model judges another.
    flowdesk-practice --flow <RobilityFlow address>/api/v1/run/<flow id> --tasks popup
    ```
 
-   The flow is Chat Input, FlowDesk Agent (Work: Desktop task) and Chat Output, or an Agent with FlowDesk Agent as its tool. It
-   uses the model you chose there. The flow's id is in its address in the browser. The command asks for a RobilityFlow API key, or
+   The flow is Chat Input, FlowDesk Agent and Chat Output. In FlowDesk Agent, set Agent to Desktop Task, Model to "Choose a model",
+   and FlowDesk's Model to the model to test. An Agent with FlowDesk Agent as its tool works too. The flow's id is in its address in the browser. The command asks for a RobilityFlow API key, or
    reads it from `FLOWDESK_PRACTICE_FLOW_KEY`; it neither shows nor keeps it.
 3. Then all tasks, three times each: the same command with `--times 3` instead of `--tasks popup`.
 

@@ -13,6 +13,8 @@ Work from top to bottom: set up first, then test the parts one by one. Each test
 4. **Set up and test the Agent's model** and the traces: about 40 minutes.
 5. **Test stopping, errors and security**, then PostgreSQL if the database is ready: about 40 minutes.
 
+To see how well FlowDesk works with your model, use [the practice guide](PRACTICE-GUIDE.md).
+
 **If time is short,** do the set-up and tests M1, D1, S1, W1 and L1. They show that the main parts work.
 
 **If a test fails,** set it to Fail, take a picture of the message, and go on with the next one. Only a failed set-up step should stop you. Hide keys, passwords and customer data in pictures.
