@@ -12,6 +12,7 @@
         Width="760" Height="620" MinWidth="480" MinHeight="480"
         Background="{DynamicResource Paper}" Foreground="{DynamicResource Ink}"
         FontSize="14"
+        RequestedThemeVariant="{Binding ThemeVariant}"
         WindowStartupLocation="CenterScreen">
 
   <Window.Styles>

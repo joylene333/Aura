@@ -25,6 +25,7 @@ public static class ManagedSettings
         {
             ServerUrl = current.ServerUrl,
             DeviceToken = current.DeviceToken,
+            Theme = current.Theme, // this computer's own
             Applications = apps,
             OnlyListedApplications = received.OnlyListedApplications,
             StartWithWindows = received.StartAtSignIn,

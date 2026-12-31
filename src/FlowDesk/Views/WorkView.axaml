@@ -80,6 +80,19 @@
               </Grid>
             </Border>
 
+            <TextBlock Classes="heading" Text="Appearance" Margin="0,28,0,10" />
+            <Border Classes="row">
+              <Grid ColumnDefinitions="164,*">
+                <TextBlock Classes="quiet" Text="Theme" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                  <RadioButton Classes="choice" GroupName="Theme" Content="Light" IsChecked="{Binding IsLightTheme}" AutomationProperties.Name="Light theme" />
+                  <RadioButton Classes="choice" GroupName="Theme" Content="Dark" IsChecked="{Binding IsDarkTheme}" AutomationProperties.Name="Dark theme" />
+                  <RadioButton Classes="choice" GroupName="Theme" Content="System" IsChecked="{Binding IsSystemTheme}" AutomationProperties.Name="System theme"
+                               ToolTip.Tip="Light or dark, as this computer is set" />
+                </StackPanel>
+              </Grid>
+            </Border>
+
             <TextBlock Classes="heading" Text="Set by the server" Margin="0,28,0,4" />
             <TextBlock Classes="quiet" Text="{Binding ManagedHeading}" Margin="0,0,0,10" />
             <TextBlock Classes="problem" Text="{Binding ManagedProblem}" Margin="0,0,0,10"

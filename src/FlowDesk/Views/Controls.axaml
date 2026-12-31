@@ -103,6 +103,32 @@
     <Setter Property="BorderBrush" Value="#DDF3E7" />
   </Style>
 
+  <!-- One of a few: a row of buttons, the chosen one in ink -->
+  <Style Selector="RadioButton.choice">
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="14,0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Edge}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4">
+          <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" Padding="{TemplateBinding Padding}"
+                            VerticalContentAlignment="Center" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton.choice:pointerover">
+    <Setter Property="Background" Value="{DynamicResource Tray}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
+  </Style>
+  <Style Selector="RadioButton.choice:checked">
+    <Setter Property="Background" Value="{DynamicResource Ink}" />
+    <Setter Property="Foreground" Value="{DynamicResource Paper}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Ink}" />
+  </Style>
+
   <!-- What FlowDesk is doing: quiet when it waits, the green of the frame around the screen while it works -->
   <Style Selector="Border.now">
     <Setter Property="Background" Value="{DynamicResource Tray}" />
