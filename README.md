@@ -130,13 +130,15 @@ applications and application names are on the page too when the server runs with
 dotnet run --project src/FlowDesk
 ```
 
-(Or the app you built for a [Mac](#flowdesk-on-a-mac) or [Linux](#flowdesk-on-linux).) On first run the Settings tab
-opens. Paste the pairing key and click **Save and connect**: the badge turns green and the admin page shows the
-computer as online, with the number of applications FlowDesk found installed.
+(Or the app you built for a [Mac](#flowdesk-on-a-mac) or [Linux](#flowdesk-on-linux).) On first run it asks for
+the pairing key: click **Paste**, then **Connect**. Once the server accepts it, FlowDesk's window opens on **Activity**, and the
+admin page shows the computer as online, with the number of applications FlowDesk found installed. FlowDesk asks for a key again
+only when the server refuses the one it has, such as after the computer was removed. To use another key before that: **Settings**,
+**Change key**; the old one stays until the new one works.
 
 **Set up from the server, not on each computer.** FlowDesk usually runs on a VM or a PC nobody sits at, so the only
-thing done there is pairing, once. FlowDesk's window has the pairing, **Open log folder** and **Open recordings
-folder**, the Activity tab with **Stop**, and a read-only list of the settings it got. Everything else is on the
+thing done there is pairing, once. FlowDesk's window has the pairing, the log and recordings folders,
+the Activity tab with **Stop**, and a read-only list of the settings it got. Everything else is on the
 server's admin page:
 
 * **Computers → Settings** (top right of the Computers card): allowed applications, recording each task, detailed
@@ -510,6 +512,9 @@ their folder. **Stop** in the window or the tray menu stops them too. In the log
 dotnet build
 dotnet test
 ```
+
+The window has tests of its own, which draw it in memory: `FLOWDESK_WINDOW_PICTURES=<folder> dotnet test tests/FlowDesk.App.Tests`
+also saves a picture of each of its states, light and dark.
 
 The tests run on any OS. They cover the agent loop (scripted model, fake screen, fake UI Automation tree),
 the control tools and their fallbacks, the window limit, the plan, the completion check, retries,

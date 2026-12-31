@@ -112,7 +112,7 @@ On the admin page, sign in with `FLOWDESK_ADMIN_TOKEN`. It shows the model in us
 
 1. Type a name (and, if you like, the **folder for web routine downloads** on that computer) and click **Add
    computer**. You get two keys, each shown only once: the **pairing key**, to paste into
-   FlowDesk on that PC (tray icon, Settings, Pairing key), and the computer's **A2A key**, with the three agent URLs
+   FlowDesk on that PC (it asks for the key when it opens), and the computer's **A2A key**, with the three agent URLs
    (`/flowdesk/a2a`, `/flowdesk/a2a/search`, `/flowdesk/a2a/routines`) to use it with.
 2. Each computer's row has its download folder (**Edit** changes it), **Watch**, **New A2A key** (replaces the key)
    and **Remove** (unpairs it; both keys stop working). The server keeps only hashes of pairing tokens and A2A keys.

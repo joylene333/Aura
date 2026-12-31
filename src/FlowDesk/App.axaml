@@ -1,12 +1,58 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="FlowDesk.App"
-             RequestedThemeVariant="Light">
+             RequestedThemeVariant="Default">
+  <!-- Light or dark, as the computer is set. Colour is for state only: green for connected and at work (as the frame around
+       the screen), amber for trying, red for refused or stop. Everything else is ink on paper. -->
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Paper">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="Tray">#F2F4F5</SolidColorBrush>
+          <SolidColorBrush x:Key="Line">#DCE0E3</SolidColorBrush>
+          <SolidColorBrush x:Key="Edge">#8A929B</SolidColorBrush>
+          <SolidColorBrush x:Key="Ink">#15191D</SolidColorBrush>
+          <SolidColorBrush x:Key="InkOver">#333A41</SolidColorBrush>
+          <SolidColorBrush x:Key="Quiet">#59626B</SolidColorBrush>
+          <SolidColorBrush x:Key="Good">#0B7A46</SolidColorBrush>
+          <SolidColorBrush x:Key="Trying">#B86E00</SolidColorBrush>
+          <SolidColorBrush x:Key="Bad">#B3261E</SolidColorBrush>
+          <SolidColorBrush x:Key="Side">#15191D</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBackground">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBackgroundPointerOver">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBackgroundFocused">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForeground">#59626B</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver">#59626B</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused">#59626B</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Paper">#16191C</SolidColorBrush>
+          <SolidColorBrush x:Key="Tray">#1F2327</SolidColorBrush>
+          <SolidColorBrush x:Key="Line">#343A40</SolidColorBrush>
+          <SolidColorBrush x:Key="Edge">#7C858E</SolidColorBrush>
+          <SolidColorBrush x:Key="Ink">#EDF0F2</SolidColorBrush>
+          <SolidColorBrush x:Key="InkOver">#C9CFD5</SolidColorBrush>
+          <SolidColorBrush x:Key="Quiet">#A3ACB5</SolidColorBrush>
+          <SolidColorBrush x:Key="Good">#4CC38A</SolidColorBrush>
+          <SolidColorBrush x:Key="Trying">#E2A336</SolidColorBrush>
+          <SolidColorBrush x:Key="Bad">#FF8F85</SolidColorBrush>
+          <SolidColorBrush x:Key="Side">#0C0E10</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBackground">#16191C</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBackgroundPointerOver">#16191C</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlBackgroundFocused">#16191C</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForeground">#A3ACB5</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver">#A3ACB5</SolidColorBrush>
+          <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused">#A3ACB5</SolidColorBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme>
-      <!-- FlowDesk's purple for check boxes, focus rings, selections and the accent button -->
       <FluentTheme.Palettes>
-        <ColorPaletteResources x:Key="Light" Accent="#512BD4" />
+        <ColorPaletteResources x:Key="Light" Accent="#0B7A46" />
+        <ColorPaletteResources x:Key="Dark" Accent="#2E9C66" />
       </FluentTheme.Palettes>
     </FluentTheme>
   </Application.Styles>

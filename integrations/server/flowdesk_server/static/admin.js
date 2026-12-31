@@ -576,7 +576,7 @@ $('pairBtn').onclick = async () => {
     if (!r.ok) { message('pairMsg', (r.data && r.data.error) || `Error ${r.status}`, false); return; }
     message('pairMsg', '', true);
     const keys = [{ kind: 'Pairing key', value: r.data.pairingKey,
-      hint: [el('span', 'Paste it into FlowDesk on that PC: tray icon → Settings → Pairing key.', 'hint')] }];
+      hint: [el('span', 'Paste it into FlowDesk on that PC: it asks for the key when it opens. If it is paired already: Settings → Change key.', 'hint')] }];
     // Each computer gets its A2A key at once, so the next stop is RobilityFlow.
     const a2a = await api('POST', `devices/${encodeURIComponent(r.data.id)}/a2a-key`);
     if (a2a.ok) keys.push(a2aKeyBlock(a2a.data.a2aKey));

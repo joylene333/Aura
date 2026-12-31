@@ -79,7 +79,7 @@ def _run(args: argparse.Namespace) -> int:
     if args.command == "pair":
         server = args.server.rstrip("/").replace("https://", "wss://", 1).replace("http://", "ws://", 1)
         device, token = store.pair(args.name, by=BY)
-        print(f"Paired {device.name} (id {device.id}). Paste this key into FlowDesk > Settings > Pairing key:\n")
+        print(f"Paired {device.name} (id {device.id}). Paste this key into FlowDesk on that computer (when it is paired already: Settings, Change key):\n")
         print(pairing_key(server, token))
         print("\nThe key is shown only once.")
     elif args.command == "list":

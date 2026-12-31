@@ -91,6 +91,9 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
     }
 
     public ConnectionState State { get; private set; } = ConnectionState.Disconnected;
+
+    /// <summary>The server refused this computer's pairing, so FlowDesk stopped trying: it needs a new pairing key.</summary>
+    public bool PairingRefused { get; private set; }
     public string? StateMessage { get; private set; }
     public RunningTask? CurrentTask { get { lock (_gate) return _current; } }
 
@@ -234,6 +237,7 @@ public sealed class SocketAgentHost : IAgentHost, IUserInteraction
     {
         // A revoked or wrong token will not start working by itself: stop and wait for new settings.
         _logger.LogWarning(ex, "The server rejected the pairing token for {Server}", _options.ServerUrl);
+        PairingRefused = true;
         SetState(ConnectionState.Disconnected,
             "The server no longer accepts this computer's pairing. It may have been removed: pair it again on the server's FlowDesk admin page.");
     }

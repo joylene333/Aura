@@ -46,7 +46,7 @@ public sealed class FlowDeskSettings
 /// Keychain on a Mac, in the desktop keyring on Linux. Settings saved before the app
 /// was renamed (in %AppData%\Aura) are read and saved to the new folder once.
 /// </summary>
-public sealed class SettingsStore
+public class SettingsStore
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private static readonly byte[] Entropy = "FlowDesk.DeviceToken.v1"u8.ToArray();
@@ -84,6 +84,9 @@ public sealed class SettingsStore
         return legacy is not null && File.Exists(legacy) ? legacy : null;
     }
 
+    /// <summary>Why the last <see cref="Load"/> could not read the saved pairing, or null.</summary>
+    public string? LoadProblem { get; private set; }
+
     public FlowDeskSettings Load()
     {
         try
@@ -117,8 +120,11 @@ public sealed class SettingsStore
             if (settings.DeviceToken.Length > 0 && !stored.ProtectedDeviceToken.StartsWith("dpapi:", StringComparison.Ordinal))
                 (_knownToken, _knownProtected) = (settings.DeviceToken, stored.ProtectedDeviceToken);
             if (settings.DeviceToken.Length == 0 && stored.ProtectedDeviceToken.Length > 0)
-                _logger.LogWarning("{Problem}", PairingTokenProblem.Unreadable(
-                    OperatingSystem.IsMacOS() ? DesktopPlatform.MacOS : OperatingSystem.IsLinux() ? DesktopPlatform.Linux : DesktopPlatform.Windows));
+            {
+                LoadProblem = PairingTokenProblem.Unreadable(
+                    OperatingSystem.IsMacOS() ? DesktopPlatform.MacOS : OperatingSystem.IsLinux() ? DesktopPlatform.Linux : DesktopPlatform.Windows);
+                _logger.LogWarning("{Problem}", LoadProblem);
+            }
             _logger.LogInformation("Loaded settings from {Path}: server {Server}, {Paired}, {AppCount} allowed applications, " +
                                    "start at sign-in {StartAtSignIn}, screen frame {Overlay}, detailed logging {Detailed}, recording {Recording}",
                 path, string.IsNullOrEmpty(settings.ServerUrl) ? "(none)" : settings.ServerUrl, settings.IsPaired ? "paired" : "not paired",
@@ -134,7 +140,7 @@ public sealed class SettingsStore
         }
     }
 
-    public void Save(FlowDeskSettings settings)
+    public virtual void Save(FlowDeskSettings settings)
     {
         System.IO.Directory.CreateDirectory(Directory);
         var stored = new StoredSettings
