@@ -379,6 +379,8 @@ it, and the demo page at the address it prints, under `/flowdesk/demo/`. FlowDes
 `flowdesk-practice` has FlowDesk do eight small jobs with made-up data, and shows which came out right. Run it before and
 after a change (another model, a new version of FlowDesk) to see whether the change helped.
 
+[The practice guide](../../docs/PRACTICE-GUIDE.md) goes through it step by step, from the update to reading the result.
+
 | Task | What FlowDesk does | How the result is judged |
 | --- | --- | --- |
 | `spreadsheet` | Builds a small table with formulas | The total it reports |
