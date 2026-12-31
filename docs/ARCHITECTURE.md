@@ -603,8 +603,9 @@ FlowDesk and the server exchange JSON messages over the WebSocket (`AgentSocketP
 ### Settings from the server
 
 FlowDesk usually runs on a machine nobody sits at, so it is set up from the admin page, not on the computer. Its
-own window has only the pairing, the log and recordings folders, the Activity tab with Stop, and a read-only list
-of the settings it got.
+own window has only the pairing, the log and recordings folders, the Activity tab with Stop, a read-only list
+of the settings it got, and the window's theme: Light (at first), Dark or System (as the computer is set). The theme
+is the choice of the person at the computer, so the server neither sets nor sees it.
 
 * **What the server sends.** `settings.apply` carries the computer's settings (`ComputerSettings`): its allowed
   applications and "only these", recording each task, detailed logging, the screen frame and its colour, start at

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -66,11 +67,11 @@ public sealed class WindowTests : IDisposable
         if (Environment.GetEnvironmentVariable("FLOWDESK_WINDOW_PICTURES") is not { Length: > 0 } folder) return;
         foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
         {
-            _window.RequestedThemeVariant = theme;
+            _window.SetCurrentValue(ThemeVariantScope.RequestedThemeVariantProperty, theme);
             Dispatcher.UIThread.RunJobs();
             _window.CaptureRenderedFrame()?.Save(Path.Combine(folder, $"{name}-{theme}.png"), new PngBitmapEncoderOptions());
         }
-        _window.RequestedThemeVariant = null;
+        _window.SetCurrentValue(ThemeVariantScope.RequestedThemeVariantProperty, _model.ThemeVariant);
     }
 
     [Fact]
@@ -245,6 +246,70 @@ public sealed class WindowTests : IDisposable
         Picture("change-small");
     });
 
+    [Fact]
+    public Task The_window_is_light_until_another_theme_is_chosen_and_the_choice_is_kept() => InWindow(Paired(), async () =>
+    {
+        Application.Current!.RequestedThemeVariant = ThemeVariant.Dark; // the computer is set to dark
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(ThemeVariant.Light, _window.ActualThemeVariant);
+            Report(ConnectionState.Connected, "Connected.");
+            _model.SelectedTab = 1;
+            Dispatcher.UIThread.RunJobs();
+            var buttons = _window.GetVisualDescendants().OfType<RadioButton>().ToDictionary(b => (string)b.Content!);
+            Assert.True(buttons["Light"].IsChecked == true && buttons["Dark"].IsChecked == false && buttons["System"].IsChecked == false);
+
+            Press(buttons["Dark"]);
+            Assert.Equal((ThemeVariant.Dark, WindowTheme.Dark), (_window.ActualThemeVariant, Saved()));
+            Assert.False(buttons["Light"].IsChecked);
+            if (Environment.GetEnvironmentVariable("FLOWDESK_WINDOW_PICTURES") is { Length: > 0 } folder)
+                _window.CaptureRenderedFrame()?.Save(Path.Combine(folder, "theme-dark-chosen.png"), new PngBitmapEncoderOptions());
+            Press(buttons["Light"]);
+            Assert.Equal((ThemeVariant.Light, WindowTheme.Light), (_window.ActualThemeVariant, Saved()));
+            Press(buttons["System"]);
+            Assert.Equal((ThemeVariant.Dark, WindowTheme.System), (_window.ActualThemeVariant, Saved()));
+            Assert.Empty(_runtime.Used); // the connection is left alone
+
+            // The server's settings and another pairing do not change it.
+            _runtime.Send(new ComputerSettings { RecordSessions = true });
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(new SettingsStore(_folder).Load() is { RecordSessions: true, Theme: WindowTheme.System });
+            Press(buttons["Dark"]);
+            _model.ChangePairingCommand.Execute(null);
+            _model.PairingKeyInput = Key(token: "slow-token");
+            await _model.ConnectCommand.ExecuteAsync(null);
+            Assert.Equal(WindowTheme.Dark, Saved());
+            await _model.CancelPairingCommand.ExecuteAsync(null);
+            Assert.True(new SettingsStore(_folder).Load() is { DeviceToken: "old-token", Theme: WindowTheme.Dark });
+        }
+        finally { Application.Current!.RequestedThemeVariant = ThemeVariant.Default; }
+    });
+
+    [Theory]
+    [InlineData("{}", WindowTheme.Light)] // saved before there was a theme
+    [InlineData("""{"Theme":"sepia"}""", WindowTheme.Light)]
+    [InlineData("""{"Theme":"dark"}""", WindowTheme.Dark)]
+    [InlineData("""{"Theme":"system"}""", WindowTheme.System)]
+    public void The_theme_is_read_from_the_settings_file(string file, WindowTheme theme)
+    {
+        File.WriteAllText(Path.Combine(_folder, "settings.json"), file);
+        Assert.Equal(theme, Saved());
+    }
+
+    private WindowTheme Saved() => new SettingsStore(_folder).Load().Theme;
+
+    /// <summary>Presses it with the mouse, where it is drawn.</summary>
+    private void Press(Control button)
+    {
+        button.BringIntoView();
+        Dispatcher.UIThread.RunJobs();
+        var at = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), _window)!.Value;
+        _window.MouseDown(at, Avalonia.Input.MouseButton.Left);
+        _window.MouseUp(at, Avalonia.Input.MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+    }
+
     private sealed class SlowStore(string folder, ManualResetEventSlim maySave) : SettingsStore(folder)
     {
         public override void Save(FlowDeskSettings settings)
@@ -263,7 +328,8 @@ public sealed class WindowTests : IDisposable
         public event Action<WebRunStarted>? WebRunStarted { add { } remove { } }
         public event Action<WebRunProgress>? WebRunProgressed { add { } remove { } }
         public event Action<WebRunFinished>? WebRunFinished { add { } remove { } }
-        public event Action<ComputerSettings>? SettingsReceived { add { } remove { } }
+        public event Action<ComputerSettings>? SettingsReceived;
+        public void Send(ComputerSettings settings) => SettingsReceived?.Invoke(settings);
 
         public List<FlowDeskSettings> Used { get; } = [];
         public bool IsBusy { get; set; }

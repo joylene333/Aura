@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="FlowDesk.App"
              RequestedThemeVariant="Default">
-  <!-- Light or dark, as the computer is set. Colour is for state only: green for connected and at work (as the frame around
+  <!-- Light or dark, as chosen in the window's Settings (light at first; "System" is as the computer is set). Colour is for state only: green for connected and at work (as the frame around
        the screen), amber for trying, red for refused or stop. Everything else is ink on paper. -->
   <Application.Resources>
     <ResourceDictionary>

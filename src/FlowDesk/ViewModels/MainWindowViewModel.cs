@@ -3,6 +3,7 @@ using FlowDesk.Agent;
 using FlowDesk.Agent.Hosting;
 using FlowDesk.Contracts;
 using FlowDesk.Services;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -34,6 +35,7 @@ public partial class MainWindowViewModel : ViewModelBase
         _runtime = runtime;
         _store = store;
         _settings = settings;
+        _theme = settings.Theme;
         ShowSettings(settings);
         IsConnectScreen = !settings.IsPaired;
         ConnectProblem = settings.IsPaired ? null : store.LoadProblem;
@@ -148,6 +150,35 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private string _pairedWith = "";
     [ObservableProperty] private string? _settingsMessage;
 
+    /// <summary>How the window looks: used at once, and kept for the next start.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsLightTheme), nameof(IsDarkTheme), nameof(IsSystemTheme), nameof(ThemeVariant))]
+    private WindowTheme _theme;
+
+    // One for each of the three buttons, of which one is always pressed.
+    public bool IsLightTheme { get => Theme == WindowTheme.Light; set { if (value) Theme = WindowTheme.Light; } }
+    public bool IsDarkTheme { get => Theme == WindowTheme.Dark; set { if (value) Theme = WindowTheme.Dark; } }
+    public bool IsSystemTheme { get => Theme == WindowTheme.System; set { if (value) Theme = WindowTheme.System; } }
+
+    /// <summary>The theme as the window takes it; its default is the computer's own.</summary>
+    public ThemeVariant ThemeVariant => Theme switch
+    {
+        WindowTheme.Light => ThemeVariant.Light,
+        WindowTheme.Dark => ThemeVariant.Dark,
+        _ => ThemeVariant.Default,
+    };
+
+    partial void OnThemeChanged(WindowTheme value)
+    {
+        _settings.Theme = value;
+        try { _store.Save(_settings); }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Could not save the theme");
+            SettingsMessage = $"The theme is used now, but could not be saved for the next start: {ex.Message}";
+        }
+    }
+
     // What the server's admin page set for this computer, shown read-only.
     [ObservableProperty] private string _managedHeading = "";
     [ObservableProperty] private string _managedApplications = "";
@@ -246,7 +277,9 @@ public partial class MainWindowViewModel : ViewModelBase
 
     private async Task RestoreAsync()
     {
-        if (_before is not { } before || !await TryUseAsync(before)) return;
+        if (_before is not { } before) return;
+        before.Theme = _settings.Theme; // the pairing goes back, the look does not
+        if (!await TryUseAsync(before)) return;
         _before = null;
         OnPropertyChanged(nameof(CanGoBack));
         await StartConnectionAsync();
@@ -287,6 +320,7 @@ public partial class MainWindowViewModel : ViewModelBase
         DetailedLogging = settings.DetailedLogging,
         RecordSessions = settings.RecordSessions,
         RoutineFolder = settings.RoutineFolder,
+        Theme = settings.Theme,
         OnlyListedApplications = settings.OnlyListedApplications,
         ManagedByServer = settings.ManagedByServer,
         SettingsProblem = settings.SettingsProblem,

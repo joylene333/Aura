@@ -32,7 +32,10 @@ public sealed class FlowDeskSettings
     /// <summary>Where web routines save files (each run in a folder inside it); empty for Downloads/FlowDesk.</summary>
     public string RoutineFolder { get; set; } = "";
 
-    /// <summary>The settings above came from the server's admin page (not set on this computer).</summary>
+    /// <summary>How the window looks. Chosen on this computer, never by the server.</summary>
+    public WindowTheme Theme { get; set; } = WindowTheme.Light;
+
+    /// <summary>The settings above, but for the theme, came from the server's admin page (not set on this computer).</summary>
     public bool ManagedByServer { get; set; }
 
     /// <summary>A setting from the server FlowDesk could not use, and what it did instead (null when none).</summary>
@@ -124,6 +127,7 @@ public class SettingsStore
                 DetailedLogging = stored.DetailedLogging,
                 RecordSessions = stored.RecordSessions,
                 RoutineFolder = stored.RoutineFolder ?? "",
+                Theme = WindowThemes.FromText(stored.Theme),
                 ManagedByServer = stored.ManagedByServer,
                 SettingsProblem = stored.SettingsProblem,
             };
@@ -167,6 +171,7 @@ public class SettingsStore
             DetailedLogging = settings.DetailedLogging,
             RecordSessions = settings.RecordSessions,
             RoutineFolder = settings.RoutineFolder.Trim(),
+            Theme = WindowThemes.ToText(settings.Theme),
             ManagedByServer = settings.ManagedByServer,
             SettingsProblem = settings.SettingsProblem,
         };
@@ -263,6 +268,7 @@ public class SettingsStore
         public bool DetailedLogging { get; set; }
         public bool RecordSessions { get; set; }
         public string? RoutineFolder { get; set; }
+        public string? Theme { get; set; }
         public bool ManagedByServer { get; set; }
         public string? SettingsProblem { get; set; }
     }
